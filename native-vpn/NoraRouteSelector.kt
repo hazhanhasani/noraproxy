@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.Utils
 import java.util.Locale
 
 /** An ISO 3166-1 location, with a few commonly used non-ISO location aliases. */
@@ -159,9 +161,13 @@ internal object NoraRouteSelector {
             .toList()
     }
 
-    fun load(groupId: String): List<NoraNode> = MmkvManager.decodeServerList(groupId)
-        .distinct().mapNotNull { guid ->
+    fun load(groupId: String, launchableOnly: Boolean = false): List<NoraNode> =
+        MmkvManager.decodeServerList(groupId).distinct().mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+            // Match LauncherManager's lightweight checks. Xray still owns full validation.
+            if (launchableOnly && !profile.configType.isComplexType() &&
+                !Utils.isValidUrl(profile.server) && !Utils.isPureIpAddress(profile.server.orEmpty())
+            ) return@mapNotNull null
             val country = identify(profile.remarks, guid)
             NoraNode(
                 guid, country.code, country.name, country.flag,

@@ -25,16 +25,26 @@ internal data class NoraResolvedGroup(val guid: String, val created: Boolean)
 internal object NoraImportRouter {
     private val protocols = listOf(
         "vless://", "vmess://", "trojan://", "ss://", "socks://",
-        "hysteria2://", "hy2://", "tuic://", "wireguard://"
+        AppConfig.SOCKS4, AppConfig.SOCKS5, "hysteria2://", AppConfig.HY2, "wireguard://"
     )
+
+    // Chat and QR apps may wrap a URI in BOM/bidi controls. Strip only edge
+    // characters and lowercase only the scheme, never credentials or URL paths.
+    private fun cleanLine(line: String): String {
+        val clean = line.trim { it.isWhitespace() || it in "\uFEFF\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069" }
+        val delimiter = clean.indexOf("://")
+        if (delimiter <= 0) return clean
+        return clean.substring(0, delimiter).lowercase(Locale.ROOT) + clean.substring(delimiter)
+    }
 
     fun classify(value: String): NoraImportPayload {
         val text = value.trim()
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
-        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = text.lineSequence().map(::cleanLine).filter { it.isNotEmpty() }
             .distinct().toList()
+        if (lines.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         val links = lines.filter {
             it.startsWith("https://", true) || it.startsWith("http://", true)
         }
@@ -49,7 +59,10 @@ internal object NoraImportRouter {
             }
             return NoraImportPayload.Subscriptions(links)
         }
-        if (lines.any { line -> protocols.none { line.startsWith(it, true) } }) {
+        if (lines.any { it.startsWith("tuic://") }) {
+            return NoraImportPayload.Invalid("پروتکل TUIC در این نسخه پشتیبانی نمی‌شود")
+        }
+        if (lines.any { line -> protocols.none { line.startsWith(it) && line.length > it.length } }) {
             return NoraImportPayload.Invalid("فقط کانفیگ خام یا لینک اشتراک معتبر وارد کنید")
         }
         return NoraImportPayload.Raw(lines.joinToString("\n"))

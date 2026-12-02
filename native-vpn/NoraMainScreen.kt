@@ -63,12 +63,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
@@ -79,7 +82,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -103,10 +106,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 // BlueVPN-derived dark visual system adapted to NoraProxy Compose and native VPN lifecycle.
 private val ink = Color(0xFF08090E)
@@ -254,21 +259,36 @@ fun MainScreen(
     var powerPending by remember { mutableStateOf(false) }
     var expectedPowerState by remember { mutableStateOf<Boolean?>(null) }
     var powerTimedOut by remember { mutableStateOf(false) }
+    var powerRejected by remember { mutableStateOf(false) }
+    val permissionPending by mainViewModel.noraPermissionPending.collectAsStateWithLifecycle()
+    val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
+    var observedStartFailures by remember { mutableIntStateOf(mainViewModel.noraStartFailures.value) }
+    LaunchedEffect(startFailures) {
+        if (startFailures != observedStartFailures) {
+            observedStartFailures = startFailures
+            if (expectedPowerState == true && !mainViewModel.uiState.value.isRunning) {
+                powerRejected = true
+                expectedPowerState = null
+                powerPending = false
+            }
+        }
+    }
     LaunchedEffect(appState.isRunning, expectedPowerState) {
         if (expectedPowerState != null && appState.isRunning == expectedPowerState) {
             expectedPowerState = null
             powerPending = false
             powerTimedOut = false
+            powerRejected = false
             tapsell.onVpnOperationCompleted()
         }
     }
     // Permission prompts and service start may take time on OEM devices.
     // After the watchdog expires, allow a retry but never infer a connected VPN.
-    LaunchedEffect(expectedPowerState) {
+    LaunchedEffect(expectedPowerState, permissionPending) {
         val requestedState = expectedPowerState
-        if (requestedState != null) {
+        if (requestedState != null && !permissionPending) {
             delay(15_000)
-            if (expectedPowerState == requestedState &&
+            if (expectedPowerState == requestedState && !mainViewModel.noraPermissionPending.value &&
                 mainViewModel.uiState.value.isRunning != requestedState) {
                 powerTimedOut = true
                 expectedPowerState = null
@@ -486,7 +506,7 @@ fun MainScreen(
     }
     // The active Xray GUID must belong to the visible group, not the previous one.
     LaunchedEffect(appState.selectedGroupId, identity) {
-        if (!appState.isRunning && !syncingGroups &&
+        if (!appState.isRunning && !syncingGroups && !powerPending &&
             ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
@@ -507,11 +527,13 @@ fun MainScreen(
     } else if (selectedCountry == null) {
         ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull()
     } else locations.firstOrNull { it.countryCode == selectedCountry }
-    val connectionPhase = NoraConnectionPhase.resolve(
+    val connectionPhase = if (powerPending && expectedPowerState == null && !appState.isRunning) {
+        NoraConnectionPhase.CONNECTING
+    } else NoraConnectionPhase.resolve(
         isRunning = appState.isRunning,
         expectedRunning = expectedPowerState,
         hasRoute = preferredRoute != null,
-        timedOut = powerTimedOut
+        timedOut = powerTimedOut || powerRejected
     )
     // When connected, show the backend's actually selected route (not a visual-only choice).
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
@@ -520,7 +542,7 @@ fun MainScreen(
     val countryTitle = displayedRoute?.let { it.flag + "  " + it.countryName }
         ?: if (appState.isRunning) "مسیر متصل نامشخص" else "هنوز اشتراکی ندارید"
     val chooseRoute: (NoraNode?, String?) -> Unit = { route, country ->
-        if (route != null) {
+        if (route != null && !powerPending) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
             if (selectedCountry != null && selectedCountry != country) {
                 recentCountry = selectedCountry
@@ -556,19 +578,60 @@ fun MainScreen(
     val originalLogo = painterResource(R.drawable.nora_brand)
 
     val startOrStop: () -> Unit = {
-        if (!powerPending && !adShowing) {
+        if (!powerPending && !adShowing && !groupSwitchBusy) {
             powerTimedOut = false
-            if (appState.isRunning) {
+            powerRejected = false
+            val current = mainViewModel.uiState.value
+            if (current.isRunning) {
                 powerPending = true
                 expectedPowerState = false
                 onAction(MainAction.ToggleService)
-            } else {
-                preferredRoute?.let { route ->
-                    powerPending = true
-                    expectedPowerState = true
-                    selectActualServer(route.guid)
-                    // The upstream MainActivity handles VPN permission and starts Xray.
-                    onAction(MainAction.ToggleService)
+            } else if (preferredRoute != null && current.selectedGroupId == appState.selectedGroupId) {
+                powerPending = true
+                val groupId = current.selectedGroupId
+                val country = selectedCountry
+                val useSmartMode = smartMode
+                importScope.launch {
+                    var requested = false
+                    try {
+                        // A foreground refresh may replace server GUIDs. Wait briefly, then
+                        // re-read the real profile index rather than starting a cached row.
+                        withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
+                        val routes = withContext(Dispatchers.IO) {
+                            NoraRouteSelector.rank(NoraRouteSelector.load(groupId, launchableOnly = true))
+                        }
+                        val latest = mainViewModel.uiState.value
+                        if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
+                        val route = if (useSmartMode) smartEngine.bestRoute(routes, country)
+                            else routes.firstOrNull { country == null || it.countryCode == country }
+                        if (route == null) {
+                            refreshTick++
+                            powerRejected = true
+                            Toast.makeText(context,
+                                "در مسیر انتخاب‌شده کانفیگ قابل اتصال نیست؛ اشتراک را تازه‌سازی کنید یا مسیر دیگری برگزینید",
+                                Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        observedStartFailures = mainViewModel.noraStartFailures.value
+                        expectedPowerState = true
+                        // Recommit the chosen GUID even when the ViewModel still shows
+                        // it; a background MMKV refresh may have updated the stored choice.
+                        mainViewModel.updateSelectedGuid(route.guid)
+                        // The upstream MainActivity handles VPN permission and starts Xray.
+                        onAction(MainAction.ToggleService)
+                        requested = true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        powerRejected = true
+                        Toast.makeText(context, "آماده‌سازی اتصال ناموفق بود؛ دوباره تلاش کنید",
+                            Toast.LENGTH_SHORT).show()
+                    } finally {
+                        if (!requested) {
+                            expectedPowerState = null
+                            powerPending = false
+                        }
+                    }
                 }
             }
         }
@@ -629,7 +692,7 @@ fun MainScreen(
                         NoraTab.Home -> Unit
                         NoraTab.Locations -> {
                             item {
-                                NoraSection("لوکیشن‌ها", "")
+                                NoraSection("لوکیشن‌ها", "یک کشور انتخاب کنید یا انتخاب را به برنامه بسپارید.")
                                 Spacer(Modifier.height(10.dp))
                                 OutlinedTextField(
                                     value = locationQuery,
@@ -728,8 +791,8 @@ fun MainScreen(
                                 if (locationTab == NoraLocationTab.All &&
                                     qualityFilter == NoraQualityFilter.All &&
                                     locationQuery.isBlank()) {
-                                    NoraLocationCard("✦", "انتخاب هوشمند", "انتخاب بهترین مسیر شناخته‌شده",
-                                        null, selectedCountry == null) {
+                                    NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
+                                        null, selectedCountry == null && ranked.isNotEmpty()) {
                                         chooseRoute(if (smartMode) smartEngine.bestRoute(ranked, null)
                                             else ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull(), null)
                                     }
@@ -749,9 +812,9 @@ fun MainScreen(
                                 key = { it.countryCode },
                                 contentType = { "location" }) { country ->
                                 NoraLocationCard(country.flag, country.countryName,
-                                    "مناسب‌ترین سرور این کشور", country.latencyMs,
-                                    selectedCountry == country.countryCode &&
-                                        activeRoute?.countryCode == country.countryCode,
+                                    if (appState.isRunning && activeRoute?.countryCode == country.countryCode)
+                                        "مسیر فعال" else "انتخاب این کشور", country.latencyMs,
+                                    selectedCountry == country.countryCode,
                                     onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
                                         else { { toggleFavorite(country.countryCode) } },
                                     favorite = country.countryCode in favoriteCountries) {
@@ -759,32 +822,6 @@ fun MainScreen(
                                         smartEngine.bestRoute(ranked, country.countryCode) ?: country
                                         else country, country.countryCode)
                                 }
-                            }
-                            item {
-                                NoraSection("کیفیت اتصال", "مدیریت سرورها و سنجش مسیرها")
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    NoraMetric("سرورهای قابل انتخاب", nodes.size.toString(),
-                                        Modifier.weight(1f))
-                                    NoraMetric("لوکیشن‌ها", locations.size.toString(),
-                                        Modifier.weight(1f))
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                OutlinedButton(
-                                    onClick = { onAction(MainAction.TestRealAllServers) },
-                                    enabled = !appState.isTesting && nodes.isNotEmpty(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(17.dp)
-                                ) {
-                                    Text(if (appState.isTesting) "در حال بررسی مسیرها..."
-                                    else "سنجش پینگ واقعی سرورها")
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text("تأخیرها آخرین نتایج اندازه‌گیری هستند؛ برای نتیجه دقیق‌تر پس از تغییر شبکه دوباره تست بگیرید.",
-                                    fontSize = 12.sp, lineHeight = 21.sp, color = muted)
                             }
                         }
                         NoraTab.Subscription -> {
@@ -912,7 +949,7 @@ fun MainScreen(
                                         } else deletingGroup = group
                                     },
                                     onSelect = {
-                                        if (!groupSwitchBusy) {
+                                        if (!groupSwitchBusy && !powerPending) {
                                             groupSwitchBusy = true
                                             importScope.launch {
                                                 try {
@@ -1202,8 +1239,8 @@ private fun NoraHomeContent(
                             .padding(horizontal = 9.dp, vertical = 8.dp))
                 }
                 Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
-                        .background(surface).border(1.dp, edge, RoundedCornerShape(14.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                        .background(surface).border(1.dp, edge, RoundedCornerShape(15.dp))
                         .clickable(onClick = onOpenSubscription),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1212,8 +1249,8 @@ private fun NoraHomeContent(
                         tint = light, modifier = Modifier.size(21.dp))
                 }
                 Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
-                        .background(surface).border(1.dp, edge, RoundedCornerShape(14.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                        .background(surface).border(1.dp, edge, RoundedCornerShape(15.dp))
                         .clickable(onClick = onOpenSettings),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1313,7 +1350,7 @@ private fun NoraHomeContent(
                     color = if (locationPing != null && locationPing > 0L) green else muted,
                     fontSize = 11.sp, maxLines = 1
                 )
-                Text("←", color = cyan, fontSize = 19.sp)
+                NoraDirectionMark(color = cyan, modifier = Modifier.size(20.dp))
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1463,10 +1500,7 @@ private fun NoraHeader(
     }
 }
 
-/**
- * Drag-to-connect prevents accidental taps while preserving a TalkBack action.
- * RTL layout keeps the thumb on the right; dragging left by 70% commits.
- */
+/** The stationary track handles the RTL swipe; a tap is also supported. */
 @Composable
 private fun NoraSwipeConnect(
     connected: Boolean,
@@ -1475,86 +1509,127 @@ private fun NoraSwipeConnect(
     compact: Boolean,
     onToggle: () -> Unit
 ) {
-    val knobSize = if (compact) 60.dp else 70.dp
-    var dragPx by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(connected, enabled) { dragPx = 0f }
+    val knobSize = if (compact) 54.dp else 62.dp
+    val shape = RoundedCornerShape(48.dp)
+    val canToggle = enabled && !phase.isBusy
     val accent = if (connected) green else cyan
+    val actionLabel = if (connected) "قطع اتصال" else "اتصال"
+    val toggle by rememberUpdatedState(onToggle)
+    var dragPx by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
-            .height(if (compact) 74.dp else 86.dp)
-            .clip(RoundedCornerShape(48.dp))
+            .height(if (compact) 68.dp else 76.dp)
+            .clip(shape)
             .background(Brush.horizontalGradient(listOf(surface2, Color(0xFF17233D))))
-            .border(1.dp, accent.copy(alpha = .40f), RoundedCornerShape(48.dp))
-            .semantics {
-                contentDescription = if (connected) "برای قطع اتصال به چپ بکشید"
-                    else "برای اتصال به چپ بکشید"
-                onClick(label = if (connected) "قطع اتصال" else "اتصال") {
-                    if (enabled) onToggle()
-                    enabled
-                }
+            .border(1.dp, accent.copy(alpha = if (canToggle) .58f else .24f), shape)
+            .clickable(enabled = canToggle, onClickLabel = actionLabel, role = Role.Button) {
+                toggle()
             }
+            .semantics { stateDescription = phase.statusLabel }
             .padding(6.dp)
     ) {
+        // maxWidth here is already the padded track's content width.
         val travelPx = with(LocalDensity.current) {
-            (maxWidth - knobSize - 12.dp).coerceAtLeast(1.dp).toPx()
+            (maxWidth - knobSize).coerceAtLeast(1.dp).toPx()
         }
         val progress = (dragPx / travelPx).coerceIn(0f, 1f)
         Box(
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 49.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    when {
-                        phase.isBusy -> phase.statusLabel
-                        connected -> "برای قطع اتصال بکشید"
-                        enabled -> "برای اتصال بکشید"
-                        else -> "ابتدا اشتراک اضافه کنید"
-                    },
-                    color = light, fontSize = if (compact) 12.sp else 14.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text("‹ ‹ ‹", color = accent.copy(alpha = .5f + progress * .5f),
-                    fontSize = 16.sp, maxLines = 1)
-            }
-        }
-        Box(
-            modifier = Modifier.align(Alignment.CenterStart)
-                .absoluteOffset { IntOffset(-dragPx.roundToInt(), 0) }
-                .size(knobSize)
-                .clip(CircleShape)
-                .background(Brush.radialGradient(listOf(
-                    accent.copy(alpha = .32f), Color(0xFF192746)
-                )))
-                .border(2.dp, accent.copy(alpha = .85f), CircleShape)
-                .pointerInput(enabled, connected, travelPx) {
+            Modifier.fillMaxSize().pointerInput(canToggle, connected, travelPx) {
+                if (!canToggle) return@pointerInput
+                try {
                     detectHorizontalDragGestures(
+                        onDragStart = { dragPx = 0f },
                         onDragCancel = { dragPx = 0f },
                         onDragEnd = {
-                            if (enabled && dragPx >= travelPx * .70f) onToggle()
+                            val shouldToggle = dragPx >= travelPx * .70f
                             dragPx = 0f
+                            if (shouldToggle) toggle()
                         },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
-                            if (enabled) {
-                                dragPx = (dragPx - amount).coerceIn(0f, travelPx)
-                            }
+                            dragPx = (dragPx - amount).coerceIn(0f, travelPx)
                         }
                     )
-                },
-            contentAlignment = Alignment.Center
+                } finally {
+                    dragPx = 0f
+                }
+            }
         ) {
-            Canvas(Modifier.size(knobSize * .40f)) {
-                val stroke = 3.5.dp.toPx()
-                drawArc(accent, -45f, 270f, false,
-                    style = Stroke(stroke, cap = StrokeCap.Round))
-                drawLine(accent,
-                    start = androidx.compose.ui.geometry.Offset(center.x, 0f),
-                    end = androidx.compose.ui.geometry.Offset(center.x, size.height * .48f),
-                    strokeWidth = stroke, cap = StrokeCap.Round)
+            if (progress > 0f) {
+                Box(Modifier.align(Alignment.CenterStart)
+                    .fillMaxWidth(progress).height(knobSize).clip(shape)
+                    .background(accent.copy(alpha = .14f)))
+            }
+            Column(
+                modifier = Modifier.align(Alignment.Center)
+                    .padding(horizontal = knobSize + 2.dp)
+                    .alpha(1f - progress * .65f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    when {
+                        phase.isBusy -> phase.statusLabel
+                        canToggle -> actionLabel
+                        phase == NoraConnectionPhase.NO_ROUTE -> "ابتدا اشتراک اضافه کنید"
+                        else -> phase.statusLabel
+                    },
+                    color = light, fontSize = if (compact) 13.sp else 15.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (canToggle) {
+                    Text("لمس کنید یا به چپ بکشید", color = muted, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (canToggle) {
+                NoraDirectionMark(
+                    color = accent.copy(alpha = .75f),
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 11.dp)
+                        .size(18.dp).alpha(1f - progress)
+                )
+            }
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .absoluteOffset { IntOffset(-dragPx.roundToInt(), 0) }
+                    .size(knobSize).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(accent.copy(alpha = .37f), Color(0xFF192746))))
+                    .border(2.dp, accent.copy(alpha = if (canToggle) .9f else .5f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (phase.isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp),
+                        color = accent, strokeWidth = 2.dp)
+                } else {
+                    Canvas(Modifier.size(knobSize * .42f)) {
+                        val glyph = if (canToggle) accent else muted
+                        val stroke = 2.8.dp.toPx()
+                        val inset = stroke / 2f
+                        drawArc(glyph, -45f, 270f, false,
+                            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawLine(glyph,
+                            start = androidx.compose.ui.geometry.Offset(center.x, inset),
+                            end = androidx.compose.ui.geometry.Offset(center.x, size.height * .48f),
+                            strokeWidth = stroke, cap = StrokeCap.Round)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun NoraDirectionMark(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val path = Path().apply {
+            moveTo(size.width * .65f, size.height * .23f)
+            lineTo(size.width * .36f, center.y)
+            lineTo(size.width * .65f, size.height * .77f)
+        }
+        drawPath(path, color, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
@@ -1732,7 +1807,13 @@ private fun NoraFlagBadge(flag: String, diameter: Dp) {
                 RoundedCornerShape(diameter * .34f)),
         contentAlignment = Alignment.Center
     ) {
-        Text(flag, fontSize = (diameter.value * .53f).sp, maxLines = 1)
+        if (flag == "🌐" || flag.isBlank()) {
+            Icon(painter = painterResource(R.drawable.nora_tab_locations),
+                contentDescription = null, tint = cyan,
+                modifier = Modifier.size(diameter * .50f))
+        } else {
+            Text(flag, fontSize = (diameter.value * .53f).sp, maxLines = 1)
+        }
     }
 }
 
@@ -1751,7 +1832,7 @@ private fun NoraLocationCard(
             .background(if (selected) Color(0xFF1A2444) else surface)
             .border(1.dp, if (selected) cyan.copy(alpha = .60f)
                 else edge.copy(alpha = .36f), shape)
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = if (compact) 10.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1760,7 +1841,7 @@ private fun NoraLocationCard(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, fontSize = 15.sp, color = light, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (selected) "●  " + subtitle else subtitle, fontSize = 11.sp,
+            Text(if (selected) "انتخاب‌شده · " + subtitle else subtitle, fontSize = 11.sp,
                 color = if (selected) green else muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1775,8 +1856,19 @@ private fun NoraLocationCard(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (favorite) "★" else "☆",
-                    color = if (favorite) amber else muted, fontSize = 23.sp)
+                Canvas(Modifier.size(21.dp)) {
+                    val star = Path()
+                    repeat(10) { point ->
+                        val angle = -Math.PI / 2 + point * Math.PI / 5
+                        val radius = size.minDimension * (if (point % 2 == 0) .44f else .20f)
+                        val x = center.x + radius * kotlin.math.cos(angle).toFloat()
+                        val y = center.y + radius * kotlin.math.sin(angle).toFloat()
+                        if (point == 0) star.moveTo(x, y) else star.lineTo(x, y)
+                    }
+                    star.close()
+                    if (favorite) drawPath(star, amber)
+                    else drawPath(star, muted, style = Stroke(1.5.dp.toPx()))
+                }
             }
         }
         Box(
@@ -1802,7 +1894,7 @@ private fun NoraBottomBar(
 ) {
     Row(
         modifier = modifier.fillMaxWidth()
-            .background(ink)
+            .background(surface)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1813,7 +1905,12 @@ private fun NoraBottomBar(
                 modifier = Modifier.weight(1f)
                     .heightIn(min = 59.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(if (isActive) cyan.copy(alpha = .17f) else Color.Transparent)
+                    .background(
+                        Brush.verticalGradient(
+                            if (isActive) listOf(Color(0xFF223867), Color(0xFF171E35))
+                            else listOf(Color.Transparent, Color.Transparent)
+                        )
+                    )
                     .border(1.dp, if (isActive) cyan.copy(alpha = .42f)
                         else Color.Transparent, RoundedCornerShape(15.dp))
                     .selectable(selected = isActive, role = Role.Tab,

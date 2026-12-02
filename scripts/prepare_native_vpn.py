@@ -128,8 +128,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 755', 'versionCode = 224')
-    replace(gradle, 'versionName = "2.3.15"', 'versionName = "0.2.24"')
+    replace(gradle, 'versionCode = 755', 'versionCode = 225')
+    replace(gradle, 'versionName = "2.3.15"', 'versionName = "0.2.25"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -230,7 +230,61 @@ dependencies {
     replace(manifest, '    </application>',
             callback_activity + provider + '    </application>')
 
+    view_model = SRC / "java/com/v2ray/ang/ui/main/MainViewModel.kt"
+    replace(view_model,
+            '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n',
+            '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n'
+            '    internal val noraPermissionPending = MutableStateFlow(false)\n'
+            '    internal val noraStartFailures = MutableStateFlow(0)\n')
+    replace(view_model,
+            '            is MainServiceEvent.StateStartFailure -> {\n',
+            '            is MainServiceEvent.StateStartFailure -> {\n'
+            '                noraStartFailures.update { it + 1 }\n')
+
+    launcher = SRC / "java/com/v2ray/ang/core/LauncherManager.kt"
+    replace(launcher,
+            '    fun startService(context: Context, guid: String? = null) {\n',
+            '    fun startService(context: Context, guid: String? = null, onFailure: (() -> Unit)? = null) {\n')
+    replace(launcher,
+            '            context.toast(e.message ?: e.javaClass.simpleName)\n'
+            '        }\n'
+            '    }\n\n'
+            '    fun stopService',
+            '            context.toast(e.message ?: e.javaClass.simpleName)\n'
+            '            onFailure?.invoke()\n'
+            '        }\n'
+            '    }\n\n'
+            '    fun stopService')
+
     activity = SRC / "java/com/v2ray/ang/ui/main/MainActivity.kt"
+    replace(activity,
+            '            toast(R.string.title_file_chooser)\n'
+            '            return\n',
+            '            toast(R.string.title_file_chooser)\n'
+            '            mainViewModel.noraStartFailures.value += 1\n'
+            '            return\n')
+    replace(activity,
+            '        LauncherManager.startService(this)\n',
+            '        LauncherManager.startService(this) { mainViewModel.noraStartFailures.value += 1 }\n')
+    replace(activity,
+            '            if (it.resultCode == RESULT_OK) startV2Ray()\n',
+            '            mainViewModel.noraPermissionPending.value = false\n'
+            '            if (it.resultCode == RESULT_OK) startV2Ray() else {\n'
+            '                mainViewModel.noraStartFailures.value += 1\n'
+            '                toastError("اجازه اتصال VPN صادر نشد")\n'
+            '            }\n')
+    replace(activity,
+            '        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)\n',
+            '        if (intent == null) startV2Ray() else {\n'
+            '            mainViewModel.noraPermissionPending.value = true\n'
+            '            try {\n'
+            '                requestVpnPermission.launch(intent)\n'
+            '            } catch (_: RuntimeException) {\n'
+            '                mainViewModel.noraPermissionPending.value = false\n'
+            '                mainViewModel.noraStartFailures.value += 1\n'
+            '                toastError("درخواست مجوز VPN باز نشد؛ دوباره تلاش کنید")\n'
+            '            }\n'
+            '        }\n')
     replace(activity,
             '            LauncherManager.restartService(this)\n'
             '        }\n'
@@ -277,7 +331,7 @@ dependencies {
             '                        }\n'
             '                        "install-config" -> {')
 
-    print("Prepared NoraProxy v0.2.24 over v2rayNG 2.3.15, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.25 over v2rayNG 2.3.15, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

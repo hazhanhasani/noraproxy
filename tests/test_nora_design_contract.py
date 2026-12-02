@@ -76,7 +76,15 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("dragPx - amount", self.ui)
         self.assertIn(".absoluteOffset { IntOffset(-dragPx.roundToInt(), 0) }", self.ui)
         self.assertIn("dragPx >= travelPx * .70f", self.ui)
-        self.assertIn('onClick(label = if (connected)', self.ui)
+        swipe = self.ui.split("private fun NoraSwipeConnect(", 1)[1].split(
+            "private fun NoraPowerButton(", 1
+        )[0]
+        self.assertIn("Modifier.fillMaxSize().pointerInput(canToggle, connected, travelPx)", swipe)
+        self.assertIn("(maxWidth - knobSize).coerceAtLeast(1.dp)", swipe)
+        self.assertNotIn("maxWidth - knobSize - 12.dp", swipe)
+        self.assertIn("onClickLabel = actionLabel, role = Role.Button", swipe)
+        self.assertIn("rememberUpdatedState(onToggle)", swipe)
+        self.assertIn("onDragCancel = { dragPx = 0f }", swipe)
         self.assertIn("NoraFlagBadge(", self.ui)
         self.assertIn("nora_tab_subscription", self.ui)
 

@@ -34,6 +34,23 @@ class NoraImportRouterTest {
         assertEquals(nodes, (input as NoraImportPayload.Raw).text)
     }
 
+    @Test fun pastedUrisNormalizeOnlySchemeAndEdgeControls() {
+        val raw = NoraImportRouter.classify(
+            "\uFEFF\u2067VLESS://Account@Example.com:443#Name\u2069\r\n" +
+                "vless://Account@Example.com:443#Name\n SOCKS5://Example.com:1080 "
+        ) as NoraImportPayload.Raw
+        assertEquals("vless://Account@Example.com:443#Name\nsocks5://Example.com:1080", raw.text)
+        val subscription = NoraImportRouter.classify("\u200FHTTPS://Example.com/aB?token=Xy")
+            as NoraImportPayload.Subscriptions
+        assertEquals(listOf("https://Example.com/aB?token=Xy"), subscription.urls)
+    }
+
+    @Test fun rejectsBareSchemeAndReportsUnsupportedTuic() {
+        assertTrue(NoraImportRouter.classify("vless://") is NoraImportPayload.Invalid)
+        val result = NoraImportRouter.classify("tuic://id@example.com") as NoraImportPayload.Invalid
+        assertTrue(result.reason.contains("TUIC"))
+    }
+
     @Test fun mixedUrlsAndRawConfigsAreRejected() {
         assertTrue(NoraImportRouter.classify(
             "https://sub.example.com/user\nvless://uuid@example.com:443"
