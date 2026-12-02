@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
-MAX_BANNERS = 5
+MAX_BANNERS = 8
 SAFE_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,72}\.(?:webp|png|jpg|jpeg)$", re.I)
 
 

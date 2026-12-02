@@ -72,7 +72,7 @@ internal object NoraPromotionRepository {
     private const val ROOT =
         "https://raw.githubusercontent.com/hazhanhasani/noraproxy/main/assets/ads/"
     private const val CACHE_TTL_MS = 15_000L
-    private const val MAX_BANNERS = 5
+    private const val MAX_BANNERS = 8
     private const val MAX_MANIFEST_BYTES = 32 * 1024
     private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
     private val safeName = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,72}\\.(?:webp|png|jpg|jpeg)$",
@@ -137,7 +137,7 @@ internal object NoraPromotionRepository {
         }.isFailure) return null
         if (bounds.outWidth !in 64..4096 || bounds.outHeight !in 24..2048) return null
         var sample = 1
-        while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 400) {
+        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 440) {
             sample *= 2
         }
         val options = BitmapFactory.Options().apply {
