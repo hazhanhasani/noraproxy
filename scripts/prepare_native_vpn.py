@@ -21,6 +21,22 @@ def replace(path, old, new):
         raise SystemExit("Missing known pinned upstream anchor in " + str(path) + ": " + old[:90])
     path.write_text(value.replace(old, new, 1), encoding="utf-8")
 
+def configure_kotlin_android_plugin(settings):
+    # Resolve the original Kotlin module directly when runners cannot fetch
+    # the plugin marker. Keep exactly the version from upstream's catalog.
+    replace(settings, "pluginManagement {\n",
+            'pluginManagement {\n'
+            '    resolutionStrategy {\n'
+            '        eachPlugin {\n'
+            '            if (requested.id.id == "org.jetbrains.kotlin.android") {\n'
+            '                requested.version?.let { version ->\n'
+            '                    useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:$version")\n'
+            '                }\n'
+            '            }\n'
+            '        }\n'
+            '    }\n')
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -86,6 +102,7 @@ def prepare():
     # Tapsell Mediation 1.4 introduces explicit manual initialization. Use
     # the supported flag so SDK traffic stays disabled until real keys exist.
     settings = UPSTREAM / "V2rayNG" / "settings.gradle.kts"
+    configure_kotlin_android_plugin(settings)
     replace(settings, '        mavenCentral()\\n        maven { url = uri("https://jitpack.io") }'.replace('\\n', '\n'),
             '        mavenCentral()\\n        maven { url = uri("https://maven.tapsell.ir") }\\n        maven { url = uri("https://jitpack.io") }'.replace('\\n', '\n'))
     import os, re
