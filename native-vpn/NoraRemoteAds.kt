@@ -72,8 +72,8 @@ internal object NoraPromotionRepository {
     private const val ROOT =
         "https://raw.githubusercontent.com/hazhanhasani/noraproxy/main/assets/ads/"
     private const val CACHE_TTL_MS = 15_000L
-    private const val MAX_BANNERS = 8
-    private const val MAX_MANIFEST_BYTES = 32 * 1024
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val IMAGE_CACHE_BYTES = 24 * 1024 * 1024L
     private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
     private val safeName = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,72}\\.(?:webp|png|jpg|jpeg)$",
         RegexOption.IGNORE_CASE)
@@ -149,7 +149,7 @@ internal object NoraPromotionRepository {
         }.getOrNull()
     }
 
-    private data class Descriptor(
+    data class Descriptor(
         val id: String,
         val file: String,
         val title: String,
@@ -157,11 +157,18 @@ internal object NoraPromotionRepository {
         val revision: String?
     )
 
-    private fun descriptors(json: String): List<Descriptor> {
+    data class Catalog(
+        val items: List<Descriptor> = emptyList(),
+        val rotationSeconds: Int = 8
+    )
+
+    private fun parseCatalog(json: String): Catalog {
         val doc = JSONObject(json)
-        if (!doc.optBoolean("enabled", true) || doc.optInt("version", 0) != 1) return emptyList()
-        val banners: JSONArray = doc.optJSONArray("banners") ?: return emptyList()
-        return (0 until banners.length()).asSequence().mapNotNull { i ->
+        require(doc.optInt("version", 0) == 1) { "Unsupported promotion catalog" }
+        val interval = doc.optInt("rotationSeconds", 8).coerceIn(3, 30)
+        if (!doc.optBoolean("enabled", true)) return Catalog(rotationSeconds = interval)
+        val banners: JSONArray = doc.getJSONArray("banners")
+        val definitions = (0 until banners.length()).asSequence().mapNotNull { i ->
             val item = banners.optJSONObject(i) ?: return@mapNotNull null
             if (!item.optBoolean("enabled", true)) return@mapNotNull null
             val file = item.optString("file").trim()
@@ -170,105 +177,87 @@ internal object NoraPromotionRepository {
             val title = item.optString("title", "تبلیغات").take(80)
             val revision = item.optString("sha").takeIf { safeRevision.matches(it) }
             Descriptor(id, file, title, validTarget(item.optString("target", "")), revision)
-        }.distinctBy { it.file }.take(MAX_BANNERS).toList()
+        }.distinctBy { it.file }.toList()
+        return Catalog(definitions, interval)
     }
 
-    private fun render(
-        context: Context,
-        manifest: String,
-        allowNetwork: Boolean
-    ): List<NoraPromotion> {
+    private fun discardImage(file: File) {
+        runCatching { file.delete() }
+        runCatching { File(file.parentFile, file.name + ".revision").delete() }
+    }
+
+    private fun enforceDiskBudget(cache: File, keep: File) {
+        val images = cache.listFiles()?.filter { it.isFile && validFile(it.name) }.orEmpty()
+        var bytes = images.sumOf { it.length() }
+        if (bytes <= IMAGE_CACHE_BYTES) return
+        for (file in images.sortedBy { it.lastModified() }) {
+            if (file == keep) continue
+            val size = file.length()
+            discardImage(file)
+            if (!file.exists()) bytes -= size
+            if (bytes <= IMAGE_CACHE_BYTES) break
+        }
+    }
+
+    /** Only the requested banner is downloaded and decoded, never an entire catalog. */
+    fun loadOne(context: Context, item: Descriptor): NoraPromotion? {
         val cache = storage(context)
-        val definitions = runCatching { descriptors(manifest) }.getOrElse { emptyList() }
-        return definitions.mapNotNull { item ->
-            val local = File(cache, item.file)
-            val cached = runCatching {
-                if (local.isFile && local.length() in 1L..MAX_IMAGE_BYTES.toLong())
-                    local.readBytes() else null
-            }.getOrNull()
-            var bitmap = cached?.let(::decodeScaled)
-            // The manifest contains the SHA-1 of Git's immutable image blob.
-            // A replacement with the SAME filename therefore invalidates the
-            // local bitmap, while unchanged banners do not download again.
-            val revisionFile = File(cache, item.file + ".revision")
-            val cachedRevision = runCatching { revisionFile.readText() }.getOrNull()
-            val revisionChanged = item.revision != null && cachedRevision != item.revision
-            if (allowNetwork && (bitmap == null || revisionChanged)) {
-                // Versioned query defeats raw.githubusercontent.com intermediary
-                // caches without allowing arbitrary URLs in the manifest.
-                val url = ROOT + item.file + (item.revision?.let { "?v=" + it } ?: "")
-                val bytes = readNetwork(url, MAX_IMAGE_BYTES)
-                val replacement = bytes?.let(::decodeScaled)
-                if (replacement != null && bytes != null) {
-                    bitmap = replacement
+        val local = File(cache, item.file)
+        val revisionFile = File(cache, item.file + ".revision")
+        val cachedRevision = runCatching { revisionFile.readText() }.getOrNull()
+        val revisionChanged = item.revision != null && item.revision != cachedRevision
+        fun cachedBitmap(): Bitmap? = runCatching {
+            if (local.isFile && local.length() in 1L..MAX_IMAGE_BYTES.toLong())
+                decodeScaled(local.readBytes()) else null
+        }.getOrNull()
+
+        var bitmap = if (revisionChanged) null else cachedBitmap()
+        if (bitmap == null) {
+            val url = ROOT + item.file + (item.revision?.let { "?v=" + it } ?: "")
+            val bytes = readNetwork(url, MAX_IMAGE_BYTES)
+            if (bytes != null) {
+                val replacement = decodeScaled(bytes)
+                if (replacement != null) {
                     runCatching {
                         local.writeBytes(bytes)
                         if (item.revision != null) revisionFile.writeText(item.revision)
+                        else revisionFile.delete()
+                        enforceDiskBudget(cache, local)
                     }
+                    return NoraPromotion(item.id, item.title, item.target, replacement, item.revision)
                 }
             }
-            // Report the revision actually present on disk (which might be an
-            // older image if the replacement download failed). Once a retry
-            // succeeds, the signature changes and Compose updates the banner.
-            val loadedRevision = runCatching { revisionFile.readText() }.getOrNull()
-            bitmap?.let { NoraPromotion(item.id, item.title, item.target, it, loadedRevision) }
+            if (revisionChanged) bitmap = cachedBitmap()
         }
+        runCatching { local.setLastModified(System.currentTimeMillis()) }
+        val loadedRevision = runCatching { revisionFile.readText() }.getOrNull()
+        return bitmap?.let { NoraPromotion(item.id, item.title, item.target, it, loadedRevision) }
     }
 
-    /** Cached manifest identity plus visible image list for stable Compose state. */
-    fun fingerprint(context: Context, images: List<NoraPromotion>): String {
-        val manifest = runCatching {
-            File(storage(context), "manifest.json").readText(Charsets.UTF_8)
-        }.getOrDefault("")
-        return manifest + images.joinToString(separator = "|") {
-            it.id + ":" + (it.loadedRevision ?: "uncached")
-        }
-    }
-
-    /** Read only from IO; 3–30 seconds to avoid excessive redraws. */
-    fun rotationSeconds(context: Context): Int = runCatching {
+    fun cachedCatalog(context: Context): Catalog = runCatching {
         val manifest = File(storage(context), "manifest.json")
-        if (!manifest.isFile) 8
-        else JSONObject(manifest.readText(Charsets.UTF_8))
-            .optInt("rotationSeconds", 8).coerceIn(3, 30)
-    }.getOrDefault(8)
+        if (manifest.isFile && manifest.length() in 1L..MAX_MANIFEST_BYTES.toLong())
+            parseCatalog(manifest.readText(Charsets.UTF_8)) else Catalog()
+    }.getOrDefault(Catalog())
 
-    /** Intended to be called from Dispatchers.IO, not from a composable draw pass. */
-    fun cached(context: Context): List<NoraPromotion> = runCatching {
-        val manifest = File(storage(context), "manifest.json")
-        if (!manifest.isFile) emptyList() else
-            render(context, manifest.readText(Charsets.UTF_8), allowNetwork = false)
-    }.getOrDefault(emptyList())
-
-    /** Poll at most every 15 seconds while Home is visible; preserve offline cache. */
-    fun refresh(context: Context): List<NoraPromotion> {
+    /** Poll metadata only. Images are fetched by the visible rotation. */
+    fun refreshCatalog(context: Context, fallback: Catalog): Catalog {
         val prefs = context.getSharedPreferences("nora_ads", Context.MODE_PRIVATE)
         val lastCheck = prefs.getLong("last_check", 0L)
         val now = SystemClock.elapsedRealtime()
-        if (lastCheck in 1..now && now - lastCheck < CACHE_TTL_MS) return cached(context)
-        // CDN cache-busting: public GitHub raw files can remain cached even after
-        // a commit. A short-lived query makes recently published manifests visible.
-        val manifestUrl = ROOT + "manifest.json?refresh=" +
-            (System.currentTimeMillis() / CACHE_TTL_MS)
-        val bytes = readNetwork(manifestUrl, MAX_MANIFEST_BYTES)
-            ?: return cached(context)
+        if (lastCheck in 1..now && now - lastCheck < CACHE_TTL_MS) return fallback
+        val manifestUrl = ROOT + "manifest.json?refresh=" + (System.currentTimeMillis() / CACHE_TTL_MS)
+        val bytes = readNetwork(manifestUrl, MAX_MANIFEST_BYTES) ?: return fallback
         val json = bytes.toString(Charsets.UTF_8)
-        if (runCatching { descriptors(json) }.isFailure) return cached(context)
+        val catalog = runCatching { parseCatalog(json) }.getOrElse { return fallback }
         val dir = storage(context)
-        val manifest = File(dir, "manifest.json")
-        // Reuse unchanged images. Only new or content-hash-changed images
-        // trigger image downloads; the manifest itself is tiny.
-        val refreshed = render(context, json, allowNetwork = true)
-        // Remove outdated image files when campaigns are deleted or renamed.
-        val activeFiles = runCatching {
-            descriptors(json).flatMap { listOf(it.file, it.file + ".revision") }.toSet()
-        }.getOrDefault(emptySet())
+        val activeFiles = catalog.items.mapTo(hashSetOf()) { it.file }
         dir.listFiles()?.filter {
-            it.isFile && it.name != "manifest.json" && it.name !in activeFiles
-        }?.forEach { runCatching { it.delete() } }
-        runCatching { manifest.writeText(json, Charsets.UTF_8) }
+            it.isFile && validFile(it.name) && it.name !in activeFiles
+        }?.forEach(::discardImage)
+        runCatching { File(dir, "manifest.json").writeText(json, Charsets.UTF_8) }
         prefs.edit().putLong("last_check", now).apply()
-        return refreshed
+        return catalog
     }
 }
 
@@ -286,47 +275,58 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var banners by remember { mutableStateOf<List<NoraPromotion>>(emptyList()) }
+    var catalog by remember(context) { mutableStateOf(NoraPromotionRepository.Catalog()) }
+    var shown by remember(context) {
+        mutableStateOf<Pair<NoraPromotionRepository.Descriptor, NoraPromotion>?>(null)
+    }
     var page by remember { mutableIntStateOf(0) }
-    var rotationSeconds by remember { mutableIntStateOf(8) }
-    var lastFingerprint by remember { mutableStateOf("") }
     LaunchedEffect(context, foreground) {
         if (!foreground) return@LaunchedEffect
-        // Cached content paints immediately. All file/network/decode IO stays off UI.
-        if (lastFingerprint.isEmpty()) {
-            val initial = withContext(Dispatchers.IO) {
-                val items = NoraPromotionRepository.cached(context)
-                Triple(items, NoraPromotionRepository.rotationSeconds(context),
-                    NoraPromotionRepository.fingerprint(context, items))
-            }
-            banners = initial.first
-            rotationSeconds = initial.second
-            lastFingerprint = initial.third
+        if (catalog.items.isEmpty()) {
+            catalog = withContext(Dispatchers.IO) { NoraPromotionRepository.cachedCatalog(context) }
         }
-        // Re-check while this screen is visible. When the user leaves Home or
-        // backgrounds the app, the effect is cancelled (no background polling).
         while (true) {
             val updated = withContext(Dispatchers.IO) {
-                val items = NoraPromotionRepository.refresh(context)
-                Triple(items, NoraPromotionRepository.rotationSeconds(context),
-                    NoraPromotionRepository.fingerprint(context, items))
+                NoraPromotionRepository.refreshCatalog(context, catalog)
             }
-            if (updated.third != lastFingerprint) {
-                banners = updated.first
-                rotationSeconds = updated.second
-                lastFingerprint = updated.third
-            }
+            if (updated != catalog) catalog = updated
             delay(15_000L)
         }
     }
-    LaunchedEffect(banners.size, rotationSeconds) {
-        page = 0
-        while (banners.size > 1) {
-            delay(rotationSeconds * 1000L)
-            page = (page + 1) % banners.size
+    LaunchedEffect(context, foreground, catalog) {
+        if (!foreground) return@LaunchedEffect
+        val items = catalog.items
+        val rotationSeconds = catalog.rotationSeconds
+        var next = items.indexOfFirst { it.file == shown?.first?.file }
+        if (next < 0) {
+            shown = null
+            page = 0
+            next = 0
+        }
+        var failures = 0
+        while (items.isNotEmpty()) {
+            val item = items[next]
+            val previous = shown
+            val loaded = previous?.takeIf {
+                it.first == item && it.second.loadedRevision == item.revision
+            }?.second ?: withContext(Dispatchers.IO) {
+                NoraPromotionRepository.loadOne(context, item)
+            }
+            if (loaded != null) {
+                shown = item to loaded
+                page = next
+                failures = 0
+                delay(rotationSeconds * 1000L)
+            } else {
+                // A missing image shouldn't leave the previous slide blank or hammer the network.
+                failures = (failures + 1).coerceAtMost(5)
+                delay(failures * 1000L)
+            }
+            next = (next + 1) % items.size
         }
     }
-    val selected = banners.getOrNull(page)
+    val selected = shown?.takeIf { current -> catalog.items.any { it.file == current.first.file } }?.second
+    val banners = catalog.items
     val radius = RoundedCornerShape(18.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
@@ -374,7 +374,7 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                         .padding(horizontal = 6.dp, vertical = 3.dp))
             }
         }
-        if (banners.size > 1) {
+        if (banners.size in 2..8) {
             Row(modifier = Modifier.align(Alignment.CenterHorizontally),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 repeat(banners.size) { index ->
@@ -382,6 +382,13 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                         if (index == page) Color(0xFF6F90FF) else Color(0xFF424655)))
                 }
             }
+        } else if (banners.size > 8 && selected != null) {
+            Text(
+                "${page + 1} / ${banners.size}",
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                color = Color(0xFF9498AB),
+                fontSize = 10.sp
+            )
         }
     }
 }

@@ -15,7 +15,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
-MAX_BANNERS = 8
 SAFE_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,72}\.(?:webp|png|jpg|jpeg)$", re.I)
 
 
@@ -77,9 +76,9 @@ def synchronize(root: Path) -> bool:
         (path for path in ads.iterdir() if valid_image(path)),
         key=lambda path: (image_timestamp(root, path), path.name),
         reverse=True,
-    )[:MAX_BANNERS]
+    )
 
-    # Keep configured display order among the retained images.
+    # Keep the display order; append new uploads without evicting existing banners.
     ordered = {name: index for index, name in enumerate(existing)}
     images.sort(key=lambda path: ordered.get(path.name, len(ordered)))
 

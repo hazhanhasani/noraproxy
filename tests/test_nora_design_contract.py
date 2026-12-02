@@ -124,7 +124,8 @@ class NoraDesignContractTest(unittest.TestCase):
             "HttpsURLConnection",
             "MAX_MANIFEST_BYTES",
             "MAX_IMAGE_BYTES",
-            "MAX_BANNERS = 8",
+            "IMAGE_CACHE_BYTES",
+            "fun loadOne(",
             "validFile(",
             "ROOT + item.file",
             "Dispatchers.IO",
@@ -164,14 +165,21 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("delay(15_000L)", self.ads)
         self.assertIn("DisposableEffect(lifecycleOwner)", self.ads)
         self.assertIn("val loadedRevision: String?", self.ads)
-        self.assertIn('it.id + ":" + (it.loadedRevision ?: "uncached")', self.ads)
+        self.assertIn("it.second.loadedRevision == item.revision", self.ads)
         self.assertIn("val loadedRevision = runCatching { revisionFile.readText() }", self.ads)
         self.assertIn("Lifecycle.State.STARTED", self.ads)
-        self.assertIn("rotationSeconds(context: Context): Int", self.ads)
+        self.assertIn("val rotationSeconds = catalog.rotationSeconds", self.ads)
         self.assertIn('optInt("rotationSeconds", 8).coerceIn(3, 30)', self.ads)
         self.assertIn("delay(rotationSeconds * 1000L)", self.ads)
         self.assertIn("instanceFollowRedirects = false", self.ads)
         self.assertIn("local.length() in 1L..MAX_IMAGE_BYTES.toLong()", self.ads)
+
+    def test_rotation_has_no_count_limit_and_only_loads_visible_image(self):
+        self.assertNotIn("MAX_BANNERS", self.ads)
+        self.assertNotIn("definitions.mapNotNull", self.ads)
+        self.assertIn("NoraPromotionRepository.loadOne(context, item)", self.ads)
+        self.assertIn("enforceDiskBudget(cache, local)", self.ads)
+        self.assertIn("if (banners.size in 2..8)", self.ads)
 
     def test_accessibility_and_navigation(self):
         power = self.ui.split("private fun NoraPowerButton(", 1)[1].split(

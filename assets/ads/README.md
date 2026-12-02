@@ -17,7 +17,7 @@ filename, JSON editing or server login is required.
 under 200 KiB. The maximum app download size is 2 MiB per image, and the
 Android decoder accepts images up to 4096 × 2048 px. Use filenames containing
 ASCII letters/digits, dots, underscores or hyphens only; no `..` sequences.
-The manifest retains up to **eight** valid images, with existing display order preserved among retained images. NoraProxy 0.2.25 shows the first four and 0.2.26 the first five. Clients with the updated eight-banner limit show all eight. High-resolution wide artwork is kept up to 1600 × 440 decoded pixels.
+The catalog has **no fixed banner-count limit**. Existing display order is preserved and new valid images are appended. Older app versions show only their original first four, five, or eight. Current builds load one banner at a time and use a disk cache with a byte budget. The catalog itself is limited to 2 MiB for safe downloads. High-resolution wide artwork is kept up to 1600 × 440 decoded pixels.
 
 ## Configure behavior
 
