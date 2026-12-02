@@ -14,6 +14,7 @@
     document.getElementById("hero-download"),
     document.getElementById("release-download")
   ];
+  const heroRelease = document.getElementById("hero-release");
   const noteEl = document.getElementById("release-note");
 
   function setMenu(open) {
@@ -24,6 +25,7 @@
   }
 
   if (menuButton && mobileMenu) {
+    menuButton.hidden = false;
     menuButton.addEventListener("click", () => {
       setMenu(menuButton.getAttribute("aria-expanded") !== "true");
     });
@@ -33,7 +35,10 @@
     });
 
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") setMenu(false);
+      if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
+        setMenu(false);
+        menuButton.focus();
+      }
     });
 
     document.addEventListener("click", (event) => {
@@ -54,11 +59,10 @@
     }).format(new Date().getFullYear());
   }
 
-  function safeGithubAsset(asset) {
-    return asset &&
-      typeof asset.browser_download_url === "string" &&
-      asset.browser_download_url.startsWith(releasePrefix) &&
-      typeof asset.name === "string";
+  function safeGithubAsset(asset, tag, name) {
+    return asset?.state === "uploaded" &&
+      asset.name === name &&
+      asset.browser_download_url === releasePrefix + tag + "/" + name;
   }
 
   async function loadLatestRelease() {
@@ -90,12 +94,16 @@
         !/^v?\d+\.\d+\.\d+$/.test(data.tag_name)) return;
 
     const assets = Array.isArray(data.assets) ? data.assets : [];
-    const apk = assets.find((asset) =>
-      safeGithubAsset(asset) && /\.apk$/i.test(asset.name));
-    const checksum = assets.find((asset) =>
-      safeGithubAsset(asset) && /\.apk\.sha256$/i.test(asset.name));
+    const version = data.tag_name.replace(/^v/, "");
+    const filename = "NoraProxy-" + version + ".apk";
+    const apk = assets.find((asset) => safeGithubAsset(asset, data.tag_name, filename));
+    const checksum = assets.find((asset) => safeGithubAsset(asset, data.tag_name, filename + ".sha256"));
+    const localizedVersion = version.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]).replaceAll(".", "٫");
 
-    versionEl.textContent = "نسخه " + data.tag_name;
+    versionEl.textContent = "نسخهٔ " + localizedVersion;
+    if (apk && heroRelease) {
+      heroRelease.textContent = "نسخهٔ رسمی " + localizedVersion;
+    }
 
     if (apk) {
       const fileSizeMb = (Number(apk.size) || 0) / (1024 * 1024);
@@ -125,7 +133,7 @@
       }
     }
 
-    if (checksum && noteEl) {
+    if (apk && checksum && noteEl) {
       const separator = document.createTextNode(" · ");
       const checkLink = document.createElement("a");
       checkLink.href = checksum.browser_download_url;
