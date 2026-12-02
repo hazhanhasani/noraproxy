@@ -37,6 +37,88 @@ def configure_kotlin_android_plugin(settings):
             '    }\n')
 
 
+def preserve_nora_ping_results(view_model):
+    # The native test workers still perform the measurements and publish results.
+    # Retain the last measured values while a fresh batch is in progress.
+    source = view_model.read_text(encoding="utf-8")
+    start = source.index("    fun testAllRealPing(onlyTcp: Boolean = false) {")
+    end = source.index("    private fun cancelPendingTestResults()", start)
+    old = source[start:end]
+    first = old.index("        mutableServerGroupState(groupId).update")
+    last = old.index("        val request = testRequests.beginBulk(groupId)", first)
+    new = old[:first] + "        noraBulkIsReal = !onlyTcp\n" + old[last:]
+    first = new.index("            withContext(ioDispatcher) {")
+    last = new.index("            sendMsg2TestService(message, request.id)", first)
+    new = new[:first] + new[last:]
+    replace(view_model, old, new)
+    replace(view_model, "    private val testRequests = MainTestRequests()\n",
+            "    private val testRequests = MainTestRequests()\n"
+            "    private var noraBulkIsReal = false\n"
+            "    private val noraBatchResults = mutableMapOf<String, Long>()\n"
+            "    private val _noraCompletedProbe = MutableStateFlow<Triple<String, String, Map<String, Long>>?>(null)\n"
+            "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
+            "    private var noraCurrentRequest: Pair<String, String>? = null\n"
+            "    private val _noraConnectedPing = MutableStateFlow<Pair<String, Long>?>(null)\n"
+            "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n")
+    replace(view_model, "                queueTestResult(event.result, request)\n",
+            "                if (noraBulkIsReal) noraBatchResults[event.result.guid] = event.result.delayMillis\n"
+            "                queueTestResult(event.result, request)\n")
+    replace(view_model, "        pendingTestResults.clear()\n    }\n\n    fun testCurrentServerRealPing()",
+            "        pendingTestResults.clear()\n"
+            "        noraBatchResults.clear()\n"
+            "    }\n\n    fun testCurrentServerRealPing()")
+    replace(view_model,
+            "        if (!uiState.value.isRunning) return\n"
+            "        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }\n"
+            '        testCurrentServerRealPingService("")\n',
+            "        val state = uiState.value\n"
+            "        val guid = state.selectedGuid ?: return\n"
+            "        if (!state.isRunning || testRequests.bulk != null) return\n"
+            "        val requestId = java.util.UUID.randomUUID().toString()\n"
+            "        noraCurrentRequest = requestId to guid\n"
+            "        _uiState.update { it.copy(status = MainStatus.Testing) }\n"
+            "        testCurrentServerRealPingService(requestId)\n")
+    replace(view_model,
+            "                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }\n",
+            "                val pending = noraCurrentRequest ?: return\n"
+            "                if (pending.first != event.requestId || pending.second != uiState.value.selectedGuid) return\n"
+            "                _noraConnectedPing.value = pending.second to event.result.delayMillis\n"
+            "                _uiState.update { state ->\n"
+            "                    if (testRequests.bulk != null) state\n"
+            "                    else state.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result))\n"
+            "                }\n")
+    replace(view_model,
+            "                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()\n",
+            "                if (noraCurrentRequest?.first == event.requestId) {\n"
+            "                    noraCurrentRequest = null\n"
+            "                    if (testRequests.bulk == null) resetTestStatus()\n"
+            "                }\n")
+    replace(view_model,
+            "        if (testRequests.completeBulk(requestId) == null) return\n"
+            "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)",
+            "        val request = testRequests.completeBulk(requestId) ?: return\n"
+            "        if (noraBulkIsReal) {\n"
+            "            _noraCompletedProbe.value = Triple(request.id, request.groupId, noraBatchResults.toMap())\n"
+            "        }\n"
+            "        noraBatchResults.clear()\n"
+            "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)")
+    replace(view_model,
+            "        if (!running || clearTestingText) testRequests.invalidateCurrent()\n",
+            "        if (!running || clearTestingText) testRequests.invalidateCurrent()\n"
+            "        if (!running) {\n"
+            "            noraCurrentRequest = null\n"
+            "            _noraConnectedPing.value = null\n"
+            "        }\n")
+    replace(view_model,
+            "                    _uiState.update { it.copy(isTesting = false) }\n"
+            "                }\n            }\n        }\n    }\n\n    // ---------- Factory",
+            "                    if (noraCurrentRequest?.first == requestId) {\n"
+            "                        noraCurrentRequest = null\n"
+            "                        if (testRequests.bulk == null) resetTestStatus()\n"
+            "                    }\n"
+            "                }\n            }\n        }\n    }\n\n    // ---------- Factory")
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -70,6 +152,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionPhase.kt"),
+        ("native-vpn/NoraSessionClock.kt",
+         "java/com/v2ray/ang/ui/main/NoraSessionClock.kt"),
         ("native-vpn/NoraUpdater.kt",
          "java/com/v2ray/ang/ui/main/NoraUpdater.kt"),
         ("native-vpn/NoraTapsellAds.kt",
@@ -93,7 +177,7 @@ def prepare():
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / from_name, to)
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraSessionClockTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -146,8 +230,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 226')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.26"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 227')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.27"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -249,11 +333,52 @@ dependencies {
             callback_activity + provider + '    </application>')
 
     view_model = SRC / "java/com/v2ray/ang/vm/MainViewModel.kt"
+    preserve_nora_ping_results(view_model)
+    replace(view_model,
+            'import android.graphics.Bitmap\n',
+            'import android.graphics.Bitmap\n'
+            'import android.os.SystemClock\n')
+    replace(view_model,
+            'import com.v2ray.ang.ui.mobile.main.MainAction\n',
+            'import com.v2ray.ang.ui.main.NoraSessionClock\n'
+            'import com.v2ray.ang.ui.mobile.main.MainAction\n')
+    replace(view_model,
+            'import kotlinx.coroutines.currentCoroutineContext\n',
+            'import kotlinx.coroutines.currentCoroutineContext\n'
+            'import kotlinx.coroutines.delay as noraDelay\n')
     replace(view_model,
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n',
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n'
             '    internal val noraPermissionPending = MutableStateFlow(false)\n'
-            '    internal val noraStartFailures = MutableStateFlow(0)\n')
+            '    internal val noraStartFailures = MutableStateFlow(0)\n'
+            '    private val _noraSessionClock = MutableStateFlow(NoraSessionClock())\n'
+            '    internal val noraSessionClock = _noraSessionClock.asStateFlow()\n'
+            '\n'
+            '    internal fun beginNoraAutomaticHandoff(): Boolean {\n'
+            '        if (!uiState.value.isRunning || _noraSessionClock.value.isSwitching) return false\n'
+            '        val now = SystemClock.elapsedRealtime()\n'
+            '        val pending = _noraSessionClock.value.observeRunning(now).beginAutomaticHandoff(now)\n'
+            '        if (!pending.isSwitching) return false\n'
+            '        _noraSessionClock.value = pending\n'
+            '        viewModelScope.launch {\n'
+            '            noraDelay(NoraSessionClock.HANDOFF_TIMEOUT_MS)\n'
+            '            _noraSessionClock.update { it.expireHandoff(SystemClock.elapsedRealtime()) }\n'
+            '        }\n'
+            '        return true\n'
+            '    }\n')
+    replace(view_model,
+            '    private fun handleServiceEvent(event: MainServiceEvent) {\n',
+            '    private fun handleServiceEvent(event: MainServiceEvent) {\n'
+            '        val noraNow = SystemClock.elapsedRealtime()\n'
+            '        _noraSessionClock.update { clock ->\n'
+            '            when (event) {\n'
+            '                MainServiceEvent.StateRunning -> clock.observeRunning(noraNow)\n'
+            '                MainServiceEvent.StateStartSuccess -> clock.observeRunning(noraNow, confirmedStart = true)\n'
+            '                MainServiceEvent.StateNotRunning, MainServiceEvent.StateStopSuccess -> clock.observeStopped(noraNow)\n'
+            '                is MainServiceEvent.StateStartFailure -> clock.observeFailure()\n'
+            '                else -> clock\n'
+            '            }\n'
+            '        }\n')
     replace(view_model,
             '            is MainServiceEvent.StateStartFailure -> {\n',
             '            is MainServiceEvent.StateStartFailure -> {\n'
@@ -362,7 +487,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.26 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.27 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

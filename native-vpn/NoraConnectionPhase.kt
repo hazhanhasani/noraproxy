@@ -14,11 +14,12 @@ internal enum class NoraConnectionPhase(
     READY("آماده اتصال", "با یک لمس متصل شوید", "برای اتصال لمس کنید"),
     CONNECTING("در حال برقراری اتصال", "در انتظار پاسخ سرویس VPN", "وضعیت اتصال در حال بررسی است"),
     CONNECTED("سرویس VPN روشن است", "سرویس VPN در حال اجراست", "برای قطع اتصال لمس کنید"),
+    SWITCHING("در حال تعویض مسیر", "سرور جایگزین در حال اتصال است", "تغییر مسیر خودکار"),
     DISCONNECTING("در حال قطع اتصال", "در انتظار توقف سرویس VPN", "وضعیت قطع اتصال در حال بررسی است"),
     FAILED("اتصال تأیید نشد", "سرویس VPN روشن نشد", "برای تلاش دوباره لمس کنید");
 
     val isBusy: Boolean
-        get() = this == CONNECTING || this == DISCONNECTING
+        get() = this == CONNECTING || this == SWITCHING || this == DISCONNECTING
 
     companion object {
         /**

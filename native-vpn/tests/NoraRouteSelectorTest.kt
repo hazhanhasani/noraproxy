@@ -71,17 +71,27 @@ class NoraRouteSelectorTest {
             NoraRouteSelector.searchLocations(nodes, "DE", emptySet()))
     }
 
-    @Test fun favoritesAreFirstAndFilterableWithoutChangingPingRank() {
+    @Test fun favoritesRemainFilterableWithoutJumpingAheadOfLowerPing() {
         val germany = NoraNode("de", "DE", "آلمان", "🇩🇪", 50L)
         val france = NoraNode("fr", "FR", "فرانسه", "🇫🇷", 25L)
         val canada = NoraNode("ca", "CA", "کانادا", "🇨🇦", 70L)
         val all = listOf(france, germany, canada)
-        assertEquals(listOf(canada, france, germany),
+        assertEquals(listOf(france, germany, canada),
             NoraRouteSelector.searchLocations(all, "", setOf("CA")))
         assertEquals(listOf(canada),
             NoraRouteSelector.searchLocations(all, "", setOf("CA"), true))
         assertEquals(emptyList<NoraNode>(),
             NoraRouteSelector.searchLocations(all, "Germany", setOf("CA"), true))
+    }
+
+    @Test fun fastestSuccessfulConfigRepresentsEachCountry() {
+        val slow = NoraNode("de-slow", "DE", "آلمان", "🇩🇪", 150L)
+        val faster = slow.copy(guid = "de-fast", latencyMs = 42L)
+        val failed = slow.copy(guid = "de-failed", latencyMs = -1L)
+        val untested = slow.copy(guid = "us-new", countryCode = "US", latencyMs = 0L)
+        val france = slow.copy(guid = "fr", countryCode = "FR", latencyMs = 31L)
+        assertEquals(listOf(france, faster, untested),
+            NoraRouteSelector.locations(listOf(slow, failed, untested, faster, france)))
     }
 
     @Test fun unknownLocationsRemainDistinct() {

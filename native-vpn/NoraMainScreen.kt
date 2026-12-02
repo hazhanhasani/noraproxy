@@ -41,6 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -169,7 +174,10 @@ fun MainScreen(
     LaunchedEffect(updater) { updater.check() }
     var tab by remember { mutableStateOf(NoraTab.Home) }
     var subscription by remember { mutableStateOf("") }
-    var importExpanded by remember { mutableStateOf(true) }
+    var subscriptionImportVisible by remember { mutableStateOf(false) }
+    var showSubscriptionConfigs by remember { mutableStateOf(false) }
+    var configSearch by remember(appState.selectedGroupId) { mutableStateOf("") }
+    var configDetails by remember(appState.selectedGroupId) { mutableStateOf<NoraNode?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<SubscriptionCache?>(null) }
     var deletingGroup by remember { mutableStateOf<SubscriptionCache?>(null) }
@@ -188,7 +196,6 @@ fun MainScreen(
     var appVisible by remember { mutableStateOf(false) }
     var networkGeneration by remember { mutableIntStateOf(0) }
     var lastHandledNetworkGeneration by remember { mutableIntStateOf(0) }
-    var fullProbeStartedGroup by remember { mutableStateOf<String?>(null) }
     val pingPrefs = remember(context) { context.getSharedPreferences("nora_ui", android.content.Context.MODE_PRIVATE) }
     var livePingEnabled by remember { mutableStateOf(pingPrefs.getBoolean("live_ping", true)) }
     val syncingGroups by NoraForegroundSubscriptions.running.collectAsStateWithLifecycle()
@@ -214,6 +221,28 @@ fun MainScreen(
                 } else {
                     Toast.makeText(context, "کد QR معتبر در تصویر پیدا نشد", Toast.LENGTH_LONG).show()
                 }
+            }
+        }
+    }
+    val configFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            importScope.launch {
+                val input = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                            val buffer = CharArray(4096)
+                            val text = StringBuilder()
+                            while (text.length <= 65_536) {
+                                val count = reader.read(buffer, 0, minOf(buffer.size, 65_537 - text.length))
+                                if (count < 0) break
+                                text.append(buffer, 0, count)
+                            }
+                            text.toString().takeIf { it.isNotBlank() && it.length <= 65_536 }
+                        }
+                    }.getOrNull()
+                }
+                if (input != null) onAction(MainAction.ImportBatchConfig(input))
+                else Toast.makeText(context, "فایل متنی خالی، ناخوانا یا بیش از حد بزرگ است", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -265,6 +294,12 @@ fun MainScreen(
     var powerRejected by remember { mutableStateOf(false) }
     val permissionPending by mainViewModel.noraPermissionPending.collectAsStateWithLifecycle()
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
+    val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
+    val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
+    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
+    var handledProbe by remember(mainViewModel) {
+        mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
+    }
     var observedStartFailures by remember { mutableIntStateOf(mainViewModel.noraStartFailures.value) }
     LaunchedEffect(startFailures) {
         if (startFailures != observedStartFailures) {
@@ -313,9 +348,7 @@ fun MainScreen(
                     !mainViewModel.isLoading.value &&
                     !NoraForegroundSubscriptions.running.value) {
                     onAction(MainAction.TestCurrentServer)
-                    delay(2000) // Refresh after a completed native measurement.
-                    refreshTick++
-                    delay(28_000)
+                    delay(30_000) // The native result is delivered asynchronously.
                 } else {
                     delay(3000) // Don't compete with full-group tests or sync writes.
                 }
@@ -335,6 +368,18 @@ fun MainScreen(
         }
     }
     val nodes = routeSnapshot.first
+    val subscriptionConfigs = remember(nodes, configSearch, tab, showSubscriptionConfigs) {
+        val term = configSearch.trim()
+        when {
+            tab != NoraTab.Subscription || !showSubscriptionConfigs -> emptyList()
+            term.isEmpty() -> nodes
+            else -> nodes.filter { node ->
+                node.displayName.contains(term, ignoreCase = true) ||
+                    node.protocol.contains(term, ignoreCase = true) ||
+                    node.countryName.contains(term, ignoreCase = true)
+            }
+        }
+    }
     val ranked = routeSnapshot.first
     val locations = routeSnapshot.second
     val favoritePrefs = remember(context) {
@@ -369,10 +414,6 @@ fun MainScreen(
                 NoraQualityFilter.Unmeasured -> route.latencyMs <= 0L || route.latencyMs > 350L
             }
             matchesTab && matchesQuality
-        }.let { filtered ->
-            if (locationTab == NoraLocationTab.Recent)
-                filtered.sortedBy { recentCountries.indexOf(it.countryCode) }
-            else filtered
         }
     }
     val prioritizedLocations = remember(locations, favoriteCountries) {
@@ -475,41 +516,39 @@ fun MainScreen(
             }
         }
     }
-    // Only completed native all-server batches count as independent health probes.
-    // A current-server status label is not sufficient evidence to restart a VPN.
-    LaunchedEffect(appState.isTesting, appState.selectedGroupId) {
-        if (appState.isTesting) {
-            fullProbeStartedGroup = appState.selectedGroupId
-        } else if (fullProbeStartedGroup == appState.selectedGroupId &&
-            fullProbeStartedGroup != null) {
-            fullProbeStartedGroup = null
-            delay(450)
-            val testedNodes = withContext(Dispatchers.IO) {
-                NoraRouteSelector.load(appState.selectedGroupId)
+    // Only new results from a completed Xray batch count as health evidence.
+    LaunchedEffect(completedProbe, appState.selectedGroupId) {
+        val probe = completedProbe ?: return@LaunchedEffect
+        if (probe.first == handledProbe) return@LaunchedEffect
+        handledProbe = probe.first
+        if (probe.second != appState.selectedGroupId) return@LaunchedEffect
+        val testedNodes = withContext(Dispatchers.IO) {
+            NoraRouteSelector.load(probe.second).mapNotNull { node ->
+                probe.third[node.guid]?.let { node.copy(latencyMs = it) }
             }
-            smartEngine.recordCompletedProbe(testedNodes)
-            refreshTick++
-            if (smartMode && automaticRecovery && appVisible &&
-                mainViewModel.uiState.value.isRunning && !powerPending &&
-                !adShowing && !NoraForegroundSubscriptions.running.value) {
-                val replacement = smartEngine.failoverCandidate(
-                    testedNodes,
-                    mainViewModel.uiState.value.selectedGuid,
-                    routePreferences.getString("preferred_country:" + appState.selectedGroupId, null),
-                    SystemClock.elapsedRealtime()
-                )
-                if (replacement != null) {
-                    smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
-                    onAction(MainAction.SelectServer(replacement.guid))
-                    Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
-                        Toast.LENGTH_SHORT).show()
-                }
+        }
+        smartEngine.recordCompletedProbe(testedNodes)
+        refreshTick++
+        if (smartMode && automaticRecovery && appVisible &&
+            mainViewModel.uiState.value.isRunning && !powerPending &&
+            !adShowing && !NoraForegroundSubscriptions.running.value) {
+            val replacement = smartEngine.failoverCandidate(
+                testedNodes,
+                mainViewModel.uiState.value.selectedGuid,
+                routePreferences.getString("preferred_country:" + probe.second, null),
+                SystemClock.elapsedRealtime()
+            )
+            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+                smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                onAction(MainAction.SelectServer(replacement.guid))
+                Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
+                    Toast.LENGTH_SHORT).show()
             }
         }
     }
     // The active Xray GUID must belong to the visible group, not the previous one.
     LaunchedEffect(appState.selectedGroupId, identity) {
-        if (!appState.isRunning && !syncingGroups && !powerPending &&
+        if (!appState.isRunning && !syncingGroups && !powerPending && !sessionClock.isSwitching &&
             ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
@@ -530,7 +569,9 @@ fun MainScreen(
     } else if (selectedCountry == null) {
         ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull()
     } else locations.firstOrNull { it.countryCode == selectedCountry }
-    val connectionPhase = if (powerPending && expectedPowerState == null && !appState.isRunning) {
+    val connectionPhase = if (sessionClock.isSwitching) {
+        NoraConnectionPhase.SWITCHING
+    } else if (powerPending && expectedPowerState == null && !appState.isRunning) {
         NoraConnectionPhase.CONNECTING
     } else NoraConnectionPhase.resolve(
         isRunning = appState.isRunning,
@@ -545,7 +586,7 @@ fun MainScreen(
     val countryTitle = displayedRoute?.let { it.flag + "  " + it.countryName }
         ?: if (appState.isRunning) "مسیر متصل نامشخص" else "هنوز اشتراکی ندارید"
     val chooseRoute: (NoraNode?, String?) -> Unit = { route, country ->
-        if (route != null && !powerPending) {
+        if (route != null && !powerPending && !mainViewModel.noraSessionClock.value.isSwitching) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
             if (selectedCountry != null && selectedCountry != country) {
                 recentCountry = selectedCountry
@@ -581,7 +622,8 @@ fun MainScreen(
     val originalLogo = painterResource(R.drawable.nora_brand)
 
     val startOrStop: () -> Unit = {
-        if (!powerPending && !adShowing && !groupSwitchBusy) {
+        if (!powerPending && !adShowing && !groupSwitchBusy &&
+            !mainViewModel.noraSessionClock.value.isSwitching) {
             powerTimedOut = false
             powerRejected = false
             val current = mainViewModel.uiState.value
@@ -663,6 +705,7 @@ fun MainScreen(
                         logo = originalLogo,
                         seller = brand,
                         connected = appState.isRunning,
+                        sessionStartedAtMs = sessionClock.startedAtMs,
                         phase = connectionPhase,
                         lastOperationTimedOut = powerTimedOut,
                         waiting = powerPending || adShowing,
@@ -670,8 +713,9 @@ fun MainScreen(
                         selectedCountryName = displayedRoute?.countryName ?:
                             (if (appState.isRunning) "مسیر فعلی نامشخص" else "بدون لوکیشن"),
                         locationFlag = displayedRoute?.flag ?: "🌐",
-                        locationPing = if (appState.isRunning && !livePingEnabled) null
-                            else displayedRoute?.latencyMs,
+                        locationPing = connectedPing
+                            ?.takeIf { appState.isRunning && it.first == displayedRoute?.guid }?.second
+                            ?: displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
                         testing = appState.isTesting,
                         hasUpdate = updateState.available,
@@ -686,22 +730,22 @@ fun MainScreen(
                     modifier = Modifier.fillMaxSize()
                         .background(Brush.verticalGradient(listOf(ink, Color(0xFF12192B), ink)))
                         .padding(inner)
-                        .padding(horizontal = 20.dp),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 30.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item { NoraHeader(originalLogo, brand, appState.isRunning, connectionPhase) }
                     when (tab) {
                         NoraTab.Home -> Unit
                         NoraTab.Locations -> {
                             item {
-                                NoraSection("لوکیشن‌ها", "یک کشور انتخاب کنید یا انتخاب را به برنامه بسپارید.")
+                                NoraSection("لوکیشن‌ها", "خودکار یا انتخاب دستی کشور")
                                 Spacer(Modifier.height(10.dp))
                                 OutlinedTextField(
                                     value = locationQuery,
                                     onValueChange = { locationQuery = it.take(80) },
                                     modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("جست‌وجوی کشور، شهر یا کد کشور") },
+                                    placeholder = { Text("جست‌وجوی کشور یا شهر", fontSize = 13.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp)
                                 )
@@ -724,7 +768,7 @@ fun MainScreen(
                                                     role = Role.Tab,
                                                     onClick = { locationTab = filter }
                                                 )
-                                                .padding(vertical = 10.dp),
+                                                .heightIn(min = 48.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(filter.label,
@@ -735,54 +779,62 @@ fun MainScreen(
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(10.dp))
-                                Card(shape = RoundedCornerShape(19.dp),
-                                    colors = CardDefaults.cardColors(containerColor = surface)) {
-                                    Column(Modifier.fillMaxWidth().padding(13.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text("کیفیت زنده سرورها", color = light,
-                                                    fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                                Text(
-                                                    persianNumber(nodes.count { it.latencyMs > 0L }.toString()) +
-                                                        " از " + persianNumber(nodes.size.toString()) +
-                                                        " سرور با پینگ موفق",
-                                                    color = muted, fontSize = 11.sp)
-                                            }
-                                            Button(
-                                                onClick = { onAction(MainAction.TestRealAllServers) },
-                                                enabled = !appState.isTesting && nodes.isNotEmpty(),
-                                                shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
-                                            ) {
-                                                Text(if (appState.isTesting) "سنجش..." else "تست همه",
-                                                    fontSize = 11.sp)
-                                            }
+                                Spacer(Modifier.height(6.dp))
+                                var showQualityFilters by remember { mutableStateOf(false) }
+                                val measured = remember(nodes) { nodes.count { it.latencyMs > 0L } }
+                                Column(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                        .background(surface).padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            Modifier.weight(1f).heightIn(min = 48.dp)
+                                                .clickable(role = Role.Button) {
+                                                    showQualityFilters = !showQualityFilters
+                                                }.padding(vertical = 7.dp),
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text("کیفیت زنده سرورها", color = light,
+                                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                if (qualityFilter != NoraQualityFilter.All)
+                                                    "فیلتر: " + qualityFilter.label
+                                                else if (appState.isTesting) "در حال سنجش؛ نمایش آخرین نتیجه"
+                                                else persianNumber(measured.toString()) + " مسیر با پینگ موفق",
+                                                color = muted, fontSize = 11.sp
+                                            )
                                         }
-                                        val progress = if (nodes.isEmpty()) 0f else
-                                            nodes.count { it.latencyMs > 0L }.toFloat() / nodes.size
-                                        Box(Modifier.fillMaxWidth().height(5.dp)
-                                            .clip(CircleShape).background(surface2)) {
-                                            Box(Modifier.fillMaxWidth(progress)
-                                                .height(5.dp).background(cyan))
+                                        OutlinedButton(
+                                            onClick = { onAction(MainAction.TestRealAllServers) },
+                                            enabled = !appState.isTesting && nodes.isNotEmpty(),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp)
+                                        ) {
+                                            Text(if (appState.isTesting) "در حال سنجش" else "سنجش پینگ",
+                                                fontSize = 11.sp)
                                         }
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    }
+                                    if (showQualityFilters) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             items(NoraQualityFilter.entries.toList()) { option ->
                                                 Box(
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(if (qualityFilter == option)
-                                                            cyan.copy(alpha = .22f) else surface2)
-                                                        .border(1.dp,
-                                                            if (qualityFilter == option) cyan else edge,
-                                                            RoundedCornerShape(12.dp))
-                                                        .clickable { qualityFilter = option }
-                                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        .heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                                                        .selectable(
+                                                            selected = qualityFilter == option,
+                                                            role = Role.RadioButton,
+                                                            onClick = { qualityFilter = option }
+                                                        ).padding(horizontal = 9.dp),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(option.label, color = if (qualityFilter == option)
-                                                        light else muted, fontSize = 11.sp)
+                                                        light else muted, fontSize = 11.sp,
+                                                        fontWeight = if (qualityFilter == option)
+                                                            FontWeight.Bold else FontWeight.Medium)
                                                 }
                                             }
                                         }
@@ -795,7 +847,7 @@ fun MainScreen(
                                     qualityFilter == NoraQualityFilter.All &&
                                     locationQuery.isBlank()) {
                                     NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
-                                        null, selectedCountry == null && ranked.isNotEmpty()) {
+                                        null, selectedCountry == null && ranked.isNotEmpty(), compact = true) {
                                         chooseRoute(if (smartMode) smartEngine.bestRoute(ranked, null)
                                             else ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull(), null)
                                     }
@@ -816,8 +868,8 @@ fun MainScreen(
                                 contentType = { "location" }) { country ->
                                 NoraLocationCard(country.flag, country.countryName,
                                     if (appState.isRunning && activeRoute?.countryCode == country.countryCode)
-                                        "مسیر فعال" else "انتخاب این کشور", country.latencyMs,
-                                    selectedCountry == country.countryCode,
+                                        "مسیر فعال" else "کمترین پینگ سنجیده‌شده", country.latencyMs,
+                                    selectedCountry == country.countryCode, compact = true,
                                     onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
                                         else { { toggleFavorite(country.countryCode) } },
                                     favorite = country.countryCode in favoriteCountries) {
@@ -828,262 +880,220 @@ fun MainScreen(
                             }
                         }
                         NoraTab.Subscription -> {
+                            val activeGroup = subscriptions.firstOrNull { it.guid == appState.selectedGroupId }
+                            val canImport = !loading && !groupBusy && !syncingGroups && !sessionClock.isSwitching
                             item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(21.dp))
-                                        .background(Brush.horizontalGradient(
-                                            listOf(Color(0xFF1A2B4B), surface)))
-                                        .border(1.dp, cyan.copy(alpha = .30f),
-                                            RoundedCornerShape(21.dp))
-                                        .clickable { importExpanded = !importExpanded }
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(13.dp)
-                                ) {
-                                    Box(Modifier.size(45.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(cyan.copy(alpha = .18f)),
-                                        contentAlignment = Alignment.Center) {
-                                        Icon(painter = painterResource(R.drawable.nora_tab_subscription),
-                                            contentDescription = null,
-                                            tint = cyan, modifier = Modifier.size(25.dp))
-                                    }
-                                    Column(Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("افزودن کانفیگ یا اشتراک", color = light,
-                                            fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                        Text("لینک اشتراک · کانفیگ خام · اسکن QR",
-                                            color = muted, fontSize = 11.sp)
-                                    }
-                                    Text(if (importExpanded) "−" else "+",
-                                        color = cyan, fontSize = 27.sp)
-                                }
+                                NoraSubscriptionToolbar(
+                                    showingConfigs = showSubscriptionConfigs,
+                                    canImport = canImport,
+                                    onShowConfigs = { showSubscriptionConfigs = it },
+                                    onAdd = { subscriptionImportVisible = true }
+                                )
                             }
-                            if (importExpanded) {
+                            if (syncingGroups || groupSwitchBusy || loading) {
                                 item {
-                                    Card(shape = corner, colors = CardDefaults.cardColors(containerColor = surface)) {
-                                    Column(modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                        OutlinedTextField(
-                                            value = subscription,
-                                            onValueChange = { subscription = it.take(65536) },
-                                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6,
-                                            label = { Text("لینک اشتراک یا کانفیگ خام") },
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
-                                            shape = RoundedCornerShape(15.dp)
-                                        )
-                                        Button(
-                                            onClick = {
-                                                val input = subscription.trim()
-                                                if (input.isNotEmpty()) {
-                                                    when (val parsed = NoraImportRouter.classify(input)) {
-                                                        is NoraImportPayload.Invalid ->
-                                                            Toast.makeText(context, parsed.reason, Toast.LENGTH_LONG).show()
-                                                        else -> {
-                                                            onAction(MainAction.ImportBatchConfig(input))
-                                                            subscription = ""
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            enabled = subscription.isNotBlank() && !loading && !groupBusy,
-                                            shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()
-                                        ) { Text("وارد کردن خودکار", fontWeight = FontWeight.Bold) }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = { onAction(MainAction.ImportQRcode) },
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(15.dp)
-                                            ) { Text("اسکن QR", fontSize = 12.sp) }
-                                            OutlinedButton(
-                                                onClick = { galleryPicker.launch("image/*") },
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(15.dp)
-                                            ) { Text("QR از گالری", fontSize = 12.sp) }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        val status = when {
+                                            groupSwitchBusy -> "در حال انتخاب گروه"
+                                            syncingGroups -> "در حال تازه‌سازی اشتراک‌ها"
+                                            else -> "در حال پردازش اشتراک"
                                         }
-                                        if (loading) CircularProgressIndicator(
-                                            modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        Text(status, color = muted, fontSize = 12.sp)
                                     }
                                 }
-                                }
                             }
-                            item {
-                                Row(modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text("گروه‌های من", color = light,
-                                        fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.weight(1f))
-                                    Text(persianNumber(subscriptions.size.toString()) + " گروه",
-                                        color = cyan, fontSize = 12.sp)
+                            if (!showSubscriptionConfigs) {
+                                if (subscriptions.isEmpty()) {
+                                    item { NoraSubscriptionEmpty("هنوز اشتراکی اضافه نشده", "با «افزودن»، لینک یا کانفیگ را وارد کنید.") }
                                 }
-                                if (syncingGroups) {
-                                    Text("در حال به‌روزرسانی خودکار گروه‌های فعال…",
-                                        color = cyan, fontSize = 12.sp)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (subscriptions.isEmpty()) {
-                                item {
-                                    Text("هنوز اشتراکی اضافه نشده است.",
-                                        color = muted, fontSize = 13.sp, lineHeight = 23.sp)
-                                }
-                            }
-                            items(subscriptions,
-                                key = { "group-" + it.guid },
-                                contentType = { "subscription" }) { group ->
-                                NoraSubscriptionGroupCard(
-                                    name = when (group.subscription.remarks.trim().lowercase()) {
-                                        "default" -> "کانفیگ‌های شخصی"
-                                        "import sub" -> "اشتراک واردشده"
-                                        else -> group.subscription.remarks.ifBlank { "اشتراک بدون نام" }
-                                    },
-                                    numberOfNodes = groupNodeCounts[group.guid] ?: 0,
-                                    active = group.guid == appState.selectedGroupId,
-                                    usage = usageByGroup[group.guid],
-                                    onEdit = { editingGroup = group; editorVisible = true },
-                                    onDelete = {
-                                        if (appState.isRunning) {
-                                            Toast.makeText(context, "ابتدا VPN را قطع کنید", Toast.LENGTH_LONG).show()
-                                        } else deletingGroup = group
-                                    },
-                                    onSelect = {
-                                        if (!groupSwitchBusy && !powerPending) {
-                                            groupSwitchBusy = true
-                                            importScope.launch {
-                                                try {
-                                                    val savedCountry = routePreferences.getString(
-                                                        "preferred_country:" + group.guid, null
-                                                    )
-                                                    val routes = withContext(Dispatchers.IO) {
-                                                        NoraRouteSelector.rank(
-                                                            NoraRouteSelector.load(group.guid)
+                                items(subscriptions,
+                                    key = { "group-" + it.guid },
+                                    contentType = { "subscription" }) { group ->
+                                    NoraSubscriptionGroupCard(
+                                        name = when (group.subscription.remarks.trim().lowercase()) {
+                                            "default" -> "کانفیگ‌های شخصی"
+                                            "import sub" -> "اشتراک واردشده"
+                                            else -> group.subscription.remarks.ifBlank { "اشتراک بدون نام" }
+                                        },
+                                        numberOfNodes = groupNodeCounts[group.guid] ?: 0,
+                                        active = group.guid == appState.selectedGroupId,
+                                        usage = usageByGroup[group.guid],
+                                        remote = group.subscription.url.isNotBlank(),
+                                        canSelect = !groupSwitchBusy && !powerPending && !sessionClock.isSwitching,
+                                        canRefresh = !loading && !syncingGroups && !sessionClock.isSwitching && group.subscription.enabled &&
+                                            group.subscription.url.isNotBlank(),
+                                        onRefresh = {
+                                            onAction(MainAction.UpdateGroupSubscription(group.guid))
+                                            usageRefresh++
+                                        },
+                                        onEdit = {
+                                            if (!mainViewModel.noraSessionClock.value.isSwitching) {
+                                                editingGroup = group
+                                                editorVisible = true
+                                            }
+                                        },
+                                        onDelete = {
+                                            if (mainViewModel.uiState.value.isRunning || mainViewModel.noraSessionClock.value.isSwitching) {
+                                                Toast.makeText(context, "ابتدا VPN را قطع کنید", Toast.LENGTH_LONG).show()
+                                            } else deletingGroup = group
+                                        },
+                                        onSelect = {
+                                            if (!groupSwitchBusy && !powerPending && !mainViewModel.noraSessionClock.value.isSwitching) {
+                                                groupSwitchBusy = true
+                                                importScope.launch {
+                                                    try {
+                                                        val savedCountry = routePreferences.getString(
+                                                            "preferred_country:" + group.guid, null
                                                         )
-                                                    }
-                                                    if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
-                                                        Toast.makeText(context,
-                                                            "برای انتخاب گروه بدون سرور ابتدا اتصال را قطع کنید",
-                                                            Toast.LENGTH_LONG).show()
-                                                    } else {
-                                                        smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
-                                                        selectedCountry = savedCountry
-                                                        onAction(MainAction.SelectGroup(group.guid))
-                                                        val selected = (if (smartMode)
-                                                            smartEngine.bestRoute(routes, savedCountry)
-                                                            else NoraRouteSelector.locations(routes).firstOrNull {
-                                                                it.countryCode == savedCountry
-                                                            }) ?: routes.firstOrNull { it.latencyMs > 0 } ?: routes.firstOrNull()
-                                                        if (selected != null &&
-                                                            selected.guid != mainViewModel.uiState.value.selectedGuid) {
-                                                            selectActualServer(selected.guid)
+                                                        val routes = withContext(Dispatchers.IO) {
+                                                            NoraRouteSelector.rank(
+                                                                NoraRouteSelector.load(group.guid)
+                                                            )
                                                         }
+                                                        if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
+                                                            Toast.makeText(context,
+                                                                "برای انتخاب گروه بدون سرور ابتدا اتصال را قطع کنید",
+                                                                Toast.LENGTH_LONG).show()
+                                                        } else {
+                                                            smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
+                                                            selectedCountry = savedCountry
+                                                            onAction(MainAction.SelectGroup(group.guid))
+                                                            val selected = (if (smartMode)
+                                                                smartEngine.bestRoute(routes, savedCountry)
+                                                                else NoraRouteSelector.locations(routes).firstOrNull {
+                                                                    it.countryCode == savedCountry
+                                                                }) ?: routes.firstOrNull { it.latencyMs > 0 } ?: routes.firstOrNull()
+                                                            if (selected != null &&
+                                                                selected.guid != mainViewModel.uiState.value.selectedGuid) {
+                                                                selectActualServer(selected.guid)
+                                                            }
+                                                        }
+                                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                        throw cancelled
+                                                    } catch (_: Exception) {
+                                                        Toast.makeText(context,
+                                                            "خطا در بارگذاری گروه؛ دوباره تلاش کنید",
+                                                            Toast.LENGTH_LONG).show()
+                                                    } finally {
+                                                        groupSwitchBusy = false
                                                     }
-                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                    throw cancelled
-                                                } catch (_: Exception) {
-                                                    Toast.makeText(context,
-                                                        "خطا در بارگذاری گروه؛ دوباره تلاش کنید",
-                                                        Toast.LENGTH_LONG).show()
-                                                } finally {
-                                                    groupSwitchBusy = false
                                                 }
                                             }
                                         }
+                                    )
+                                }
+                            } else {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            activeGroup?.subscription?.remarks
+                                                ?.take(64)?.ifBlank { "گروه انتخاب‌شده" } ?: "کانفیگ‌های گروه فعال",
+                                            color = light, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                                        )
+                                        Text(persianNumber(nodes.size.toString()) + " کانفیگ", color = muted, fontSize = 12.sp)
                                     }
-                                )
-                            }
-                            item {
-                                OutlinedButton(
-                                    onClick = {
-                                        onAction(MainAction.UpdateSubscriptions)
-                                        usageRefresh++
-                                    },
-                                    enabled = !loading && !syncingGroups && appState.selectedGroupId.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(15.dp)
-                                ) { Text("به‌روزرسانی گروه انتخاب‌شده") }
+                                }
+                                if (nodes.size >= 6 || configSearch.isNotEmpty()) item {
+                                    OutlinedTextField(
+                                        value = configSearch,
+                                        onValueChange = { configSearch = it.take(80) },
+                                        placeholder = { Text("جست‌وجوی نام، کشور یا پروتکل", fontSize = 13.sp) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(13.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (subscriptionConfigs.isEmpty() && !loading && !groupSwitchBusy) item {
+                                    NoraSubscriptionEmpty(
+                                        if (configSearch.isBlank()) "گروه فعلی کانفیگی ندارد" else "کانفیگی پیدا نشد",
+                                        if (configSearch.isBlank()) "از بخش اشتراک‌ها، یک گروه دیگر انتخاب کنید."
+                                        else "نام، کشور یا پروتکل دیگری را جست‌وجو کنید."
+                                    )
+                                }
+                                items(subscriptionConfigs, key = { "config-" + it.guid }, contentType = { "config" }) { node ->
+                                    NoraSubscriptionConfigRow(
+                                        node = node,
+                                        active = appState.isRunning && appState.selectedGuid == node.guid,
+                                        onDetails = { configDetails = node }
+                                    )
+                                }
                             }
                         }
                         NoraTab.Settings -> {
                             item { NoraSection("تنظیمات", "") }
                             item {
-                                Card(shape = corner, colors = CardDefaults.cardColors(containerColor = surface)) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(17.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text("اتصال هوشمند", color = light,
-                                                    fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                                Text("اولویت پینگ پایدار و بررسی تغییر شبکه",
-                                                    color = muted, fontSize = 11.sp)
-                                            }
-                                            Switch(checked = smartMode, onCheckedChange = {
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                                        NoraSettingsToggleRow(
+                                            "اتصال هوشمند", "انتخاب مسیر با توجه به پینگ و شبکه", smartMode,
+                                            onChange = {
                                                 smartMode = it
                                                 smartPreferences.edit().putBoolean("smart_mode", it).apply()
-                                            })
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text("بازیابی خودکار اتصال", color = light,
-                                                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                                Text("فقط پس از دو تست ناموفق و با فاصله ایمن",
+                                            }
+                                        )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "بازیابی خودکار", "جابه‌جایی پس از دو سنجش ناموفق",
+                                            automaticRecovery, enabled = smartMode,
+                                            onChange = {
+                                                automaticRecovery = it
+                                                smartPreferences.edit().putBoolean("auto_recovery", it).apply()
+                                            }
+                                        )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "پینگ اتصال", "اندازه‌گیری هر ۳۰ ثانیه", livePingEnabled,
+                                            onChange = {
+                                                livePingEnabled = it
+                                                pingPrefs.edit().putBoolean("live_ping", it).apply()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("به‌روزرسانی برنامه", color = light, fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold)
+                                                Text("نسخه " + com.v2ray.ang.BuildConfig.VERSION_NAME,
                                                     color = muted, fontSize = 11.sp)
                                             }
-                                            Switch(
-                                                checked = automaticRecovery,
-                                                enabled = smartMode,
-                                                onCheckedChange = {
-                                                    automaticRecovery = it
-                                                    smartPreferences.edit()
-                                                        .putBoolean("auto_recovery", it).apply()
-                                                }
-                                            )
+                                            OutlinedButton(onClick = {
+                                                if (updateState.downloaded) updater.install()
+                                                else if (updateState.available) updater.download()
+                                                else updater.check()
+                                            }, enabled = !updateState.busy,
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                                Text(if (updateState.downloaded) "نصب"
+                                                    else if (updateState.available) "دانلود"
+                                                    else "بررسی", fontSize = 12.sp)
+                                            }
                                         }
-                                    }
-                                }
-                            }
-                            item {
-                                Card(shape = corner, colors = CardDefaults.cardColors(containerColor = surface)) {
-                                    Row(modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("پینگ اتصال", color = light, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                            Text("اندازه‌گیری خودکار هر ۳۰ ثانیه", color = muted, fontSize = 12.sp)
+                                        if (updateState.message.isNotBlank()) {
+                                            Text(updateState.message, color = muted, fontSize = 11.sp)
                                         }
-                                        Switch(checked = livePingEnabled, onCheckedChange = {
-                                            livePingEnabled = it
-                                            pingPrefs.edit().putBoolean("live_ping", it).apply()
-                                        })
-                                    }
-                                }
-                            }
-                            item {
-                                Card(shape = corner, colors = CardDefaults.cardColors(containerColor = surface)) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text("به‌روزرسانی برنامه", color = light, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                        Text("نسخه " + com.v2ray.ang.BuildConfig.VERSION_NAME, color = muted, fontSize = 12.sp)
-                                        Text(updateState.message, color = cyan, fontSize = 12.sp, maxLines = 2)
                                         if (updateState.busy) {
-                                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                                            Text("دانلود: " + updateState.progress + "٪", color = light, fontSize = 12.sp)
-                                        }
-                                        Button(onClick = {
-                                            if (updateState.downloaded) updater.install()
-                                            else if (updateState.available) updater.download()
-                                            else updater.check()
-                                        }, enabled = !updateState.busy, modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(16.dp)) {
-                                            Text(if (updateState.downloaded) "نصب نسخه جدید"
-                                                else if (updateState.available) "دانلود نسخه جدید"
-                                                else "بررسی به‌روزرسانی", fontWeight = FontWeight.Bold)
+                                            Text("دریافت: " + updateState.progress + "٪", color = light, fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -1094,6 +1104,62 @@ fun MainScreen(
                 }
             }
 
+            if (subscriptionImportVisible) {
+                val importText: (String) -> Unit = { raw ->
+                    val input = raw.trim()
+                    when (val parsed = NoraImportRouter.classify(input)) {
+                        is NoraImportPayload.Invalid ->
+                            Toast.makeText(context, parsed.reason, Toast.LENGTH_LONG).show()
+                        else -> {
+                            onAction(MainAction.ImportBatchConfig(input))
+                            subscription = ""
+                            subscriptionImportVisible = false
+                        }
+                    }
+                }
+                NoraSubscriptionImportDialog(
+                    text = subscription,
+                    onTextChange = { subscription = it.take(65536) },
+                    onImport = { importText(subscription) },
+                    onPaste = {
+                        val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                        val value = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
+                        if (value.isNullOrBlank()) {
+                            Toast.makeText(context, "متنی برای واردکردن در کلیپ‌بورد نیست", Toast.LENGTH_SHORT).show()
+                        } else importText(value)
+                    },
+                    onScan = {
+                        subscriptionImportVisible = false
+                        onAction(MainAction.ImportQRcode)
+                    },
+                    onImage = {
+                        subscriptionImportVisible = false
+                        galleryPicker.launch("image/*")
+                    },
+                    onFile = {
+                        subscriptionImportVisible = false
+                        configFilePicker.launch("*/*")
+                    },
+                    onDismiss = { subscriptionImportVisible = false },
+                    busy = loading || groupBusy || syncingGroups
+                )
+            }
+            configDetails?.let { node ->
+                NoraSubscriptionConfigDialog(
+                    node = node,
+                    onDismiss = { configDetails = null },
+                    onEdit = {
+                        configDetails = null
+                        importScope.launch {
+                            val profile = withContext(Dispatchers.IO) {
+                                runCatching { MmkvManager.decodeServerConfig(node.guid) }.getOrNull()
+                            }
+                            if (profile != null) onAction(MainAction.EditServer(node.guid, profile))
+                            else Toast.makeText(context, "این کانفیگ دیگر در گروه نیست", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
             if (editorVisible) {
                 NoraGroupEditorDialog(
                     existing = editingGroup,
@@ -1170,6 +1236,7 @@ private fun NoraHomeContent(
     logo: Painter,
     seller: String,
     connected: Boolean,
+    sessionStartedAtMs: Long?,
     phase: NoraConnectionPhase,
     lastOperationTimedOut: Boolean,
     waiting: Boolean,
@@ -1186,15 +1253,15 @@ private fun NoraHomeContent(
     onOpenSettings: () -> Unit,
     onOpenSubscription: () -> Unit
 ) {
-    var observedSeconds by remember { mutableIntStateOf(0) }
-    LaunchedEffect(connected) {
-        observedSeconds = 0
-        if (connected) {
-            val started = SystemClock.elapsedRealtime()
+    var observedSeconds by remember(sessionStartedAtMs) {
+        mutableIntStateOf(NoraSessionClock.elapsedSeconds(sessionStartedAtMs, SystemClock.elapsedRealtime()))
+    }
+    LaunchedEffect(sessionStartedAtMs) {
+        if (sessionStartedAtMs != null) {
             while (true) {
-                observedSeconds = ((SystemClock.elapsedRealtime() - started) / 1000L)
-                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                delay(1000)
+                val now = SystemClock.elapsedRealtime()
+                observedSeconds = NoraSessionClock.elapsedSeconds(sessionStartedAtMs, now)
+                delay(1000L - (now - sessionStartedAtMs).coerceAtLeast(0L) % 1000L)
             }
         }
     }
@@ -1263,33 +1330,6 @@ private fun NoraHomeContent(
                 }
             }
 
-            // BlueVPN-like centered identity, consistently branded NoraProxy.
-            Box(
-                modifier = Modifier.fillMaxWidth()
-                    .height(if (tiny) 61.dp else 76.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier.width(228.dp).height(if (tiny) 58.dp else 73.dp)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(cyan.copy(alpha = .16f), blue.copy(alpha = .07f),
-                                    Color.Transparent)
-                            ),
-                            RoundedCornerShape(48.dp)
-                        )
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("NoraProxy", color = light,
-                        fontSize = if (tiny) 26.sp else 31.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
-                        maxLines = 1)
-                    Text("اتصال سریع، پایدار و هوشمند", color = muted,
-                        fontSize = 11.sp, maxLines = 1)
-                }
-            }
-
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1297,6 +1337,7 @@ private fun NoraHomeContent(
             ) {
                 Text(
                     when {
+                        phase == NoraConnectionPhase.SWITCHING -> phase.statusLabel
                         waiting && !phase.isBusy -> "در حال آماده‌سازی..."
                         connected -> "اتصال برقرار است"
                         else -> phase.statusLabel
@@ -1309,7 +1350,8 @@ private fun NoraHomeContent(
                 Text(
                     when {
                         lastOperationTimedOut -> "تغییر وضعیت تأیید نشد؛ دوباره تلاش کنید"
-                        connected -> "زمان مشاهده اتصال: " + observedTime
+                        sessionStartedAtMs != null && (connected || phase == NoraConnectionPhase.SWITCHING) ->
+                            "زمان اتصال: " + observedTime
                         else -> phase.actionHint
                     },
                     color = muted, fontSize = 11.sp, maxLines = 1,
@@ -1347,10 +1389,13 @@ private fun NoraHomeContent(
                         overflow = TextOverflow.Ellipsis)
                 }
                 Text(
-                    if (locationPing != null && locationPing > 0L)
-                        persianNumber(locationPing.toString()) + " ms"
-                    else if (testing) "سنجش..." else "—",
-                    color = if (locationPing != null && locationPing > 0L) green else muted,
+                    if (testing && (locationPing == null || locationPing == 0L)) "در حال سنجش"
+                    else noraConfigDelay(locationPing ?: 0L),
+                    color = when {
+                        locationPing != null && locationPing > 0L -> green
+                        locationPing != null && locationPing < 0L -> amber
+                        else -> muted
+                    },
                     fontSize = 11.sp, maxLines = 1
                 )
                 NoraDirectionMark(color = cyan, modifier = Modifier.size(20.dp))
@@ -1467,17 +1512,36 @@ private fun NoraQuickCountryCard(
 }
 
 @Composable
+private fun NoraSettingsToggleRow(
+    title: String, subtitle: String, checked: Boolean,
+    enabled: Boolean = true, onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = light, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = muted, fontSize = 11.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = title })
+    }
+}
+
+@Composable
 private fun NoraHeader(
     painter: Painter, seller: String, connected: Boolean, phase: NoraConnectionPhase
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Image(painter = painter, contentDescription = "NoraProxy logo",
-            modifier = Modifier.size(59.dp).clip(RoundedCornerShape(18.dp)))
+            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)))
         Column(modifier = Modifier.weight(1f)) {
-            Text("NoraProxy", color = light, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+            Text("NoraProxy", color = light, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = .3.sp)
-            Text(if (seller.isBlank()) "امنیت ساده، کنترل هوشمند" else "ارائه‌شده توسط " + seller,
+            if (seller.isNotBlank()) Text(seller,
                 color = muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(modifier = Modifier
@@ -1485,13 +1549,14 @@ private fun NoraHeader(
             .background(if (connected) Color(0xFF17362F) else surface2)
             .border(1.dp, if (connected) green.copy(alpha = .4f) else edge.copy(alpha = .55f),
                 RoundedCornerShape(30.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)) {
+            .padding(horizontal = 9.dp, vertical = 6.dp)) {
             // The full native phase remains visible in the dashboard below.
             // Keep the toolbar badge short on 360dp devices and at larger font scales.
             val compactStatus = when (phase) {
                 NoraConnectionPhase.NO_ROUTE -> "بدون اشتراک"
                 NoraConnectionPhase.READY -> "آماده"
                 NoraConnectionPhase.CONNECTING -> "اتصال..."
+                NoraConnectionPhase.SWITCHING -> "تعویض مسیر"
                 NoraConnectionPhase.CONNECTED -> "متصل"
                 NoraConnectionPhase.DISCONNECTING -> "قطع..."
                 NoraConnectionPhase.FAILED -> "تأیید نشد"
@@ -1680,90 +1745,241 @@ private fun NoraPowerButton(
 }
 
 @Composable
+private fun NoraSubscriptionToolbar(
+    showingConfigs: Boolean,
+    canImport: Boolean,
+    onShowConfigs: (Boolean) -> Unit,
+    onAdd: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("اشتراک و کانفیگ", color = light, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Button(
+                onClick = onAdd, enabled = canImport,
+                shape = RoundedCornerShape(13.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+            ) { Text("افزودن +", fontSize = 13.sp, maxLines = 1) }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(surface2).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            listOf(false to "اشتراک‌ها", true to "کانفیگ‌ها").forEach { (configs, title) ->
+                val selected = showingConfigs == configs
+                Box(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(11.dp))
+                        .background(if (selected) cyan.copy(alpha = .16f) else Color.Transparent)
+                        .selectable(selected, role = Role.Tab, onClick = { onShowConfigs(configs) })
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(title, color = if (selected) light else muted, fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoraSubscriptionImportDialog(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onImport: () -> Unit,
+    onPaste: () -> Unit,
+    onScan: () -> Unit,
+    onImage: () -> Unit,
+    onFile: () -> Unit,
+    onDismiss: () -> Unit,
+    busy: Boolean
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surface,
+        title = { Text("افزودن اشتراک یا کانفیگ", color = light, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onPaste, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text("کلیپ‌بورد", fontSize = 12.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onScan, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text("اسکن QR", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onImage, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text("عکس QR", fontSize = 12.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onFile, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text("فایل", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                Text("یا لینک و کانفیگ را دستی وارد کنید.", color = muted, fontSize = 12.sp)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = text, onValueChange = onTextChange,
+                        placeholder = { Text("https://…", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2, maxLines = 4, enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onImport, enabled = !busy && text.isNotBlank()) { Text("وارد کردن") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("بستن") } }
+    )
+}
+
+@Composable
+private fun NoraSubscriptionEmpty(title: String, message: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(surface)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(title, color = light, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(message, color = muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
 private fun NoraSubscriptionGroupCard(
     name: String,
     numberOfNodes: Int,
     active: Boolean,
     usage: NoraSubscriptionUsage?,
+    remote: Boolean,
+    canSelect: Boolean,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSelect: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    var actionsExpanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(15.dp)
+    var menuOpen by remember { mutableStateOf(false) }
     Column(
-        modifier = Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(if (active)
-                Brush.horizontalGradient(listOf(Color(0xFF222C48), surface2))
-                else Brush.horizontalGradient(listOf(surface, surface)))
-            .border(1.dp, if (active) cyan.copy(alpha = .55f)
-                else edge.copy(alpha = .28f), shape)
-            .clickable(onClick = onSelect)
-            .padding(17.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .background(if (active) Color(0xFF18243C) else surface)
+            .border(1.dp, if (active) cyan.copy(alpha = .45f) else edge.copy(alpha = .65f), shape)
+            .selectable(selected = active, enabled = canSelect, role = Role.RadioButton, onClick = onSelect)
+            .padding(start = 11.dp, end = 5.dp, top = 4.dp, bottom = if (remote) 10.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painter = painterResource(R.drawable.nora_tab_subscription),
-                contentDescription = null, tint = if (active) cyan else muted,
-                modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(name, color = light, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.clip(RoundedCornerShape(10.dp))
-                .background(if (active) cyan.copy(alpha = .17f) else surface2)
-                .padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(if (active) "● فعال" else "انتخاب",
-                    color = if (active) cyan else muted, fontSize = 11.sp)
-            }
-        }
         Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("سرورهای این گروه", color = muted, fontSize = 11.sp)
-            Text(persianNumber(numberOfNodes.toString()) + " سرور",
-                color = light, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(usage?.remainingTrafficLabel() ?: "حجم نامشخص",
-                modifier = Modifier.weight(1f), color = light, fontSize = 12.sp)
-            Text(usage?.remainingTimeLabel() ?: "زمان نامشخص",
-                modifier = Modifier.weight(1f), color = muted, fontSize = 12.sp,
-                textAlign = TextAlign.End)
-        }
-        usage?.usagePercent()?.let { percent ->
-            Box(Modifier.fillMaxWidth().height(5.dp)
-                .clip(RoundedCornerShape(6.dp)).background(Color(0xFF25375F))) {
-                Box(Modifier.fillMaxWidth(percent).height(5.dp).background(cyan))
-            }
-            if (usage.used != null && usage.total != null) {
-                Text(
-                    "مصرف‌شده: " + formatBytes(usage.used!!) +
-                        " از " + formatBytes(usage.total!!),
-                    color = muted, fontSize = 11.sp
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { actionsExpanded = !actionsExpanded }
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("مدیریت گروه", color = muted, fontSize = 11.sp)
-            Text(if (actionsExpanded) "⌃" else "⌄", color = cyan, fontSize = 17.sp)
-        }
-        if (actionsExpanded) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (active) cyan.copy(alpha = .18f) else surface2),
+                contentAlignment = Alignment.Center
             ) {
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp)) { Text("ویرایش", fontSize = 12.sp) }
-                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp)) { Text("حذف", fontSize = 12.sp) }
+                Icon(painter = painterResource(R.drawable.nora_tab_subscription),
+                    contentDescription = null, tint = if (active) cyan else muted, modifier = Modifier.size(18.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, color = light, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val count = persianNumber(numberOfNodes.toString()) + " کانفیگ"
+                Text(if (active) "انتخاب‌شده · " + count else count, color = if (active) cyan else muted,
+                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "مدیریت اشتراک" }
+                ) { Text("⋮", color = muted, fontSize = 22.sp) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (remote) DropdownMenuItem(
+                        text = { Text("به‌روزرسانی") }, enabled = canRefresh,
+                        onClick = { menuOpen = false; onRefresh() }
+                    )
+                    DropdownMenuItem(text = { Text("ویرایش") }, onClick = { menuOpen = false; onEdit() })
+                    DropdownMenuItem(text = { Text("حذف", color = Color(0xFFFF9A9F)) },
+                        onClick = { menuOpen = false; onDelete() })
+                }
+            }
+        }
+        if (remote) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(usage?.remainingTrafficLabel() ?: "حجم نامشخص",
+                    modifier = Modifier.weight(1f), color = light, fontSize = 11.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(usage?.remainingTimeLabel() ?: "اعتبار نامشخص",
+                    modifier = Modifier.weight(1f), color = muted, fontSize = 11.sp,
+                    textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            usage?.usagePercent()?.let { percent ->
+                Box(Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp)
+                    .height(3.dp).clip(CircleShape).background(edge)) {
+                    Box(Modifier.fillMaxWidth(percent).height(3.dp).background(cyan))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun NoraSubscriptionConfigRow(node: NoraNode, active: Boolean, onDetails: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .clip(RoundedCornerShape(13.dp)).background(if (active) Color(0xFF18243C) else surface)
+            .clickable(onClick = onDetails).padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NoraFlagBadge(node.flag, 30.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(node.displayName.ifBlank { node.countryName }, color = light, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOf(node.protocol, node.countryName, if (active) "مسیر فعال" else "")
+                .filter { it.isNotBlank() }.joinToString(" · "), color = if (active) cyan else muted,
+                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(noraConfigDelay(node.latencyMs), color = when {
+            node.latencyMs > 0 -> green
+            node.latencyMs < 0 -> amber
+            else -> muted
+        }, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+private fun noraConfigDelay(delay: Long): String = when {
+    delay > 0 -> persianNumber(delay.toString()) + " ms"
+    delay < 0 -> "پاسخ نداد"
+    else -> "سنجش نشده"
+}
+
+@Composable
+private fun NoraSubscriptionConfigDialog(node: NoraNode, onDismiss: () -> Unit, onEdit: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surface,
+        title = { Text(node.displayName.ifBlank { node.countryName }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("لوکیشن: " + node.countryName, color = muted)
+                if (node.protocol.isNotBlank()) Text("پروتکل: " + node.protocol, color = muted)
+                Text("پینگ: " + noraConfigDelay(node.latencyMs), color = muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onEdit) { Text("ویرایش کانفیگ") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("بستن") } }
+    )
 }
 
 @Composable
@@ -1881,8 +2097,7 @@ private fun NoraLocationCard(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (delay != null && delay > 0L) persianNumber(delay.toString()) + " ms"
-                else "—", fontSize = 11.sp,
+            Text(if (delay == null) "خودکار" else noraConfigDelay(delay), fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (delay != null && delay > 0L) green else muted)
         }
@@ -1898,7 +2113,7 @@ private fun NoraBottomBar(
     Row(
         modifier = modifier.fillMaxWidth()
             .background(surface)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1908,12 +2123,7 @@ private fun NoraBottomBar(
                 modifier = Modifier.weight(1f)
                     .heightIn(min = 59.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            if (isActive) listOf(Color(0xFF223867), Color(0xFF171E35))
-                            else listOf(Color.Transparent, Color.Transparent)
-                        )
-                    )
+                    .background(if (isActive) Color(0xFF202C47) else Color.Transparent)
                     .border(1.dp, if (isActive) cyan.copy(alpha = .42f)
                         else Color.Transparent, RoundedCornerShape(15.dp))
                     .selectable(selected = isActive, role = Role.Tab,
