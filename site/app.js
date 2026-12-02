@@ -102,7 +102,7 @@
 
     versionEl.textContent = "نسخهٔ " + localizedVersion;
     if (apk && heroRelease) {
-      heroRelease.append(document.createTextNode(" · " + localizedVersion));
+      heroRelease.textContent = "نسخهٔ رسمی " + localizedVersion;
     }
 
     if (apk) {
