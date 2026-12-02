@@ -241,7 +241,31 @@ dependencies {
             '            is MainServiceEvent.StateStartFailure -> {\n'
             '                noraStartFailures.update { it + 1 }\n')
 
+    launcher = SRC / "java/com/v2ray/ang/core/LauncherManager.kt"
+    replace(launcher,
+            '    fun startService(context: Context, guid: String? = null) {\n',
+            '    fun startService(context: Context, guid: String? = null, onFailure: (() -> Unit)? = null) {\n')
+    replace(launcher,
+            '            context.toast(e.message ?: e.javaClass.simpleName)\n'
+            '        }\n'
+            '    }\n\n'
+            '    fun stopService',
+            '            context.toast(e.message ?: e.javaClass.simpleName)\n'
+            '            onFailure?.invoke()\n'
+            '        }\n'
+            '    }\n\n'
+            '    fun stopService')
+
     activity = SRC / "java/com/v2ray/ang/ui/main/MainActivity.kt"
+    replace(activity,
+            '            toast(R.string.title_file_chooser)\n'
+            '            return\n',
+            '            toast(R.string.title_file_chooser)\n'
+            '            mainViewModel.noraStartFailures.value += 1\n'
+            '            return\n')
+    replace(activity,
+            '        LauncherManager.startService(this)\n',
+            '        LauncherManager.startService(this) { mainViewModel.noraStartFailures.value += 1 }\n')
     replace(activity,
             '            if (it.resultCode == RESULT_OK) startV2Ray()\n',
             '            mainViewModel.noraPermissionPending.value = false\n'
