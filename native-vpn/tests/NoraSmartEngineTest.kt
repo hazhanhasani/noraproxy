@@ -75,12 +75,11 @@ class NoraSmartEngineTest {
         assertNull(smart.failoverCandidate(tested, "bad", null, 900_000))
     }
 
-    @Test fun jitterAndHistoryAffectPreferenceWithoutForcingFailover() {
+    @Test fun freshLowestPingWinsEvenWhenHistoryFavoredAnotherRoute() {
         val smart = NoraSmartEngine()
-        smart.recordCompletedProbe(listOf(node("stable", "DE", 65), node("spiky", "DE", 40)))
-        smart.recordCompletedProbe(listOf(node("stable", "DE", 66), node("spiky", "DE", 190)))
-        assertEquals("stable", smart.bestRoute(listOf(
-            node("stable", "DE", 66), node("spiky", "DE", 190)
-        ), null)?.guid)
+        smart.recordCompletedProbe(listOf(node("old-fast", "DE", 35), node("fresh-fast", "DE", 110)))
+        val latest = listOf(node("old-fast", "DE", 90), node("fresh-fast", "DE", 42), node("foreign", "FR", 20))
+        assertEquals("fresh-fast", smart.bestRoute(latest, "DE")?.guid)
+        assertNull(smart.failoverCandidate(latest, "old-fast", "DE", 900_000))
     }
 }

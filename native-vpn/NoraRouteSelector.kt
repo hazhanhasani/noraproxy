@@ -133,7 +133,7 @@ internal object NoraRouteSelector {
 
     /**
      * Searches local country labels and ISO aliases. Never fetches the network
-     * or inspects private proxy credentials. Ranking within each section stays stable.
+     * or inspects private proxy credentials. Filtering and favorites never override measured latency order.
      */
     internal fun searchLocations(
         locations: List<NoraNode>,
@@ -149,18 +149,12 @@ internal object NoraRouteSelector {
             .filter { pattern ->
                 pattern.key == term || (term.length >= 3 && pattern.key.contains(term))
             }.map { it.country.code }.toSet()
-        return locations.withIndex().asSequence()
-            .filter { (_, node) ->
+        return rank(locations.filter { node ->
                 (!favoritesOnly || node.countryCode in favorites) &&
                     (term.isEmpty() || node.countryCode.lowercase(Locale.ROOT) == term ||
                         normalize(node.countryName).contains(term) ||
                         node.countryCode in matchingCountries)
-            }
-            .sortedWith(compareByDescending<IndexedValue<NoraNode>> {
-                it.value.countryCode in favorites
-            }.thenBy { it.index })
-            .map { it.value }
-            .toList()
+            })
     }
 
     fun load(groupId: String, launchableOnly: Boolean = false): List<NoraNode> =
@@ -181,11 +175,16 @@ internal object NoraRouteSelector {
         }
 
     // Measured native delay (>0ms) beats untested (0), which beats failed (<0).
-    fun rank(nodes: List<NoraNode>): List<NoraNode> = nodes.sortedWith(
+    private val latencyOrder =
         compareBy<NoraNode> { if (it.latencyMs > 0L) 0 else if (it.latencyMs == 0L) 1 else 2 }
             .thenBy { if (it.latencyMs > 0L) it.latencyMs else Long.MAX_VALUE }
             .thenBy { it.guid }
-    )
+
+    fun rank(nodes: List<NoraNode>): List<NoraNode> = nodes.sortedWith(latencyOrder)
+
+    fun bestForCountry(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
+        nodes.asSequence().filter { countryCode == null || it.countryCode == countryCode }
+            .minWithOrNull(latencyOrder)
 
     fun locations(nodes: List<NoraNode>): List<NoraNode> =
         rank(nodes).distinctBy { it.countryCode }

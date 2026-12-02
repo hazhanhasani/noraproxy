@@ -37,6 +37,88 @@ def configure_kotlin_android_plugin(settings):
             '    }\n')
 
 
+def preserve_nora_ping_results(view_model):
+    # The native test workers still perform the measurements and publish results.
+    # Retain the last measured values while a fresh batch is in progress.
+    source = view_model.read_text(encoding="utf-8")
+    start = source.index("    fun testAllRealPing(onlyTcp: Boolean = false) {")
+    end = source.index("    private fun cancelPendingTestResults()", start)
+    old = source[start:end]
+    first = old.index("        mutableServerGroupState(groupId).update")
+    last = old.index("        val request = testRequests.beginBulk(groupId)", first)
+    new = old[:first] + "        noraBulkIsReal = !onlyTcp\n" + old[last:]
+    first = new.index("            withContext(ioDispatcher) {")
+    last = new.index("            sendMsg2TestService(message, request.id)", first)
+    new = new[:first] + new[last:]
+    replace(view_model, old, new)
+    replace(view_model, "    private val testRequests = MainTestRequests()\n",
+            "    private val testRequests = MainTestRequests()\n"
+            "    private var noraBulkIsReal = false\n"
+            "    private val noraBatchResults = mutableMapOf<String, Long>()\n"
+            "    private val _noraCompletedProbe = MutableStateFlow<Triple<String, String, Map<String, Long>>?>(null)\n"
+            "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
+            "    private var noraCurrentRequest: Pair<String, String>? = null\n"
+            "    private val _noraConnectedPing = MutableStateFlow<Pair<String, Long>?>(null)\n"
+            "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n")
+    replace(view_model, "                queueTestResult(event.result, request)\n",
+            "                if (noraBulkIsReal) noraBatchResults[event.result.guid] = event.result.delayMillis\n"
+            "                queueTestResult(event.result, request)\n")
+    replace(view_model, "        pendingTestResults.clear()\n    }\n\n    fun testCurrentServerRealPing()",
+            "        pendingTestResults.clear()\n"
+            "        noraBatchResults.clear()\n"
+            "    }\n\n    fun testCurrentServerRealPing()")
+    replace(view_model,
+            "        if (!uiState.value.isRunning) return\n"
+            "        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }\n"
+            '        testCurrentServerRealPingService("")\n',
+            "        val state = uiState.value\n"
+            "        val guid = state.selectedGuid ?: return\n"
+            "        if (!state.isRunning || testRequests.bulk != null) return\n"
+            "        val requestId = java.util.UUID.randomUUID().toString()\n"
+            "        noraCurrentRequest = requestId to guid\n"
+            "        _uiState.update { it.copy(status = MainStatus.Testing) }\n"
+            "        testCurrentServerRealPingService(requestId)\n")
+    replace(view_model,
+            "                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }\n",
+            "                val pending = noraCurrentRequest ?: return\n"
+            "                if (pending.first != event.requestId || pending.second != uiState.value.selectedGuid) return\n"
+            "                _noraConnectedPing.value = pending.second to event.result.delayMillis\n"
+            "                _uiState.update { state ->\n"
+            "                    if (testRequests.bulk != null) state\n"
+            "                    else state.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result))\n"
+            "                }\n")
+    replace(view_model,
+            "                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()\n",
+            "                if (noraCurrentRequest?.first == event.requestId) {\n"
+            "                    noraCurrentRequest = null\n"
+            "                    if (testRequests.bulk == null) resetTestStatus()\n"
+            "                }\n")
+    replace(view_model,
+            "        if (testRequests.completeBulk(requestId) == null) return\n"
+            "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)",
+            "        val request = testRequests.completeBulk(requestId) ?: return\n"
+            "        if (noraBulkIsReal) {\n"
+            "            _noraCompletedProbe.value = Triple(request.id, request.groupId, noraBatchResults.toMap())\n"
+            "        }\n"
+            "        noraBatchResults.clear()\n"
+            "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)")
+    replace(view_model,
+            "        if (!running || clearTestingText) testRequests.invalidateCurrent()\n",
+            "        if (!running || clearTestingText) testRequests.invalidateCurrent()\n"
+            "        if (!running) {\n"
+            "            noraCurrentRequest = null\n"
+            "            _noraConnectedPing.value = null\n"
+            "        }\n")
+    replace(view_model,
+            "                    _uiState.update { it.copy(isTesting = false) }\n"
+            "                }\n            }\n        }\n    }\n\n    // ---------- Factory",
+            "                    if (noraCurrentRequest?.first == requestId) {\n"
+            "                        noraCurrentRequest = null\n"
+            "                        if (testRequests.bulk == null) resetTestStatus()\n"
+            "                    }\n"
+            "                }\n            }\n        }\n    }\n\n    // ---------- Factory")
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -251,6 +333,7 @@ dependencies {
             callback_activity + provider + '    </application>')
 
     view_model = SRC / "java/com/v2ray/ang/vm/MainViewModel.kt"
+    preserve_nora_ping_results(view_model)
     replace(view_model,
             'import android.graphics.Bitmap\n',
             'import android.graphics.Bitmap\n'

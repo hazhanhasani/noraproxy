@@ -196,7 +196,6 @@ fun MainScreen(
     var appVisible by remember { mutableStateOf(false) }
     var networkGeneration by remember { mutableIntStateOf(0) }
     var lastHandledNetworkGeneration by remember { mutableIntStateOf(0) }
-    var fullProbeStartedGroup by remember { mutableStateOf<String?>(null) }
     val pingPrefs = remember(context) { context.getSharedPreferences("nora_ui", android.content.Context.MODE_PRIVATE) }
     var livePingEnabled by remember { mutableStateOf(pingPrefs.getBoolean("live_ping", true)) }
     val syncingGroups by NoraForegroundSubscriptions.running.collectAsStateWithLifecycle()
@@ -296,6 +295,11 @@ fun MainScreen(
     val permissionPending by mainViewModel.noraPermissionPending.collectAsStateWithLifecycle()
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
+    val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
+    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
+    var handledProbe by remember(mainViewModel) {
+        mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
+    }
     var observedStartFailures by remember { mutableIntStateOf(mainViewModel.noraStartFailures.value) }
     LaunchedEffect(startFailures) {
         if (startFailures != observedStartFailures) {
@@ -344,9 +348,7 @@ fun MainScreen(
                     !mainViewModel.isLoading.value &&
                     !NoraForegroundSubscriptions.running.value) {
                     onAction(MainAction.TestCurrentServer)
-                    delay(2000) // Refresh after a completed native measurement.
-                    refreshTick++
-                    delay(28_000)
+                    delay(30_000) // The native result is delivered asynchronously.
                 } else {
                     delay(3000) // Don't compete with full-group tests or sync writes.
                 }
@@ -412,10 +414,6 @@ fun MainScreen(
                 NoraQualityFilter.Unmeasured -> route.latencyMs <= 0L || route.latencyMs > 350L
             }
             matchesTab && matchesQuality
-        }.let { filtered ->
-            if (locationTab == NoraLocationTab.Recent)
-                filtered.sortedBy { recentCountries.indexOf(it.countryCode) }
-            else filtered
         }
     }
     val prioritizedLocations = remember(locations, favoriteCountries) {
@@ -518,35 +516,33 @@ fun MainScreen(
             }
         }
     }
-    // Only completed native all-server batches count as independent health probes.
-    // A current-server status label is not sufficient evidence to restart a VPN.
-    LaunchedEffect(appState.isTesting, appState.selectedGroupId) {
-        if (appState.isTesting) {
-            fullProbeStartedGroup = appState.selectedGroupId
-        } else if (fullProbeStartedGroup == appState.selectedGroupId &&
-            fullProbeStartedGroup != null) {
-            fullProbeStartedGroup = null
-            delay(450)
-            val testedNodes = withContext(Dispatchers.IO) {
-                NoraRouteSelector.load(appState.selectedGroupId)
+    // Only new results from a completed Xray batch count as health evidence.
+    LaunchedEffect(completedProbe, appState.selectedGroupId) {
+        val probe = completedProbe ?: return@LaunchedEffect
+        if (probe.first == handledProbe) return@LaunchedEffect
+        handledProbe = probe.first
+        if (probe.second != appState.selectedGroupId) return@LaunchedEffect
+        val testedNodes = withContext(Dispatchers.IO) {
+            NoraRouteSelector.load(probe.second).mapNotNull { node ->
+                probe.third[node.guid]?.let { node.copy(latencyMs = it) }
             }
-            smartEngine.recordCompletedProbe(testedNodes)
-            refreshTick++
-            if (smartMode && automaticRecovery && appVisible &&
-                mainViewModel.uiState.value.isRunning && !powerPending &&
-                !adShowing && !NoraForegroundSubscriptions.running.value) {
-                val replacement = smartEngine.failoverCandidate(
-                    testedNodes,
-                    mainViewModel.uiState.value.selectedGuid,
-                    routePreferences.getString("preferred_country:" + appState.selectedGroupId, null),
-                    SystemClock.elapsedRealtime()
-                )
-                if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
-                    smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
-                    onAction(MainAction.SelectServer(replacement.guid))
-                    Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
-                        Toast.LENGTH_SHORT).show()
-                }
+        }
+        smartEngine.recordCompletedProbe(testedNodes)
+        refreshTick++
+        if (smartMode && automaticRecovery && appVisible &&
+            mainViewModel.uiState.value.isRunning && !powerPending &&
+            !adShowing && !NoraForegroundSubscriptions.running.value) {
+            val replacement = smartEngine.failoverCandidate(
+                testedNodes,
+                mainViewModel.uiState.value.selectedGuid,
+                routePreferences.getString("preferred_country:" + probe.second, null),
+                SystemClock.elapsedRealtime()
+            )
+            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+                smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                onAction(MainAction.SelectServer(replacement.guid))
+                Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
+                    Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -717,8 +713,9 @@ fun MainScreen(
                         selectedCountryName = displayedRoute?.countryName ?:
                             (if (appState.isRunning) "مسیر فعلی نامشخص" else "بدون لوکیشن"),
                         locationFlag = displayedRoute?.flag ?: "🌐",
-                        locationPing = if (appState.isRunning && !livePingEnabled) null
-                            else displayedRoute?.latencyMs,
+                        locationPing = connectedPing
+                            ?.takeIf { appState.isRunning && it.first == displayedRoute?.guid }?.second
+                            ?: displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
                         testing = appState.isTesting,
                         hasUpdate = updateState.available,
@@ -806,6 +803,7 @@ fun MainScreen(
                                             Text(
                                                 if (qualityFilter != NoraQualityFilter.All)
                                                     "فیلتر: " + qualityFilter.label
+                                                else if (appState.isTesting) "در حال سنجش؛ نمایش آخرین نتیجه"
                                                 else persianNumber(measured.toString()) + " مسیر با پینگ موفق",
                                                 color = muted, fontSize = 11.sp
                                             )
@@ -870,7 +868,7 @@ fun MainScreen(
                                 contentType = { "location" }) { country ->
                                 NoraLocationCard(country.flag, country.countryName,
                                     if (appState.isRunning && activeRoute?.countryCode == country.countryCode)
-                                        "مسیر فعال" else "انتخاب این کشور", country.latencyMs,
+                                        "مسیر فعال" else "کمترین پینگ سنجیده‌شده", country.latencyMs,
                                     selectedCountry == country.countryCode, compact = true,
                                     onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
                                         else { { toggleFavorite(country.countryCode) } },
@@ -1391,10 +1389,13 @@ private fun NoraHomeContent(
                         overflow = TextOverflow.Ellipsis)
                 }
                 Text(
-                    if (locationPing != null && locationPing > 0L)
-                        persianNumber(locationPing.toString()) + " ms"
-                    else if (testing) "سنجش..." else "—",
-                    color = if (locationPing != null && locationPing > 0L) green else muted,
+                    if (testing && (locationPing == null || locationPing == 0L)) "در حال سنجش"
+                    else noraConfigDelay(locationPing ?: 0L),
+                    color = when {
+                        locationPing != null && locationPing > 0L -> green
+                        locationPing != null && locationPing < 0L -> amber
+                        else -> muted
+                    },
                     fontSize = 11.sp, maxLines = 1
                 )
                 NoraDirectionMark(color = cyan, modifier = Modifier.size(20.dp))
@@ -2096,8 +2097,7 @@ private fun NoraLocationCard(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (delay != null && delay > 0L) persianNumber(delay.toString()) + " ms"
-                else "—", fontSize = 11.sp,
+            Text(if (delay == null) "خودکار" else noraConfigDelay(delay), fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (delay != null && delay > 0L) green else muted)
         }

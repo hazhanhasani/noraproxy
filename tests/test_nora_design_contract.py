@@ -119,6 +119,17 @@ class NoraDesignContractTest(unittest.TestCase):
         ):
             self.assertIn(expected, self.ui)
 
+    def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
+        for needle in (
+            "mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()",
+            "mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()",
+            "probe.third[node.guid]",
+            "در حال سنجش؛ نمایش آخرین نتیجه",
+        ):
+            self.assertIn(needle, self.ui)
+        self.assertNotIn("filtered.sortedBy { recentCountries", self.ui)
+        self.assertNotIn("connected && !livePingEnabled", self.ui)
+
     def test_secondary_surfaces_keep_controls_compact(self):
         for needle in (
             "var showQualityFilters by remember",
