@@ -49,13 +49,21 @@ class NoraBannerSyncTest(unittest.TestCase):
         synchronize(self.root)
         self.assertEqual(self.current()["banners"], [])
 
-    def test_limits_to_four_images(self):
+    def test_limits_to_five_images(self):
         for i in range(6):
             (self.ads / f"image_{i}.png").write_bytes(b"data")
         with patch("scripts.sync_nora_ads.image_timestamp", side_effect=lambda _r,p: int(p.stem[-1])):
             synchronize(self.root)
-        self.assertEqual(len(self.current()["banners"]), 4)
+        self.assertEqual(len(self.current()["banners"]), 5)
         self.assertEqual(self.current()["banners"][0]["file"], "image_5.png")
+
+    def test_preserves_configured_order_for_retained_images(self):
+        for name in ("banner-1.webp", "new.webp"):
+            (self.ads / name).write_bytes(b"data")
+        with patch("scripts.sync_nora_ads.image_timestamp", side_effect=lambda _r, p: p.name == "new.webp"):
+            synchronize(self.root)
+        self.assertEqual([b["file"] for b in self.current()["banners"]],
+                         ["banner-1.webp", "new.webp"])
 
     def test_replacing_same_filename_updates_revision(self):
         photo = self.ads / "sale.webp"

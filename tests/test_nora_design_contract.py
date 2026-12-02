@@ -124,7 +124,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "HttpsURLConnection",
             "MAX_MANIFEST_BYTES",
             "MAX_IMAGE_BYTES",
-            "MAX_BANNERS = 4",
+            "MAX_BANNERS = 5",
             "validFile(",
             "ROOT + item.file",
             "Dispatchers.IO",
