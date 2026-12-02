@@ -194,10 +194,9 @@ fun MainScreen(
     }
     val smartEngine = remember { NoraSmartEngine() }
     var appVisible by remember { mutableStateOf(false) }
-    var networkGeneration by remember { mutableIntStateOf(0) }
-    var lastHandledNetworkGeneration by remember { mutableIntStateOf(0) }
-    val pingPrefs = remember(context) { context.getSharedPreferences("nora_ui", android.content.Context.MODE_PRIVATE) }
-    var livePingEnabled by remember { mutableStateOf(pingPrefs.getBoolean("live_ping", true)) }
+    var foregroundWork by remember { mutableStateOf(false) }
+    var foregroundScanPending by remember { mutableStateOf(false) }
+    var pingPreparing by remember { mutableStateOf(false) }
     val syncingGroups by NoraForegroundSubscriptions.running.collectAsStateWithLifecycle()
     val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -296,7 +295,6 @@ fun MainScreen(
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
-    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
     }
@@ -336,25 +334,6 @@ fun MainScreen(
     }
 
     LaunchedEffect(appState.groups, appState.isTesting, loading) { refreshTick++ }
-    // Native state updates and completed measurements invalidate cached profiles.
-    // Avoid a perpetual 15s full-MMKV poll, particularly while the VPN is idle.
-    // Measure native Xray delay for the connected server, never a fake latency.
-    LaunchedEffect(appVisible, appState.isRunning, appState.selectedGuid, livePingEnabled) {
-        if (appVisible && appState.isRunning &&
-            !appState.selectedGuid.isNullOrBlank() && livePingEnabled) {
-            delay(2500)
-            while (appVisible && mainViewModel.uiState.value.isRunning) {
-                if (!mainViewModel.uiState.value.isTesting &&
-                    !mainViewModel.isLoading.value &&
-                    !NoraForegroundSubscriptions.running.value) {
-                    onAction(MainAction.TestCurrentServer)
-                    delay(30_000) // The native result is delivered asynchronously.
-                } else {
-                    delay(3000) // Don't compete with full-group tests or sync writes.
-                }
-            }
-        }
-    }
     // MMKV profile parsing and quality sorting can touch hundreds of nodes:
     // keep both strictly off the Compose UI thread during scrolling.
     var routeSnapshot by remember(appState.selectedGroupId) {
@@ -451,19 +430,56 @@ fun MainScreen(
             } + updates
         }
     }
-    // Re-sync every enabled remote subscription whenever the app enters foreground.
-    // The refresh runs off the UI thread, with a short debounce for ad/activity returns.
     val lifecycleOwner = LocalLifecycleOwner.current
+    suspend fun pingAllGroups(showEmpty: Boolean = false) {
+        if ((showEmpty && (foregroundWork || foregroundScanPending)) ||
+            pingPreparing || mainViewModel.uiState.value.isTesting ||
+            NoraForegroundSubscriptions.running.value) return
+        pingPreparing = true
+        try {
+            val hasProfiles = withContext(Dispatchers.IO) { NoraForegroundSubscriptions.hasPingProfiles() }
+            // Android only allows the test foreground service to start while visible.
+            if (!appVisible || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+            if (!hasProfiles) {
+                if (showEmpty) Toast.makeText(context, "کانفیگی برای سنجش وجود ندارد", Toast.LENGTH_SHORT).show()
+            } else {
+                mainViewModel.startNoraGlobalPing()
+            }
+        } finally {
+            pingPreparing = false
+        }
+    }
+
+    LaunchedEffect(appVisible, foregroundScanPending) {
+        if (appVisible && foregroundScanPending) {
+            pingAllGroups()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                foregroundScanPending = false
+            }
+        }
+    }
+
+    // Only foreground entry and the explicit Ping action initiate a scan.
+    // The throttle is a lifecycle debounce, not a periodic job.
     DisposableEffect(lifecycleOwner, mainViewModel) {
-        appVisible = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 appVisible = true
-                importScope.launch {
-                    NoraForegroundSubscriptions.refresh {
-                        mainViewModel.setupGroupTab(forceRefresh = true).join()
-                        usageRefresh++
-                        refreshTick++
+                if (!foregroundWork && !foregroundScanPending) {
+                    foregroundWork = true
+                    importScope.launch {
+                        try {
+                            // Do not replace profile IDs while a previous scan is still writing its results.
+                            if (pingPreparing || mainViewModel.uiState.value.isTesting) return@launch
+                            val refreshed = NoraForegroundSubscriptions.refresh {
+                                mainViewModel.setupGroupTab(forceRefresh = true).join()
+                                usageRefresh++
+                                refreshTick++
+                            }
+                            if (refreshed) foregroundScanPending = true
+                        } finally {
+                            foregroundWork = false
+                        }
                     }
                 }
             } else if (event == Lifecycle.Event.ON_STOP) {
@@ -476,54 +492,23 @@ fun MainScreen(
             appVisible = false
         }
     }
-    // Register network callbacks only while the user can see NoraProxy.
-    // A transport change requests fresh measurements, never a blind reconnect.
-    val networkObserver = remember(context.applicationContext) {
-        NoraNetworkObserver(context.applicationContext) {
-            smartEngine.networkChanged()
-            networkGeneration++
-        }
+    // A transport change only invalidates old failure evidence; it does not launch a test.
+    val networkObserver = remember(context.applicationContext, smartEngine) {
+        NoraNetworkObserver(context.applicationContext) { smartEngine.networkChanged() }
     }
     DisposableEffect(networkObserver, smartMode, appVisible) {
         if (smartMode && appVisible) networkObserver.start()
         onDispose { networkObserver.stop() }
-    }
-    LaunchedEffect(networkGeneration, smartMode, appVisible) {
-        if (networkGeneration > lastHandledNetworkGeneration) {
-            lastHandledNetworkGeneration = networkGeneration
-            if (smartMode && appVisible) {
-                delay(4000) // Let Android finish switching transports.
-                if (appVisible && mainViewModel.uiState.value.isRunning &&
-                    !mainViewModel.uiState.value.isTesting &&
-                    !mainViewModel.isLoading.value &&
-                    !NoraForegroundSubscriptions.running.value) {
-                    onAction(MainAction.TestRealAllServers)
-                }
-            }
-        }
-    }
-    // Low-frequency quality check, foreground-only to protect battery and data.
-    LaunchedEffect(smartMode, appVisible, appState.isRunning, appState.selectedGroupId) {
-        if (smartMode && appVisible && appState.isRunning) {
-            while (true) {
-                delay(360_000)
-                if (mainViewModel.uiState.value.isRunning &&
-                    !mainViewModel.uiState.value.isTesting &&
-                    !mainViewModel.isLoading.value &&
-                    !NoraForegroundSubscriptions.running.value) {
-                    onAction(MainAction.TestRealAllServers)
-                }
-            }
-        }
     }
     // Only new results from a completed Xray batch count as health evidence.
     LaunchedEffect(completedProbe, appState.selectedGroupId) {
         val probe = completedProbe ?: return@LaunchedEffect
         if (probe.first == handledProbe) return@LaunchedEffect
         handledProbe = probe.first
-        if (probe.second != appState.selectedGroupId) return@LaunchedEffect
+        val selectedGroup = appState.selectedGroupId
+        if (probe.second.isNotEmpty() && probe.second != selectedGroup) return@LaunchedEffect
         val testedNodes = withContext(Dispatchers.IO) {
-            NoraRouteSelector.load(probe.second).mapNotNull { node ->
+            NoraRouteSelector.load(selectedGroup).mapNotNull { node ->
                 probe.third[node.guid]?.let { node.copy(latencyMs = it) }
             }
         }
@@ -535,7 +520,7 @@ fun MainScreen(
             val replacement = smartEngine.failoverCandidate(
                 testedNodes,
                 mainViewModel.uiState.value.selectedGuid,
-                routePreferences.getString("preferred_country:" + probe.second, null),
+                routePreferences.getString("preferred_country:" + selectedGroup, null),
                 SystemClock.elapsedRealtime()
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
@@ -556,12 +541,6 @@ fun MainScreen(
             val route = smartEngine.bestRoute(ranked, country)
                 ?: smartEngine.bestRoute(ranked, null) ?: ranked.first()
             selectActualServer(route.guid)
-        }
-    }
-    LaunchedEffect(identity, loading) {
-        if (!loading && nodes.isNotEmpty() && nodes.all { it.latencyMs == 0L } &&
-            !appState.isTesting) {
-            onAction(MainAction.TestRealAllServers)
         }
     }
     val preferredRoute = if (smartMode) {
@@ -713,9 +692,7 @@ fun MainScreen(
                         selectedCountryName = displayedRoute?.countryName ?:
                             (if (appState.isRunning) "مسیر فعلی نامشخص" else "بدون لوکیشن"),
                         locationFlag = displayedRoute?.flag ?: "🌐",
-                        locationPing = connectedPing
-                            ?.takeIf { appState.isRunning && it.first == displayedRoute?.guid }?.second
-                            ?: displayedRoute?.latencyMs,
+                        locationPing = displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
                         testing = appState.isTesting,
                         hasUpdate = updateState.available,
@@ -801,21 +778,23 @@ fun MainScreen(
                                             Text("کیفیت زنده سرورها", color = light,
                                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                if (qualityFilter != NoraQualityFilter.All)
-                                                    "فیلتر: " + qualityFilter.label
-                                                else if (appState.isTesting) "در حال سنجش؛ نمایش آخرین نتیجه"
-                                                else persianNumber(measured.toString()) + " مسیر با پینگ موفق",
+                                                when {
+                                                    syncingGroups -> "در حال به‌روزرسانی اشتراک‌ها"
+                                                    appState.isTesting -> "در حال سنجش؛ نمایش آخرین نتیجه"
+                                                    qualityFilter != NoraQualityFilter.All -> "فیلتر: " + qualityFilter.label
+                                                    else -> persianNumber(measured.toString()) + " مسیر با پینگ موفق در این گروه"
+                                                },
                                                 color = muted, fontSize = 11.sp
                                             )
                                         }
                                         OutlinedButton(
-                                            onClick = { onAction(MainAction.TestRealAllServers) },
-                                            enabled = !appState.isTesting && nodes.isNotEmpty(),
+                                            onClick = { importScope.launch { pingAllGroups(showEmpty = true) } },
+                                            enabled = !appState.isTesting && !foregroundWork && !foregroundScanPending &&
+                                                !pingPreparing && !syncingGroups,
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp)
                                         ) {
-                                            Text(if (appState.isTesting) "در حال سنجش" else "سنجش پینگ",
-                                                fontSize = 11.sp)
+                                            Text("پینگ", fontSize = 12.sp)
                                         }
                                     }
                                     if (showQualityFilters) {
@@ -1049,14 +1028,6 @@ fun MainScreen(
                                             onChange = {
                                                 automaticRecovery = it
                                                 smartPreferences.edit().putBoolean("auto_recovery", it).apply()
-                                            }
-                                        )
-                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
-                                        NoraSettingsToggleRow(
-                                            "پینگ اتصال", "اندازه‌گیری هر ۳۰ ثانیه", livePingEnabled,
-                                            onChange = {
-                                                livePingEnabled = it
-                                                pingPrefs.edit().putBoolean("live_ping", it).apply()
                                             }
                                         )
                                     }

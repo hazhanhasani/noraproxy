@@ -120,7 +120,17 @@ or permission dialogs. The native view model and the usage/expiry cards are
 reloaded when the cycle finishes. If the device is offline, existing cached
 servers remain available.
 
-## Subscription UX and connected ping (v0.2.12)
+## Foreground subscription refresh and ping (v0.2.28)
+
+On opening the app, NoraProxy refreshes every enabled URL subscription, then
+starts one native Xray ping batch covering all enabled groups and local
+configs. A short debounce avoids duplicate starts after a permission dialog.
+The **پینگ** button on Locations repeats the test without fetching subscriptions.
+There are no repeating or network-change-driven scans. Unchanged configs keep
+their previous measured values until replaced by new results; a missing result
+is not reported as a successful measurement.
+
+## Subscription UX and connected ping (v0.2.12, historical)
 
 The subscription import form is now first. URLs automatically create dedicated
 subscription groups, while raw configs use the local Default group. Empty manual
@@ -129,7 +139,7 @@ The home location card displays measured native ping even when selected. While
 connected, native ping measurements are refreshed every 30 seconds when enabled
 in the streamlined Settings page, which retains signed in-app updates.
 
-## NoraProxy UI 3.0 — first delivery (v0.2.13)
+## NoraProxy UI 3.0 — first delivery (v0.2.13, historical)
 
 The Home dashboard now combines connected status, a native connection control,
 backend-selected location, measured latency (when available), provider-reported
@@ -166,10 +176,9 @@ countries only in automatic-location mode). Unknown and failed measurements
 cannot win ranking against positive measured latencies.
 
 While the app is foregrounded, it observes non-VPN underlying network
-transitions between Wi-Fi, cellular and Ethernet and schedules native
-all-server remeasurement after network settlement. It also checks health at
-most once every six minutes while connected and visible. No periodic scans
-continue after backgrounding or disconnecting.
+transitions between Wi-Fi, cellular and Ethernet and discards previous
+failure evidence. It does not schedule an extra ping on network changes;
+native scan results are evaluated after launch or a manual scan.
 
 Automatic recovery is conservative: it requires two completed real native
 test batches reporting a negative delay on the active GUID, a currently

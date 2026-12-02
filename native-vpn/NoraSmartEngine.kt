@@ -70,8 +70,8 @@ internal class NoraSmartEngine {
 }
 
 /**
- * Network changes only request a new real server test; they never directly
- * restart the VPN. Observe Wi-Fi/cellular outside the VPN tunnel while visible.
+ * Network changes invalidate previous failure evidence; they never directly
+ * launch a test or restart the VPN. Observe Wi-Fi/cellular outside the VPN tunnel while visible.
  */
 /**
  * registerNetworkCallback reports ALL matching underlying networks concurrently.

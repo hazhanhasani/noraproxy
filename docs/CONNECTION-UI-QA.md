@@ -21,3 +21,23 @@
 - Verify the complete, search, favorites and recent location lists show positive delays in ascending order; untested and failed entries follow. The active-group configuration list should also be ordered by delay.
 - Start another measurement. Last measured values must stay visible, with the in-progress caption, until replaced. A confirmed failure must say no response, not display zero or a fabricated number.
 - While connected, verify the home ping changes when a fresh native response arrives. Switch routes; stale results from the old route must not replace the new one.
+
+## Foreground subscription sync and all-group ping (0.2.28)
+
+- Add two enabled URL subscriptions, one disabled subscription and one local
+  configuration. Test once with the VPN stopped and once while connected.
+- Open the app. Confirm both enabled URLs refresh regardless of the visible
+  group, local profiles are not overwritten, and the disabled URL is skipped.
+- On Locations, confirm a single real ping run begins after refresh. Switch
+  between groups after completion: both enabled groups and the local profile
+  have results; the disabled group has not been pinged.
+- Confirm unchanged configs retain their last result while the new run works.
+  A new config stays unmeasured until a result arrives. A real timeout must be
+  shown separately from an unmeasured result.
+- Stay foreground for more than six minutes without pressing anything.
+  No periodic ping should start. Switching network transports must not
+  independently start a scan.
+- Press «پینگ» in Locations. It should ping without fetching subscriptions
+  again; tapping repeatedly must not start overlapping runs.
+- Repeat with two or more groups sharing a country; within each selected
+  group its lowest successful latency still determines country order/selection.
