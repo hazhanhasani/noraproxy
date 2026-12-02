@@ -52,7 +52,7 @@ jobs:
           doc = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
           assert doc["version"] == 1
           assert isinstance(doc.get("banners"), list)
-          assert 0 <= len(doc["banners"]) <= 5
+          assert 0 <= len(doc["banners"]) <= 8
           assert 3 <= int(doc.get("rotationSeconds", 8)) <= 30
           assert len({item["id"] for item in doc["banners"]}) == len(doc["banners"])
           assert len({item["file"] for item in doc["banners"]}) == len(doc["banners"])

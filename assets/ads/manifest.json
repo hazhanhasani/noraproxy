@@ -37,6 +37,27 @@
       "sha": "43feb1ef022a9c0c14249f459833f89608eab1a6",
       "title": "پینگ مسیرت رو بسنج",
       "enabled": true
+    },
+    {
+      "id": "noraproxy-connection",
+      "file": "noraproxy-connection.webp",
+      "sha": "cf8bec92461a9ed3872a399786ed30e7f6e817bc",
+      "title": "اتصال، با یک لمس",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-favorites",
+      "file": "noraproxy-favorites.webp",
+      "sha": "2bdefbde0e0299cfc22ffad00ec60837e4ddc702",
+      "title": "لوکیشن‌های محبوبت",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-in-app-updates",
+      "file": "noraproxy-in-app-updates.webp",
+      "sha": "9f212545d4b0575d669487e4e63a22ccd62f8d1e",
+      "title": "به‌روزرسانی از داخل اپ",
+      "enabled": true
     }
   ]
 }
