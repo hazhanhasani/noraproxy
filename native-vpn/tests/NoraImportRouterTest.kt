@@ -45,6 +45,11 @@ class NoraImportRouterTest {
         assertEquals(listOf("https://Example.com/aB?token=Xy"), subscription.urls)
     }
 
+    @Test fun recognizesMasqueShareScheme() {
+        val result = NoraImportRouter.classify("MASQUE://example.net:443") as NoraImportPayload.Raw
+        assertEquals("masque://example.net:443", result.text)
+    }
+
     @Test fun rejectsBareSchemeAndReportsUnsupportedTuic() {
         assertTrue(NoraImportRouter.classify("vless://") is NoraImportPayload.Invalid)
         val result = NoraImportRouter.classify("tuic://id@example.com") as NoraImportPayload.Invalid

@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-PIN = "57907cf354d9769200ed4717b4430d605abe0952"
+PIN = "376aaf6685cb5d301c234ab85049436cc8c2f372"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -123,6 +123,7 @@ def prepare():
     safe_app_id = app_id if enabled else "00000000-0000-0000-0000-000000000000"
     safe_zone = zone if enabled else ""
     gradle = APP / "build.gradle.kts"
+    replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
     replace(gradle, 'applicationId = "com.v2ray.ang"', 'applicationId = "app.noraproxy"')
     import json
     config = (
@@ -145,8 +146,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 755', 'versionCode = 225')
-    replace(gradle, 'versionName = "2.3.15"', 'versionName = "0.2.25"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 226')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.26"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -247,7 +248,7 @@ dependencies {
     replace(manifest, '    </application>',
             callback_activity + provider + '    </application>')
 
-    view_model = SRC / "java/com/v2ray/ang/ui/main/MainViewModel.kt"
+    view_model = SRC / "java/com/v2ray/ang/vm/MainViewModel.kt"
     replace(view_model,
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n',
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n'
@@ -257,6 +258,10 @@ dependencies {
             '            is MainServiceEvent.StateStartFailure -> {\n',
             '            is MainServiceEvent.StateStartFailure -> {\n'
             '                noraStartFailures.update { it + 1 }\n')
+
+    replace(view_model,
+            '    private fun getSubscriptions(): List<SubscriptionCache> {',
+            '    internal fun getSubscriptions(): List<SubscriptionCache> {')
 
     launcher = SRC / "java/com/v2ray/ang/core/LauncherManager.kt"
     replace(launcher,
@@ -273,7 +278,12 @@ dependencies {
             '    }\n\n'
             '    fun stopService')
 
-    activity = SRC / "java/com/v2ray/ang/ui/main/MainActivity.kt"
+    activity = SRC / "java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
+    replace(activity,
+            'import com.v2ray.ang.ui.mobile.main.component.MainScreen\n',
+            'import com.v2ray.ang.ui.main.MainScreen\n'
+            'import com.v2ray.ang.ui.main.NoraImportCoordinator\n'
+            'import com.v2ray.ang.extension.toastError\n')
     replace(activity,
             '            toast(R.string.title_file_chooser)\n'
             '            return\n',
@@ -316,39 +326,43 @@ dependencies {
     # Upstream's default ImportBatchConfig creates a new "import sub" group
     # for URLs, which is not the intended NoraProxy behavior.
     replace(activity,
-            '                    is MainAction.ImportManually -> importManually(action.type)',
-            '                    is MainAction.ImportBatchConfig -> '
+            '            is MainAction.ImportManually -> importManually(action.type)',
+            '            is MainAction.ImportBatchConfig -> '
             'NoraImportCoordinator.accept(this, mainViewModel, action.configText)\n'
-            '                    is MainAction.ImportManually -> importManually(action.type)')
+            '            is MainAction.ImportManually -> importManually(action.type)')
     replace(activity,
             'mainViewModel.onAction(MainAction.ImportBatchConfig(scanResult))',
             'NoraImportCoordinator.accept(this, mainViewModel, scanResult)')
     replace(activity,
-            'mainViewModel.onAction(MainAction.ImportBatchConfig(text))',
-            'NoraImportCoordinator.accept(this, mainViewModel, text)')
-    replace(activity,
             'mainViewModel.onAction(MainAction.ImportBatchConfig(reader.readText()))',
             'NoraImportCoordinator.accept(this, mainViewModel, reader.readText())')
 
-    scheme = SRC / "java/com/v2ray/ang/ui/UrlSchemeActivity.kt"
-    replace(scheme,
-            '                    when (data?.host) {\n'
-            '                        "install-config" -> {',
-            '                    when (data?.host) {\n'
-            '                        "setup" -> {\n'
-            '                            val seller = data?.getQueryParameter("seller").orEmpty().take(80)\n'
-            '                            if (seller.isNotBlank()) {\n'
-            '                                getSharedPreferences("nora_brand", MODE_PRIVATE)\n'
-            '                                    .edit().putString("seller", seller).apply()\n'
-            '                            }\n'
-            '                            val link = data?.getQueryParameter("url").orEmpty()\n'
-            '                            if (link.startsWith("https://", ignoreCase = true)) {\n'
-            '                                parseUri(link, null)\n'
-            '                            }\n'
-            '                        }\n'
-            '                        "install-config" -> {')
+    scheme = SRC / "java/com/v2ray/ang/vm/UrlSchemeViewModel.kt"
+    replace(scheme, 'import com.v2ray.ang.util.LogUtil\n',
+            'import com.v2ray.ang.util.LogUtil\n'
+            'import com.v2ray.ang.ui.main.NoraImportRouter\n')
+    replace(scheme, '            val uri = source.data\n',
+            '            val uri = source.data\n'
+            '            val noraSetup = source.action == Intent.ACTION_VIEW &&\n'
+            '                uri?.scheme == "noraproxy" && uri.host == "setup"\n')
+    replace(scheme, '                    "install-config", "install-sub" -> uri.getQueryParameter("url")\n',
+            '                    "setup" -> uri.getQueryParameter("url").takeIf { noraSetup }\n'
+            '                    "install-config", "install-sub" -> uri.getQueryParameter("url")\n')
+    replace(scheme, '            if (text.isNullOrEmpty()) {\n',
+            '            if (text.isNullOrEmpty() || (noraSetup && NoraImportRouter.validateUrl(text) != null)) {\n')
+    replace(scheme, '                    URLDecoder.decode(text, "UTF-8")\n',
+            '                    if (noraSetup) text else URLDecoder.decode(text, "UTF-8")\n')
+    replace(scheme, '            toast(if (imported)',
+            '            if (noraSetup && imported) {\n'
+            '                val seller = uri?.getQueryParameter("seller").orEmpty().take(80)\n'
+            '                if (seller.isNotBlank()) {\n'
+            '                    app.getSharedPreferences("nora_brand", android.content.Context.MODE_PRIVATE)\n'
+            '                        .edit().putString("seller", seller).apply()\n'
+            '                }\n'
+            '            }\n'
+            '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.25 over v2rayNG 2.3.15, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.26 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
