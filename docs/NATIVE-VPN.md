@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The original upstream main screen is **overwritten at build time**, but the original runtime lifecycle, VPN service, import parser, config manager and native tunnel code remain unchanged. The version is reproducibly pinned at Git SHA 9fcb1a30f81345920f9609029ae923b4ea0a866c.
+The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The version is reproducibly pinned at Git SHA 376aaf6685cb5d301c234ab85049436cc8c2f372.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 

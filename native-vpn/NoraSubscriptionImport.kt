@@ -25,7 +25,7 @@ internal data class NoraResolvedGroup(val guid: String, val created: Boolean)
 internal object NoraImportRouter {
     private val protocols = listOf(
         "vless://", "vmess://", "trojan://", "ss://", "socks://",
-        AppConfig.SOCKS4, AppConfig.SOCKS5, "hysteria2://", AppConfig.HY2, "wireguard://"
+        AppConfig.SOCKS4, AppConfig.SOCKS5, "hysteria2://", AppConfig.HY2, "wireguard://", AppConfig.MASQUE
     )
 
     // Chat and QR apps may wrap a URI in BOM/bidi controls. Strip only edge

@@ -9,7 +9,7 @@
 
 ## Two separate generations of the codebase
 
-- **Native VPN (target v0.2.0)**: source overlays in native-vpn/, deployment script in scripts/prepare_native_vpn.py, and reproducible APK CI in .github/workflows/native-vpn.yml. Official v2rayNG 2.3.5 at exact SHA 9fcb1a30f81345920f9609029ae923b4ea0a866c provides the Xray core, tun device, native tunnel and Android VpnService. Our overlay replaces its main screen and brands the application **NoraProxy** (package app.noraproxy).
+- **Native VPN (v0.2.26 preview)**: source overlays in native-vpn/, deployment script in scripts/prepare_native_vpn.py, and reproducible APK CI in .github/workflows/native-vpn.yml. Official v2rayNG 2.4.4 prerelease at exact SHA 376aaf6685cb5d301c234ab85049436cc8c2f372 provides the Xray core, tun device, native tunnel and Android VpnService. Our overlay replaces its main screen and brands the application **NoraProxy** (package app.noraproxy).
 - **Legacy v0.1.0 selector prototype**: code in app/, retained temporarily for parser/ranking test coverage. Its standalone APK is NOT the product: it only did TCP endpoint checks and external config export. The old workflow no longer publishes its APK in the native branch.
 
 **No standalone debug APK should be presented as a production release before native CI passes and a device test confirms connectivity.**
@@ -63,7 +63,7 @@ Or open the offline web/reseller.html form. Opening that private link on an Andr
 - [Native VPN design and limitations](docs/NATIVE-VPN.md)
 - [Future reseller SaaS architecture](docs/ARCHITECTURE.md)
 - [NoraProxy UI overlay](native-vpn/)
-- [Exact pinned upstream source](https://github.com/2dust/v2rayNG/tree/9fcb1a30f81345920f9609029ae923b4ea0a866c)
+- [Exact pinned upstream source](https://github.com/2dust/v2rayNG/tree/376aaf6685cb5d301c234ab85049436cc8c2f372)
 
 NoraProxy's native VPN is a modified build of v2rayNG under the **GNU GPL-3.0**. The upstream license, attribution, source availability and any dependency notices must be preserved when redistributing the APK. See LICENSE. NoraProxy does not claim authorship of Xray, libv2ray, or the upstream VPN service.
 
