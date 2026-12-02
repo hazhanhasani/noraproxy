@@ -56,7 +56,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "onToggle = onToggle",
             "NoraPromotionsStrip()",
             '.verticalScroll(rememberScrollState())',
-            'Text("NoraProxy", color = light,',
+            'Text("NoraProxy", fontSize = 19.sp,',
             "SystemClock.elapsedRealtime()",
             "usage?.remainingTrafficLabel()",
             "usage?.remainingTimeLabel()",
@@ -119,6 +119,15 @@ class NoraDesignContractTest(unittest.TestCase):
         ):
             self.assertIn(expected, self.ui)
 
+    def test_secondary_surfaces_keep_controls_compact(self):
+        for needle in (
+            "var showQualityFilters by remember",
+            "if (showQualityFilters)",
+            "NoraSettingsToggleRow(",
+            "Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))",
+        ):
+            self.assertIn(needle, self.ui)
+
     def test_promotion_security_limits_and_pipeline(self):
         for expected in (
             "HttpsURLConnection",
@@ -152,7 +161,21 @@ class NoraDesignContractTest(unittest.TestCase):
         )
         self.assertIn("var groupSwitchBusy by remember", self.ui)
         self.assertIn("catch (cancelled: kotlinx.coroutines.CancellationException)", self.ui)
-        self.assertIn("withContext(Dispatchers.IO) {\n                                                        NoraRouteSelector.rank(", self.ui)
+        self.assertRegex(self.ui, r"withContext\(Dispatchers.IO\) \{\s+NoraRouteSelector\.rank\(")
+
+    def test_compact_subscription_workflow_preserves_import_and_management(self):
+        for token in (
+            "NoraSubscriptionToolbar(", "NoraSubscriptionImportDialog(",
+            "subscriptionImportVisible by remember { mutableStateOf(false) }",
+            "android.content.ClipboardManager", "MainAction.ImportQRcode",
+            'galleryPicker.launch("image/*")', 'configFilePicker.launch("*/*")', "65_537 - text.length",
+            "MainAction.UpdateGroupSubscription(group.guid)",
+            "DropdownMenu(expanded = menuOpen", "NoraDeleteGroupDialog(",
+            'contentType = { "config" }', "NoraSubscriptionConfigDialog(",
+            "MainAction.EditServer(node.guid, profile)"
+        ):
+            self.assertIn(token, self.ui)
+        self.assertNotIn("importExpanded", self.ui)
 
     def test_banner_network_failures_are_guarded_and_images_refresh(self):
         self.assertIn("val connection = try {", self.ads)

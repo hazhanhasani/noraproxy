@@ -13,7 +13,9 @@ internal data class NoraNode(
     val countryCode: String,
     val countryName: String,
     val flag: String,
-    val latencyMs: Long
+    val latencyMs: Long,
+    val displayName: String = "",
+    val protocol: String = ""
 )
 
 internal object NoraRouteSelector {
@@ -171,7 +173,10 @@ internal object NoraRouteSelector {
             val country = identify(profile.remarks, guid)
             NoraNode(
                 guid, country.code, country.name, country.flag,
-                MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L,
+                displayName = profile.remarks.take(160).filterNot { it.isISOControl() }
+                    .trim().takeUnless { "://" in it }.orEmpty(),
+                protocol = profile.configType.name
             )
         }
 
