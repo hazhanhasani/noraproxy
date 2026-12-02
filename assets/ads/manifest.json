@@ -6,8 +6,36 @@
     {
       "id": "noraproxy-universal-v2ray",
       "file": "noraproxy-universal-v2ray.webp",
-      "sha": "171a6842328b85c9bc1b9f4feaec8cc8c6152685",
-      "title": "اتصال به انواع کانفیگ و اشتراک V2Ray با NoraProxy",
+      "sha": "0db7d14f7634353b48e995a32571a102c3c0e1bb",
+      "title": "کانفیگ‌هات، یک‌جا",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-location-choice",
+      "file": "noraproxy-location-choice.webp",
+      "sha": "b6bc5eeabb4da51539031e530e6d191c3aa5fc20",
+      "title": "لوکیشن با انتخاب تو",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-qr-scan",
+      "file": "noraproxy-qr-scan.webp",
+      "sha": "dc1872aa07ea76908d8a3a47998e6a4b7e736e62",
+      "title": "اسکن کن، اضافه کن",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-subscriptions",
+      "file": "noraproxy-subscriptions.webp",
+      "sha": "e3699d672213adbc2b5b1516a66b22a3a27bf210",
+      "title": "اشتراک‌ها، مرتب و یک‌جا",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-latency",
+      "file": "noraproxy-latency.webp",
+      "sha": "43feb1ef022a9c0c14249f459833f89608eab1a6",
+      "title": "پینگ مسیرت رو بسنج",
       "enabled": true
     }
   ]

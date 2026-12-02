@@ -72,7 +72,7 @@ internal object NoraPromotionRepository {
     private const val ROOT =
         "https://raw.githubusercontent.com/hazhanhasani/noraproxy/main/assets/ads/"
     private const val CACHE_TTL_MS = 15_000L
-    private const val MAX_BANNERS = 4
+    private const val MAX_BANNERS = 5
     private const val MAX_MANIFEST_BYTES = 32 * 1024
     private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
     private val safeName = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,72}\\.(?:webp|png|jpg|jpeg)$",
