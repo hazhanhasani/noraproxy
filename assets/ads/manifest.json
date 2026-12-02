@@ -4,17 +4,17 @@
   "rotationSeconds": 8,
   "banners": [
     {
-      "id": "noraproxy-location-choice",
-      "file": "noraproxy-location-choice.webp",
-      "sha": "b6bc5eeabb4da51539031e530e6d191c3aa5fc20",
-      "title": "لوکیشن با انتخاب تو",
-      "enabled": true
-    },
-    {
       "id": "noraproxy-universal-v2ray",
       "file": "noraproxy-universal-v2ray.webp",
       "sha": "0db7d14f7634353b48e995a32571a102c3c0e1bb",
       "title": "کانفیگ‌هات، یک‌جا",
+      "enabled": true
+    },
+    {
+      "id": "noraproxy-location-choice",
+      "file": "noraproxy-location-choice.webp",
+      "sha": "b6bc5eeabb4da51539031e530e6d191c3aa5fc20",
+      "title": "لوکیشن با انتخاب تو",
       "enabled": true
     }
   ]
