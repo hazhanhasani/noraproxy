@@ -239,6 +239,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraConnectionPhase.kt"),
         ("native-vpn/NoraConnectionDiagnostics.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionDiagnostics.kt"),
+        ("native-vpn/NoraBugReportPolicy.kt", "java/com/v2ray/ang/ui/main/NoraBugReportPolicy.kt"),
+        ("native-vpn/NoraBugReports.kt", "java/com/v2ray/ang/ui/main/NoraBugReports.kt"),
         ("native-vpn/NoraSessionClock.kt",
          "java/com/v2ray/ang/ui/main/NoraSessionClock.kt"),
         ("native-vpn/NoraUpdater.kt",
@@ -271,7 +273,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraSessionClockTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -304,12 +306,19 @@ def prepare():
     replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
     replace(gradle, 'applicationId = "com.v2ray.ang"', 'applicationId = "app.noraproxy"')
     import json
+    report_url = os.getenv("NORA_BUG_REPORT_ENDPOINT", "").strip()
+    if report_url and not re.fullmatch(
+            r"https://(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+"
+            r"[a-zA-Z]{2,63}(?::443)?/v1/bug-reports", report_url):
+        raise SystemExit("NORA_BUG_REPORT_ENDPOINT must be the approved HTTPS report URL")
     config = (
         '        manifestPlaceholders["TapsellMediationAppKey"] = "' + safe_app_id + '"\n'
         '        buildConfigField("boolean", "NORA_TAPSELL_ENABLED", "' +
         str(enabled).lower() + '")\n'
         '        buildConfigField("String", "NORA_TAPSELL_INTERSTITIAL_ZONE_ID", ' +
         json.dumps('"' + safe_zone + '"') + ')\n'
+        '        buildConfigField("String", "NORA_BUG_REPORT_ENDPOINT", ' +
+        json.dumps('"' + report_url + '"') + ')\n'
     )
     replace(gradle, '        applicationId = "app.noraproxy"',
             '        applicationId = "app.noraproxy"\\n'.replace('\\n', '\n') + config)
@@ -324,8 +333,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 230')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.30"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 231')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.31"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -620,7 +629,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.30 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.31 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

@@ -281,6 +281,7 @@ jobs:
             --tests com.v2ray.ang.ui.main.NoraSmartEngineTest \
             --tests com.v2ray.ang.ui.main.NoraSelectionPolicyTest \
             --tests com.v2ray.ang.ui.main.NoraConnectionPhaseTest \
+            --tests com.v2ray.ang.ui.main.NoraBugReportPolicyTest \
             --tests com.v2ray.ang.ui.main.NoraConnectionDiagnosticsTest \
             --tests com.v2ray.ang.ui.main.NoraSessionClockTest \
             --tests com.v2ray.ang.ui.main.NoraRouteSelectorTest \

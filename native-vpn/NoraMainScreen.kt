@@ -199,6 +199,39 @@ fun MainScreen(
     // Guard against overlapping group switches while route metadata loads on IO.
     var groupSwitchBusy by remember { mutableStateOf(false) }
     val importScope = rememberCoroutineScope()
+    val reportDestination = NoraBugReports.destination
+    var reportConsent by remember { mutableStateOf<NoraBugReports.Consent?>(null) }
+    var showReportConsent by remember { mutableStateOf(false) }
+    var saveReportConsentBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(reportDestination) {
+        if (reportDestination != null) {
+            reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
+            showReportConsent = reportConsent?.answered == false
+        }
+    }
+    fun setReportConsent(enabled: Boolean) {
+        if (saveReportConsentBusy) return
+        saveReportConsentBusy = true
+        importScope.launch {
+            try {
+                reportConsent = NoraBugReports.setConsent(context, enabled)
+                showReportConsent = false
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
+                Toast.makeText(context, "ذخیرهٔ انتخاب گزارش انجام نشد", Toast.LENGTH_SHORT).show()
+            } finally {
+                saveReportConsentBusy = false
+            }
+        }
+    }
+    fun recordBug(issue: NoraConnectionIssue?) {
+        if (reportDestination != null) importScope.launch {
+            runCatching { NoraBugReports.recordIssue(context, issue) }
+        }
+    }
+
     val smartPreferences = remember(context) {
         context.getSharedPreferences("nora_smart_engine", android.content.Context.MODE_PRIVATE)
     }
@@ -334,6 +367,7 @@ fun MainScreen(
             if (expectedPowerState != false) {
                 powerRejected = true
                 diagnosticCause = startFailures.issue
+                recordBug(startFailures.issue)
                 if (expectedPowerState == true) {
                     expectedPowerState = null
                     powerPending = false
@@ -362,6 +396,7 @@ fun MainScreen(
                 mainViewModel.uiState.value.isRunning != requestedState) {
                 powerTimedOut = true
                 diagnosticCause = NoraConnectionIssue.CONFIRMATION_TIMEOUT
+                recordBug(NoraConnectionIssue.CONFIRMATION_TIMEOUT)
                 expectedPowerState = null
                 powerPending = false
             }
@@ -503,6 +538,9 @@ fun MainScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 appVisible = true
+                if (reportDestination != null) importScope.launch {
+                    runCatching { NoraBugReports.onForeground(context) }
+                }
                 if (!foregroundWork && !foregroundScanPending && !nativeToolsOpen) {
                     foregroundWork = true
                     importScope.launch {
@@ -694,6 +732,7 @@ fun MainScreen(
                     } catch (_: Exception) {
                         powerRejected = true
                         diagnosticCause = NoraConnectionIssue.PREPARATION_FAILED
+                        recordBug(NoraConnectionIssue.PREPARATION_FAILED)
                         Toast.makeText(context, NoraConnectionIssue.PREPARATION_FAILED.title,
                             Toast.LENGTH_SHORT).show()
                     } finally {
@@ -763,6 +802,36 @@ fun MainScreen(
                     }
                 )
                 return@CompositionLocalProvider
+            }
+            if (showReportConsent && reportDestination != null && !adShowing && !showDiagnostics &&
+                !powerPending && !permissionPending) {
+                AlertDialog(
+                    onDismissRequest = { if (!saveReportConsentBusy) setReportConsent(false) },
+                    containerColor = surface,
+                    title = { Text("ارسال اختیاری گزارش خطا", color = light) },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("اگر فعال کنی، نوع خطا و تعداد آن، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
+                                reportDestination.host + " ارسال می‌شود. گزارش در شبکهٔ بدون محدودیت حجم فرستاده می‌شود.",
+                                color = light)
+                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد.",
+                                color = muted)
+                            Text("هر وقت بخواهی، از تنظیمات خاموشش کن و گزارش‌های در صف پاک می‌شوند.",
+                                color = muted)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { setReportConsent(true) }, enabled = !saveReportConsentBusy) {
+                            Text("فعال‌کردن گزارش", color = cyan)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { setReportConsent(false) }, enabled = !saveReportConsentBusy) {
+                            Text("بدون ارسال ادامه بده", color = light)
+                        }
+                    }
+                )
             }
             if (showDiagnostics) {
                 NoraDiagnosticsDialog(
@@ -1174,6 +1243,25 @@ fun MainScreen(
                         }
                         NoraTab.Settings -> {
                             item { NoraSection("تنظیمات", "") }
+                            if (reportDestination != null) {
+                                item {
+                                    val enabled = reportConsent?.enabled == true
+                                    Card(colors = CardDefaults.cardColors(containerColor = surface)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                            Text("گزارش خودکار خطا", color = light, fontWeight = FontWeight.SemiBold)
+                                            Text(if (enabled) "فعال · قابل خاموش‌کردن" else "خاموش · بدون ارسال",
+                                                color = muted, fontSize = 12.sp)
+                                            TextButton(
+                                                onClick = {
+                                                    if (enabled) setReportConsent(false)
+                                                    else showReportConsent = true
+                                                },
+                                                enabled = !saveReportConsentBusy
+                                            ) { Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan) }
+                                        }
+                                    }
+                                }
+                            }
                             item {
                                 NoraAdvancedHub(
                                     onNavigate = onNavigate,

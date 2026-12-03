@@ -1,0 +1,35 @@
+package com.v2ray.ang.ui.main
+
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class NoraBugReportPolicyTest {
+    @Test fun onlyHttpsWithExactRecipientPath() {
+        assertNotNull(NoraBugReportPolicy.endpoint("https://reports.example.org/v1/bug-reports"))
+        for (invalid in listOf(
+            "", "http://example.org/v1/bug-reports", "https://a@example.org/v1/bug-reports",
+            "https://example.org:444/v1/bug-reports", "https://example.org/other",
+            "https://example.org/v1/bug-reports?secret=x", "https://example.org/v1/bug-reports#x"
+        )) assertNull(NoraBugReportPolicy.endpoint(invalid), invalid)
+    }
+
+    @Test fun reportableErrorsAreNotUserBehaviors() {
+        assertNull(NoraBugReportPolicy.issueEvent(NoraConnectionIssue.PERMISSION_DENIED))
+        assertNull(NoraBugReportPolicy.issueEvent(NoraConnectionIssue.NO_USABLE_ROUTE))
+        assertEquals(NoraBugEvent.NativeStart,
+            NoraBugReportPolicy.issueEvent(NoraConnectionIssue.NATIVE_START_FAILED))
+        assertNull(NoraBugReportPolicy.issueEvent(null))
+    }
+
+    @Test fun countsExpiryAndRetryAreBounded() {
+        assertEquals(8, NoraBugReportPolicy.increment(8))
+        assertEquals(1, NoraBugReportPolicy.increment(-1))
+        assertTrue(NoraBugReportPolicy.isRecent(1000L, 5000L))
+        assertFalse(NoraBugReportPolicy.isRecent(5000L, 1000L))
+        assertFalse(NoraBugReportPolicy.isRecent(1000L, 1000L + NoraBugReportPolicy.TTL_MS))
+        assertTrue(NoraBugReportPolicy.retryable(429))
+        assertTrue(NoraBugReportPolicy.retryable(503))
+        assertFalse(NoraBugReportPolicy.retryable(307))
+        assertFalse(NoraBugReportPolicy.retryable(400))
+    }
+}

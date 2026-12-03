@@ -1,0 +1,40 @@
+package com.v2ray.ang.ui.main
+
+import java.net.URI
+
+internal enum class NoraBugEvent(val code: String) {
+    NativeStart("native_start_failed"),
+    Prepare("preparation_failed"),
+    Timeout("confirmation_timeout"),
+    InvalidConfig("invalid_configuration"),
+    Crash("process_crash"),
+    NativeCrash("process_native_crash"),
+    Anr("process_anr")
+}
+
+internal object NoraBugReportPolicy {
+    const val PATH = "/v1/bug-reports"
+    const val MAX_PER_EVENT = 8
+    const val TTL_MS = 48L * 60L * 60L * 1000L
+    const val MAX_BYTES = 2048
+
+    fun endpoint(value: String): URI? = runCatching { URI(value) }.getOrNull()?.takeIf {
+        it.scheme == "https" && !it.host.isNullOrBlank() && it.port in listOf(-1, 443) &&
+            it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null &&
+            it.rawPath == PATH
+    }
+
+    fun issueEvent(issue: NoraConnectionIssue?): NoraBugEvent? = when (issue) {
+        NoraConnectionIssue.NATIVE_START_FAILED -> NoraBugEvent.NativeStart
+        NoraConnectionIssue.PREPARATION_FAILED -> NoraBugEvent.Prepare
+        NoraConnectionIssue.CONFIRMATION_TIMEOUT -> NoraBugEvent.Timeout
+        NoraConnectionIssue.INVALID_CONFIG -> NoraBugEvent.InvalidConfig
+        else -> null // A denied permission or a missing subscription is not an app fault.
+    }
+
+    fun isRecent(created: Long, now: Long): Boolean =
+        created > 0L && now >= created && now - created < TTL_MS
+
+    fun increment(count: Int): Int = (count.coerceIn(0, MAX_PER_EVENT) + 1).coerceAtMost(MAX_PER_EVENT)
+    fun retryable(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
+}
