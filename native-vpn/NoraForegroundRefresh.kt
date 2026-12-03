@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.main
 
 import android.os.SystemClock
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
@@ -44,14 +46,51 @@ internal object NoraForegroundSubscriptions {
         groups.filter { it.subscription.enabled && it.subscription.url.isNotBlank() }
             .map { it.guid }
 
-    suspend fun refresh(onFinished: suspend () -> Unit) {
-        if (!gate.tryStart(SystemClock.elapsedRealtime())) return
+    /** Local configs are pinged too, but are never refreshed over the network. */
+    fun pingGroupIds(groups: List<SubscriptionCache>): List<String> =
+        (listOf(AppConfig.DEFAULT_SUBSCRIPTION_ID) +
+            groups.filter { it.subscription.enabled }.map { it.guid })
+            .filter { it.isNotBlank() }.distinct()
+
+    fun allPingGuids(): List<String> =
+        pingGroupIds(MmkvManager.decodeSubscriptions())
+            .flatMap { MmkvManager.decodeServerList(it) }.distinct()
+
+    fun hasPingProfiles(): Boolean =
+        pingGroupIds(MmkvManager.decodeSubscriptions())
+            .any { MmkvManager.decodeServerList(it).isNotEmpty() }
+
+    private fun routeKey(guid: String): NoraPingRouteKey? =
+        MmkvManager.decodeServerConfig(guid)?.let {
+            NoraPingRouteKey.of(it, MmkvManager.decodeServerRaw(guid))
+        }
+
+    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache) {
+        // Upstream allocates new GUIDs on import, even for unchanged configurations.
+        // Match the exact profile and raw payload locally, ignoring only creation time.
+        val former = MmkvManager.decodeServerList(id).mapNotNull { guid ->
+            val previousDelay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            if (previousDelay == 0L) null else routeKey(guid)?.let { it to previousDelay }
+        }.toMap()
+        val result = AngConfigManager.updateConfigViaSub(current)
+        if (result.successCount == 0 || former.isEmpty()) return
+        MmkvManager.decodeServerList(id).forEach { guid ->
+            val previousDelay = routeKey(guid)?.let(former::get) ?: return@forEach
+            if ((MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L) == 0L) {
+                MmkvManager.encodeServerTestDelayMillis(guid, previousDelay)
+            }
+        }
+    }
+
+    /** True when a full refresh was attempted (including when there were no remote groups). */
+    suspend fun refresh(onFinished: suspend () -> Unit): Boolean {
+        if (!gate.tryStart(SystemClock.elapsedRealtime())) return false
         _running.value = true
         try {
             val ids = withContext(Dispatchers.IO) {
                 eligibleGroupIds(MmkvManager.decodeSubscriptions())
             }
-            if (ids.isEmpty()) return
+            if (ids.isEmpty()) return true
 
             // Sequential writes avoid concurrent replacement of MMKV server lists.
             // A failed URL must not prevent updates of later groups.
@@ -60,7 +99,7 @@ internal object NoraForegroundSubscriptions {
                     val current = MmkvManager.decodeSubscription(id) ?: return@forEach
                     if (!current.enabled || current.url.isBlank()) return@forEach
                     try {
-                        AngConfigManager.updateConfigViaSub(SubscriptionCache(id, current))
+                        updateKeepingMeasuredDelays(id, SubscriptionCache(id, current))
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
@@ -70,9 +109,16 @@ internal object NoraForegroundSubscriptions {
             }
             // The UI and quota metadata must reflect the new server lists.
             onFinished()
+            return true
         } finally {
             _running.value = false
             gate.finish()
         }
+    }
+}
+
+internal data class NoraPingRouteKey private constructor(val profile: ProfileItem, val raw: String?) {
+    companion object {
+        fun of(profile: ProfileItem, raw: String?) = NoraPingRouteKey(profile.copy(addedTime = 0L), raw)
     }
 }

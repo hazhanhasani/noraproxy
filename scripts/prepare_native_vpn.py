@@ -50,6 +50,24 @@ def preserve_nora_ping_results(view_model):
     first = new.index("            withContext(ioDispatcher) {")
     last = new.index("            sendMsg2TestService(message, request.id)", first)
     new = new[:first] + new[last:]
+    new += """    // One Xray worker batch for the enabled groups, independent of the selected tab.
+    internal fun startNoraGlobalPing() {
+        if (testRequests.bulk != null || uiState.value.isTesting) return
+        noraCurrentRequest = null
+        _noraConnectedPing.value = null
+        cancelPendingTestResults()
+        noraBulkIsReal = true
+        val request = testRequests.beginBulk("")
+        val message = TestServiceMessage(
+            key = AppConfig.MSG_MEASURE_CONFIG_START,
+            onlyTcp = false,
+            noraAllEnabledGroups = true
+        )
+        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        bulkTestJob = viewModelScope.launch { sendMsg2TestService(message, request.id) }
+    }
+
+"""
     replace(view_model, old, new)
     replace(view_model, "    private val testRequests = MainTestRequests()\n",
             "    private val testRequests = MainTestRequests()\n"
@@ -62,7 +80,7 @@ def preserve_nora_ping_results(view_model):
             "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n")
     replace(view_model, "                queueTestResult(event.result, request)\n",
             "                if (noraBulkIsReal) noraBatchResults[event.result.guid] = event.result.delayMillis\n"
-            "                queueTestResult(event.result, request)\n")
+            "                if (request.groupId.isNotEmpty()) queueTestResult(event.result, request)\n")
     replace(view_model, "        pendingTestResults.clear()\n    }\n\n    fun testCurrentServerRealPing()",
             "        pendingTestResults.clear()\n"
             "        noraBatchResults.clear()\n"
@@ -230,8 +248,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 227')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.27"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 228')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.28"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -334,6 +352,16 @@ dependencies {
 
     view_model = SRC / "java/com/v2ray/ang/vm/MainViewModel.kt"
     preserve_nora_ping_results(view_model)
+    # Send a scope flag instead of thousands of GUIDs through Android Binder.
+    replace(SRC / "java/com/v2ray/ang/dto/TestServiceMessage.kt",
+            "    val onlyTcp: Boolean = false\n",
+            "    val onlyTcp: Boolean = false,\n"
+            "    val noraAllEnabledGroups: Boolean = false\n")
+    replace(SRC / "java/com/v2ray/ang/service/CoreTestService.kt",
+            "        val guidsList = when {\n",
+            "        val guidsList = when {\n"
+            "            message.noraAllEnabledGroups -> "
+            "com.v2ray.ang.ui.main.NoraForegroundSubscriptions.allPingGuids()\n")
     replace(view_model,
             'import android.graphics.Bitmap\n',
             'import android.graphics.Bitmap\n'
@@ -487,7 +515,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.27 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.28 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

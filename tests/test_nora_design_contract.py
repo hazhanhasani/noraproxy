@@ -122,13 +122,24 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
         for needle in (
             "mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()",
-            "mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()",
+            "mainViewModel.startNoraGlobalPing()",
             "probe.third[node.guid]",
             "در حال سنجش؛ نمایش آخرین نتیجه",
         ):
             self.assertIn(needle, self.ui)
         self.assertNotIn("filtered.sortedBy { recentCountries", self.ui)
         self.assertNotIn("connected && !livePingEnabled", self.ui)
+
+    def test_ping_runs_after_foreground_refresh_or_manual_action_only(self):
+        for removed in ("delay(30_000)", "delay(360_000)", "live_ping",
+                        "onAction(MainAction.TestCurrentServer)", "onAction(MainAction.TestRealAllServers)"):
+            self.assertNotIn(removed, self.ui)
+        self.assertIn('Text("پینگ", fontSize', self.ui)
+        self.assertIn("pingAllGroups(showEmpty = true)", self.ui)
+        self.assertIn("if (refreshed) foregroundScanPending = true", self.ui)
+        self.assertIn("LaunchedEffect(appVisible, foregroundScanPending)", self.ui)
+        self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", self.ui)
+        self.assertIn("probe.second.isNotEmpty()", self.ui)
 
     def test_secondary_surfaces_keep_controls_compact(self):
         for needle in (
