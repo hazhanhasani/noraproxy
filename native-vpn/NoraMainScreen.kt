@@ -1258,6 +1258,30 @@ fun MainScreen(
                                                 },
                                                 enabled = !saveReportConsentBusy
                                             ) { Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan) }
+                                            if (enabled) {
+                                                Text("شمارش فعال‌های امروز (اختیاری)", color = light, fontWeight = FontWeight.SemiBold)
+                                                Text("اگر جداگانه روشنش کنی، در روزهایی که برنامه را باز می‌کنی یک کد تصادفی همان روز می‌فرستیم. کد هر روز عوض می‌شود و برای شمارش است، نه پیگیری دستگاه.",
+                                                    color = muted, fontSize = 12.sp)
+                                                val activityEnabled = reportConsent?.activity == true
+                                                TextButton(onClick = {
+                                                    if (saveReportConsentBusy) return@TextButton
+                                                    saveReportConsentBusy = true
+                                                    importScope.launch {
+                                                        try {
+                                                            reportConsent = NoraBugReports.setActivityConsent(context, !activityEnabled)
+                                                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                                            throw cancel
+                                                        } catch (_: Exception) {
+                                                            reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
+                                                            Toast.makeText(context, "ذخیرهٔ انتخاب شمارش انجام نشد", Toast.LENGTH_SHORT).show()
+                                                        } finally {
+                                                            saveReportConsentBusy = false
+                                                        }
+                                                    }
+                                                }, enabled = !saveReportConsentBusy) {
+                                                    Text(if (activityEnabled) "شمارش را خاموش کن" else "شمارش را روشن کن", color = cyan)
+                                                }
+                                            }
                                         }
                                     }
                                 }

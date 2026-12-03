@@ -43,8 +43,8 @@ internal object NoraBugReports {
     }
     val destination: URI? = NoraBugReportPolicy.endpoint(BuildConfig.NORA_BUG_REPORT_ENDPOINT)
 
-    data class Consent(val answered: Boolean = false, val enabled: Boolean = false)
-    internal data class Dispatch(val grant: Long, val body: String, val batch: String)
+    data class Consent(val answered: Boolean = false, val enabled: Boolean = false, val activity: Boolean = false)
+    internal data class Dispatch(val grant: Long, val body: String, val batch: String, val activityDay: Long? = null)
 
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "nora-bug-report-v1.json"))
 
@@ -78,7 +78,7 @@ internal object NoraBugReports {
         if (destination == null) return@withContext Consent()
         transaction(context) {
             val value = state(context)
-            Consent(answered = samePolicy(value), enabled = grant(value) > 0L)
+            Consent(answered = samePolicy(value), enabled = grant(value) > 0L, activity = grant(value) > 0L && value.optBoolean("daily_activity"))
         }
     }
 
@@ -91,6 +91,27 @@ internal object NoraBugReports {
         }
         if (!enabled) RemoteWorkManager.getInstance(context).cancelUniqueWork(WORK)
         Consent(answered = true, enabled = enabled)
+    }
+
+    private fun utcDay(now: Long = System.currentTimeMillis()): Long = now / 86_400_000L
+
+    suspend fun setActivityConsent(context: Context, enabled: Boolean): Consent {
+        val result = withContext(Dispatchers.IO) {
+            transaction(context) {
+                val value = state(context)
+                if (grant(value) <= 0L) return@transaction Consent(answered = samePolicy(value))
+                value.put("daily_activity", enabled)
+                if (!enabled) {
+                    value.remove("activity_day")
+                    value.remove("activity_nonce")
+                    value.remove("activity_delivered")
+                }
+                save(context, value)
+                Consent(answered = true, enabled = true, activity = enabled)
+            }
+        }
+        if (result.activity) onForeground(context)
+        return result
     }
 
     private fun pruneExpired(value: JSONObject, now: Long): Boolean {
@@ -169,8 +190,17 @@ internal object NoraBugReports {
                         changed = true
                     }
                 }
+                val today = utcDay(now)
+                if (value.optBoolean("daily_activity") && value.optLong("activity_day", -1L) != today) {
+                    value.put("activity_day", today)
+                        .put("activity_nonce", UUID.randomUUID().toString().replace("-", ""))
+                        .put("activity_delivered", false)
+                    changed = true
+                }
+                val activityPending = value.optBoolean("daily_activity") &&
+                    value.optLong("activity_day", -1L) == today && !value.optBoolean("activity_delivered")
                 if (changed) save(context, value)
-                queue.length() > 0 || value.has("inflight")
+                queue.length() > 0 || value.has("inflight") || activityPending
             }
         }
         if (pending) enqueue(context)
@@ -205,6 +235,13 @@ internal object NoraBugReports {
         value.remove("queued_at")
         if (events.length() == 0) {
             save(context, value)
+            val today = utcDay(now)
+            val nonce = value.optString("activity_nonce")
+            if (value.optBoolean("daily_activity") && value.optLong("activity_day", -1L) == today &&
+                !value.optBoolean("activity_delivered") && nonce.length == 32) {
+                val payload = JSONObject().put("schema", 1).put("day", today).put("nonce", nonce)
+                return@transaction Dispatch(authorized, payload.toString(), nonce, today)
+            }
             return@transaction null
         }
         val batch = UUID.randomUUID().toString().replace("-", "")
@@ -219,11 +256,24 @@ internal object NoraBugReports {
 
     internal fun isAuthorized(context: Context, dispatch: Dispatch): Boolean = transaction(context) {
         val value = state(context)
+        if (dispatch.activityDay != null) return@transaction grant(value) == dispatch.grant &&
+            value.optBoolean("daily_activity") && !value.optBoolean("activity_delivered") &&
+            dispatch.activityDay == utcDay() && value.optLong("activity_day", -1L) == dispatch.activityDay &&
+            value.optString("activity_nonce") == dispatch.batch
         grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch
     }
 
     internal fun finish(context: Context, dispatch: Dispatch) = transaction(context) {
         val value = state(context)
+        if (dispatch.activityDay != null) {
+            if (grant(value) == dispatch.grant && value.optBoolean("daily_activity") &&
+                value.optLong("activity_day", -1L) == dispatch.activityDay &&
+                value.optString("activity_nonce") == dispatch.batch) {
+                value.put("activity_delivered", true)
+                save(context, value)
+            }
+            return@transaction
+        }
         if (grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch) {
             value.remove("inflight")
             value.remove("inflight_at")
@@ -256,7 +306,8 @@ class NoraBugReportWorker(context: Context, params: WorkerParameters) : Coroutin
         val body = dispatch.body.encodeToByteArray()
         if (body.size > NoraBugReportPolicy.MAX_BYTES) return 413
         if (!NoraBugReports.isAuthorized(applicationContext, dispatch)) return null
-        val connection = destination.toURL().openConnection() as HttpsURLConnection
+        val endpoint = if (dispatch.activityDay == null) destination else destination.resolve("/v1/daily-activity")
+        val connection = endpoint.toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4000

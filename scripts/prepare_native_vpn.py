@@ -333,8 +333,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 231')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.31"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 232')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.32"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -629,7 +629,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.31 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.32 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
