@@ -15,7 +15,8 @@ internal data class NoraNode(
     val flag: String,
     val latencyMs: Long,
     val displayName: String = "",
-    val protocol: String = ""
+    val protocol: String = "",
+    val launchable: Boolean = true
 )
 
 internal object NoraRouteSelector {
@@ -161,16 +162,17 @@ internal object NoraRouteSelector {
         MmkvManager.decodeServerList(groupId).distinct().mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
             // Match LauncherManager's lightweight checks. Xray still owns full validation.
-            if (launchableOnly && !profile.configType.isComplexType() &&
-                !Utils.isValidUrl(profile.server) && !Utils.isPureIpAddress(profile.server.orEmpty())
-            ) return@mapNotNull null
+            val launchable = profile.configType.isComplexType() ||
+                Utils.isValidUrl(profile.server) || Utils.isPureIpAddress(profile.server.orEmpty())
+            if (launchableOnly && !launchable) return@mapNotNull null
             val country = identify(profile.remarks, guid)
             NoraNode(
                 guid, country.code, country.name, country.flag,
                 MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L,
                 displayName = profile.remarks.take(160).filterNot { it.isISOControl() }
                     .trim().takeUnless { "://" in it }.orEmpty(),
-                protocol = profile.configType.name
+                protocol = profile.configType.name,
+                launchable = launchable
             )
         }
 
@@ -183,9 +185,16 @@ internal object NoraRouteSelector {
     fun rank(nodes: List<NoraNode>): List<NoraNode> = nodes.sortedWith(latencyOrder)
 
     fun bestForCountry(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
-        nodes.asSequence().filter { countryCode == null || it.countryCode == countryCode }
+        nodes.asSequence().filter { it.launchable && (countryCode == null || it.countryCode == countryCode) }
             .minWithOrNull(latencyOrder)
 
+    /** Keep an explicit card selection exact through native start and revalidation. */
+    fun forConnection(nodes: List<NoraNode>, countryCode: String?, pinnedGuid: String?): NoraNode? =
+        if (pinnedGuid == null) bestForCountry(nodes, countryCode)
+        else nodes.firstOrNull {
+            it.launchable && it.guid == pinnedGuid && (countryCode == null || it.countryCode == countryCode)
+        }
+
     fun locations(nodes: List<NoraNode>): List<NoraNode> =
-        rank(nodes).distinctBy { it.countryCode }
+        rank(nodes.filter { it.launchable }).distinctBy { it.countryCode }
 }

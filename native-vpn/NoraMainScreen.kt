@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.widget.Toast
@@ -50,6 +52,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -198,6 +201,8 @@ fun MainScreen(
     var foregroundScanPending by remember { mutableStateOf(false) }
     var pingPreparing by remember { mutableStateOf(false) }
     val syncingGroups by NoraForegroundSubscriptions.running.collectAsStateWithLifecycle()
+    val groupRefreshStatuses by NoraForegroundSubscriptions.groupStatuses.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { NoraForegroundSubscriptions.restoreRefreshHistory(context) }
     val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             importScope.launch {
@@ -253,6 +258,9 @@ fun MainScreen(
     var selectedCountry by remember {
         mutableStateOf(routePreferences.getString("preferred_country:" + appState.selectedGroupId, null))
     }
+    var pinnedRouteGuid by remember(appState.selectedGroupId) { mutableStateOf<String?>(null) }
+    var manualRoutePinned by remember(appState.selectedGroupId) { mutableStateOf(false) }
+    var countryServerPicker by remember(appState.selectedGroupId) { mutableStateOf<String?>(null) }
     var recentCountry by remember {
         mutableStateOf(routePreferences.getString("recent_country:" + appState.selectedGroupId, null))
     }
@@ -291,30 +299,39 @@ fun MainScreen(
     var expectedPowerState by remember { mutableStateOf<Boolean?>(null) }
     var powerTimedOut by remember { mutableStateOf(false) }
     var powerRejected by remember { mutableStateOf(false) }
+    var diagnosticCause by remember(appState.selectedGroupId) { mutableStateOf<NoraConnectionIssue?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val permissionPending by mainViewModel.noraPermissionPending.collectAsStateWithLifecycle()
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
+    val globalPingProgress by mainViewModel.noraGlobalPingProgress.collectAsStateWithLifecycle()
+    val globalPingCompletedAt by mainViewModel.noraGlobalPingCompletedAtMs.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
     }
-    var observedStartFailures by remember { mutableIntStateOf(mainViewModel.noraStartFailures.value) }
+    var observedStartFailures by remember { mutableStateOf(mainViewModel.noraStartFailures.value) }
     LaunchedEffect(startFailures) {
         if (startFailures != observedStartFailures) {
             observedStartFailures = startFailures
-            if (expectedPowerState == true && !mainViewModel.uiState.value.isRunning) {
+            if (expectedPowerState != false) {
                 powerRejected = true
-                expectedPowerState = null
-                powerPending = false
+                diagnosticCause = startFailures.issue
+                if (expectedPowerState == true) {
+                    expectedPowerState = null
+                    powerPending = false
+                }
             }
         }
     }
     LaunchedEffect(appState.isRunning, expectedPowerState) {
+        if (appState.isRunning && expectedPowerState != false) diagnosticCause = null
         if (expectedPowerState != null && appState.isRunning == expectedPowerState) {
             expectedPowerState = null
             powerPending = false
             powerTimedOut = false
             powerRejected = false
+            diagnosticCause = null
             tapsell.onVpnOperationCompleted()
         }
     }
@@ -327,6 +344,7 @@ fun MainScreen(
             if (expectedPowerState == requestedState && !mainViewModel.noraPermissionPending.value &&
                 mainViewModel.uiState.value.isRunning != requestedState) {
                 powerTimedOut = true
+                diagnosticCause = NoraConnectionIssue.CONFIRMATION_TIMEOUT
                 expectedPowerState = null
                 powerPending = false
             }
@@ -361,6 +379,7 @@ fun MainScreen(
     }
     val ranked = routeSnapshot.first
     val locations = routeSnapshot.second
+    val routesByCountry = remember(ranked) { ranked.filter { it.launchable }.groupBy { it.countryCode } }
     val favoritePrefs = remember(context) {
         context.getSharedPreferences("nora_location_favorites", android.content.Context.MODE_PRIVATE)
     }
@@ -471,7 +490,7 @@ fun MainScreen(
                         try {
                             // Do not replace profile IDs while a previous scan is still writing its results.
                             if (pingPreparing || mainViewModel.uiState.value.isTesting) return@launch
-                            val refreshed = NoraForegroundSubscriptions.refresh {
+                            val refreshed = NoraForegroundSubscriptions.refresh(context) {
                                 mainViewModel.setupGroupTab(forceRefresh = true).join()
                                 usageRefresh++
                                 refreshTick++
@@ -514,7 +533,7 @@ fun MainScreen(
         }
         smartEngine.recordCompletedProbe(testedNodes)
         refreshTick++
-        if (smartMode && automaticRecovery && appVisible &&
+        if (smartMode && automaticRecovery && appVisible && !manualRoutePinned &&
             mainViewModel.uiState.value.isRunning && !powerPending &&
             !adShowing && !NoraForegroundSubscriptions.running.value) {
             val replacement = smartEngine.failoverCandidate(
@@ -525,6 +544,7 @@ fun MainScreen(
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
                 onAction(MainAction.SelectServer(replacement.guid))
                 Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
                     Toast.LENGTH_SHORT).show()
@@ -534,20 +554,14 @@ fun MainScreen(
     // The active Xray GUID must belong to the visible group, not the previous one.
     LaunchedEffect(appState.selectedGroupId, identity) {
         if (!appState.isRunning && !syncingGroups && !powerPending && !sessionClock.isSwitching &&
-            ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
+            pinnedRouteGuid == null && ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
             )
-            val route = smartEngine.bestRoute(ranked, country)
-                ?: smartEngine.bestRoute(ranked, null) ?: ranked.first()
-            selectActualServer(route.guid)
+            smartEngine.bestRoute(ranked, country)?.let { selectActualServer(it.guid) }
         }
     }
-    val preferredRoute = if (smartMode) {
-        smartEngine.bestRoute(ranked, selectedCountry)
-    } else if (selectedCountry == null) {
-        ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull()
-    } else locations.firstOrNull { it.countryCode == selectedCountry }
+    val preferredRoute = NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
     val connectionPhase = if (sessionClock.isSwitching) {
         NoraConnectionPhase.SWITCHING
     } else if (powerPending && expectedPowerState == null && !appState.isRunning) {
@@ -562,10 +576,15 @@ fun MainScreen(
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
+    val diagnosticPing = completedProbe
+        ?.takeIf { it.second.isEmpty() || it.second == appState.selectedGroupId }
+        ?.third?.get(displayedRoute?.guid)
     val countryTitle = displayedRoute?.let { it.flag + "  " + it.countryName }
         ?: if (appState.isRunning) "مسیر متصل نامشخص" else "هنوز اشتراکی ندارید"
-    val chooseRoute: (NoraNode?, String?) -> Unit = { route, country ->
-        if (route != null && !powerPending && !mainViewModel.noraSessionClock.value.isSwitching) {
+    fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false) {
+        if (route != null && !powerPending && !NoraForegroundSubscriptions.running.value &&
+            mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
+            !mainViewModel.noraSessionClock.value.isSwitching) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
             if (selectedCountry != null && selectedCountry != country) {
                 recentCountry = selectedCountry
@@ -574,6 +593,8 @@ fun MainScreen(
                 ).apply()
             }
             selectedCountry = country
+            pinnedRouteGuid = route.guid.takeIf { country != null || manualServer }
+            manualRoutePinned = manualServer
             if (country != null && !country.startsWith("UNKNOWN:")) {
                 recentCountries = (listOf(country) +
                     recentCountries.filterNot { it == country }).take(12)
@@ -605,6 +626,7 @@ fun MainScreen(
             !mainViewModel.noraSessionClock.value.isSwitching) {
             powerTimedOut = false
             powerRejected = false
+            diagnosticCause = null
             val current = mainViewModel.uiState.value
             if (current.isRunning) {
                 powerPending = true
@@ -614,7 +636,7 @@ fun MainScreen(
                 powerPending = true
                 val groupId = current.selectedGroupId
                 val country = selectedCountry
-                val useSmartMode = smartMode
+                val pinnedGuid = pinnedRouteGuid
                 importScope.launch {
                     var requested = false
                     try {
@@ -626,13 +648,13 @@ fun MainScreen(
                         }
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
-                        val route = if (useSmartMode) smartEngine.bestRoute(routes, country)
-                            else routes.firstOrNull { country == null || it.countryCode == country }
+                        val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
                         if (route == null) {
                             refreshTick++
                             powerRejected = true
+                            diagnosticCause = NoraConnectionIssue.NO_USABLE_ROUTE
                             Toast.makeText(context,
-                                "در مسیر انتخاب‌شده کانفیگ قابل اتصال نیست؛ اشتراک را تازه‌سازی کنید یا مسیر دیگری برگزینید",
+                                NoraConnectionIssue.NO_USABLE_ROUTE.guidance,
                                 Toast.LENGTH_LONG).show()
                             return@launch
                         }
@@ -648,7 +670,8 @@ fun MainScreen(
                         throw cancelled
                     } catch (_: Exception) {
                         powerRejected = true
-                        Toast.makeText(context, "آماده‌سازی اتصال ناموفق بود؛ دوباره تلاش کنید",
+                        diagnosticCause = NoraConnectionIssue.PREPARATION_FAILED
+                        Toast.makeText(context, NoraConnectionIssue.PREPARATION_FAILED.title,
                             Toast.LENGTH_SHORT).show()
                     } finally {
                         if (!requested) {
@@ -667,6 +690,25 @@ fun MainScreen(
         onSurface = light, onBackground = light
     )) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            if (showDiagnostics) {
+                NoraDiagnosticsDialog(
+                    report = NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing),
+                    guidance = diagnosticCause?.guidance,
+                    onDismiss = { showDiagnostics = false }
+                )
+            }
+            countryServerPicker?.let { countryCode ->
+                NoraCountryServersDialog(
+                    options = routesByCountry[countryCode].orEmpty(),
+                    selectedGuid = pinnedRouteGuid ?: appState.selectedGuid,
+                    canChoose = !syncingGroups && !powerPending && !sessionClock.isSwitching,
+                    onDismiss = { countryServerPicker = null },
+                    onChoose = { route ->
+                        chooseRoute(route, countryCode, manualServer = true)
+                        countryServerPicker = null
+                    }
+                )
+            }
             Scaffold(
                 containerColor = ink,
                 contentWindowInsets = WindowInsets.safeDrawing,
@@ -686,12 +728,18 @@ fun MainScreen(
                         connected = appState.isRunning,
                         sessionStartedAtMs = sessionClock.startedAtMs,
                         phase = connectionPhase,
-                        lastOperationTimedOut = powerTimedOut,
+                        diagnosticIssue = diagnosticCause,
+                        onOpenDiagnostics = { showDiagnostics = true },
                         waiting = powerPending || adShowing,
                         canConnect = preferredRoute != null,
                         selectedCountryName = displayedRoute?.countryName ?:
-                            (if (appState.isRunning) "مسیر فعلی نامشخص" else "بدون لوکیشن"),
+                            (when {
+                                appState.isRunning -> "مسیر فعلی نامشخص"
+                                pinnedRouteGuid != null -> "سرور را دوباره انتخاب کنید"
+                                else -> "بدون لوکیشن"
+                            }),
                         locationFlag = displayedRoute?.flag ?: "🌐",
+                        locationServerName = displayedRoute?.displayName.orEmpty(),
                         locationPing = displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
                         testing = appState.isTesting,
@@ -797,6 +845,18 @@ fun MainScreen(
                                             Text("پینگ", fontSize = 12.sp)
                                         }
                                     }
+                                    globalPingProgress?.let { percent ->
+                                        LinearProgressIndicator(
+                                            progress = { percent / 100f },
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                        )
+                                        Text("پیشرفت سنجش: " + persianNumber(percent.toString()) + "٪",
+                                            color = muted, fontSize = 11.sp)
+                                    }
+                                    globalPingCompletedAt?.let { completedAt ->
+                                        Text("آخرین سنجش: " + noraLocalDateTime(completedAt),
+                                            color = muted, fontSize = 11.sp)
+                                    }
                                     if (showQualityFilters) {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             items(NoraQualityFilter.entries.toList()) { option ->
@@ -827,8 +887,7 @@ fun MainScreen(
                                     locationQuery.isBlank()) {
                                     NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
                                         null, selectedCountry == null && ranked.isNotEmpty(), compact = true) {
-                                        chooseRoute(if (smartMode) smartEngine.bestRoute(ranked, null)
-                                            else ranked.firstOrNull { it.latencyMs > 0 } ?: ranked.firstOrNull(), null)
+                                        chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)
                                     }
                                 }
                             }
@@ -845,16 +904,30 @@ fun MainScreen(
                             items(visibleLocations,
                                 key = { it.countryCode },
                                 contentType = { "location" }) { country ->
-                                NoraLocationCard(country.flag, country.countryName,
-                                    if (appState.isRunning && activeRoute?.countryCode == country.countryCode)
-                                        "مسیر فعال" else "کمترین پینگ سنجیده‌شده", country.latencyMs,
-                                    selectedCountry == country.countryCode, compact = true,
-                                    onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
-                                        else { { toggleFavorite(country.countryCode) } },
-                                    favorite = country.countryCode in favoriteCountries) {
-                                    chooseRoute(if (smartMode)
-                                        smartEngine.bestRoute(ranked, country.countryCode) ?: country
-                                        else country, country.countryCode)
+                                val alternatives = routesByCountry[country.countryCode].orEmpty()
+                                val label = country.displayName.ifBlank { "سرور بدون نام" }
+                                val measuredLabel = when {
+                                    country.latencyMs > 0L -> "کمترین پینگ"
+                                    country.latencyMs < 0L -> "بی‌پاسخ"
+                                    appState.isTesting -> "در انتظار سنجش"
+                                    else -> "سنجش نشده"
+                                }
+                                Column {
+                                    NoraLocationCard(country.flag, country.countryName,
+                                        "$label · $measuredLabel", country.latencyMs,
+                                        selectedCountry == country.countryCode, compact = true,
+                                        onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
+                                            else { { toggleFavorite(country.countryCode) } },
+                                        favorite = country.countryCode in favoriteCountries) {
+                                        chooseRoute(country, country.countryCode)
+                                    }
+                                    if (alternatives.size > 1) {
+                                        TextButton(onClick = { countryServerPicker = country.countryCode },
+                                            enabled = !syncingGroups && !powerPending && !sessionClock.isSwitching) {
+                                            Text("همهٔ سرورها (" + persianNumber(alternatives.size.toString()) + ")",
+                                                color = light, fontSize = 12.sp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -903,12 +976,24 @@ fun MainScreen(
                                         active = group.guid == appState.selectedGroupId,
                                         usage = usageByGroup[group.guid],
                                         remote = group.subscription.url.isNotBlank(),
+                                        subscriptionEnabled = group.subscription.enabled,
+                                        refreshStatus = groupRefreshStatuses[group.guid] ?: NoraGroupRefreshStatus(),
                                         canSelect = !groupSwitchBusy && !powerPending && !sessionClock.isSwitching,
-                                        canRefresh = !loading && !syncingGroups && !sessionClock.isSwitching && group.subscription.enabled &&
+                                        canRefresh = !loading && !syncingGroups && !pingPreparing &&
+                                            !appState.isTesting && !foregroundWork && !foregroundScanPending &&
+                                            !sessionClock.isSwitching && group.subscription.enabled &&
                                             group.subscription.url.isNotBlank(),
                                         onRefresh = {
-                                            onAction(MainAction.UpdateGroupSubscription(group.guid))
-                                            usageRefresh++
+                                            importScope.launch {
+                                                if (!pingPreparing && !foregroundWork && !foregroundScanPending &&
+                                                    !mainViewModel.uiState.value.isTesting) {
+                                                    NoraForegroundSubscriptions.refreshGroup(context, group.guid) {
+                                                        mainViewModel.setupGroupTab(forceRefresh = true).join()
+                                                        usageRefresh++
+                                                        refreshTick++
+                                                    }
+                                                }
+                                            }
                                         },
                                         onEdit = {
                                             if (!mainViewModel.noraSessionClock.value.isSwitching) {
@@ -1010,6 +1095,11 @@ fun MainScreen(
                         }
                         NoraTab.Settings -> {
                             item { NoraSection("تنظیمات", "") }
+                            item {
+                                OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("عیب‌یابی اتصال", color = light)
+                                }
+                            }
                             item {
                                 Card(shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
@@ -1209,11 +1299,13 @@ private fun NoraHomeContent(
     connected: Boolean,
     sessionStartedAtMs: Long?,
     phase: NoraConnectionPhase,
-    lastOperationTimedOut: Boolean,
+    diagnosticIssue: NoraConnectionIssue?,
+    onOpenDiagnostics: () -> Unit,
     waiting: Boolean,
     canConnect: Boolean,
     selectedCountryName: String,
     locationFlag: String,
+    locationServerName: String,
     locationPing: Long?,
     usage: NoraSubscriptionUsage?,
     testing: Boolean,
@@ -1320,7 +1412,7 @@ private fun NoraHomeContent(
                 )
                 Text(
                     when {
-                        lastOperationTimedOut -> "تغییر وضعیت تأیید نشد؛ دوباره تلاش کنید"
+                        diagnosticIssue != null -> diagnosticIssue.title
                         sessionStartedAtMs != null && (connected || phase == NoraConnectionPhase.SWITCHING) ->
                             "زمان اتصال: " + observedTime
                         else -> phase.actionHint
@@ -1328,6 +1420,11 @@ private fun NoraHomeContent(
                     color = muted, fontSize = 11.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (diagnosticIssue != null) {
+                    TextButton(onClick = onOpenDiagnostics) {
+                        Text("عیب‌یابی اتصال", color = light, fontSize = 12.sp)
+                    }
+                }
                 Spacer(Modifier.height(if (tiny) 3.dp else 7.dp))
                 NoraSwipeConnect(
                     connected = connected,
@@ -1358,6 +1455,10 @@ private fun NoraHomeContent(
                     Text(selectedCountryName, color = light, fontSize = 14.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
+                    if (locationServerName.isNotBlank()) {
+                        Text(locationServerName, color = muted, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Text(
                     if (testing && (locationPing == null || locationPing == 0L)) "در حال سنجش"
@@ -1832,6 +1933,8 @@ private fun NoraSubscriptionGroupCard(
     active: Boolean,
     usage: NoraSubscriptionUsage?,
     remote: Boolean,
+    subscriptionEnabled: Boolean,
+    refreshStatus: NoraGroupRefreshStatus,
     canSelect: Boolean,
     canRefresh: Boolean,
     onRefresh: () -> Unit,
@@ -1883,6 +1986,26 @@ private fun NoraSubscriptionGroupCard(
             }
         }
         if (remote) {
+            val statusLabel = when {
+                !subscriptionEnabled -> "اشتراک غیرفعال"
+                refreshStatus.phase == NoraGroupRefreshPhase.Refreshing -> "در حال به‌روزرسانی"
+                refreshStatus.phase == NoraGroupRefreshPhase.Failed -> "آخرین تلاش ناموفق بود"
+                refreshStatus.phase == NoraGroupRefreshPhase.Succeeded -> "به‌روزرسانی موفق"
+                else -> null
+            }
+            statusLabel?.let {
+                Text(it, modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                    fontSize = 11.sp, color = when (refreshStatus.phase) {
+                        NoraGroupRefreshPhase.Failed -> amber
+                        NoraGroupRefreshPhase.Succeeded -> if (subscriptionEnabled) green else muted
+                        else -> muted
+                    })
+            }
+            Text(refreshStatus.lastSuccessAtMillis?.let {
+                "آخرین به‌روزرسانی موفق: " + noraLocalDateTime(it)
+            } ?: "زمان به‌روزرسانی موفق ثبت نشده",
+                modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                color = muted, fontSize = 11.sp)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1928,6 +2051,11 @@ private fun NoraSubscriptionConfigRow(node: NoraNode, active: Boolean, onDetails
         }, fontSize = 11.sp, maxLines = 1)
     }
 }
+
+private fun noraLocalDateTime(timestamp: Long): String =
+    persianNumber(java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag("fa-IR")
+    ).format(java.util.Date(timestamp)))
 
 private fun noraConfigDelay(delay: Long): String = when {
     delay > 0 -> persianNumber(delay.toString()) + " ms"
@@ -2008,6 +2136,85 @@ private fun NoraFlagBadge(flag: String, diameter: Dp) {
 }
 
 @Composable
+private fun NoraDiagnosticsDialog(report: String, guidance: String?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surface,
+        title = { Text("عیب‌یابی اتصال", color = light) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(report, color = light, fontSize = 13.sp)
+                guidance?.let { Text(it, color = muted, fontSize = 12.sp) }
+                Text("گزارش شامل لینک اشتراک، کانفیگ یا اطلاعات ورود نیست.",
+                    color = muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("NoraProxy", report))
+                    Toast.makeText(context, "گزارش کپی شد", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("کپی گزارش", color = light) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("بستن", color = muted) } }
+    )
+}
+
+@Composable
+private fun NoraCountryServersDialog(
+    options: List<NoraNode>,
+    selectedGuid: String?,
+    canChoose: Boolean,
+    onDismiss: () -> Unit,
+    onChoose: (NoraNode) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surface,
+        title = { Text(options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن", color = light) },
+        text = {
+            val recommended = options.firstOrNull()
+            if (recommended == null) {
+                Text("فهرست تغییر کرده است؛ دوباره لوکیشن را انتخاب کنید.")
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(options, key = { it.guid }) { route ->
+                        val selected = selectedGuid == route.guid
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Color(0xFF202C47) else surface2)
+                                .selectable(selected = selected, enabled = canChoose,
+                                    role = Role.RadioButton, onClick = { onChoose(route) })
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(route.displayName.ifBlank { "سرور بدون نام" },
+                                    fontSize = 13.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                                if (route.guid == recommended.guid && route.latencyMs > 0L) {
+                                    Text("کمترین پینگ", color = green, fontSize = 10.sp)
+                                }
+                            }
+                            Text(noraConfigDelay(route.latencyMs),
+                                color = if (route.latencyMs > 0L) green else muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("بستن", color = light) } }
+    )
+}
+
+@Composable
 private fun NoraLocationCard(
     emoji: String, title: String, subtitle: String,
     delay: Long?, selected: Boolean, compact: Boolean = false,
@@ -2031,7 +2238,7 @@ private fun NoraLocationCard(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, fontSize = 15.sp, color = light, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (selected) "انتخاب‌شده · " + subtitle else subtitle, fontSize = 11.sp,
+            Text(subtitle, fontSize = 11.sp,
                 color = if (selected) green else muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

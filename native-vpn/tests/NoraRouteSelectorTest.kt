@@ -94,6 +94,24 @@ class NoraRouteSelectorTest {
             NoraRouteSelector.locations(listOf(slow, failed, untested, faster, france)))
     }
 
+    @Test fun countryCardAndNativeConnectUseTheSameGuidEvenWhenTheRankingChanges() {
+        val fast = NoraNode("fast", "DE", "آلمان", "🇩🇪", 42L)
+        val other = fast.copy(guid = "other", latencyMs = 150L)
+        val differentCountry = fast.copy(guid = "fr", countryCode = "FR", latencyMs = 12L)
+        val shown = NoraRouteSelector.locations(listOf(other, fast, differentCountry))
+            .first { it.countryCode == "DE" }
+        assertEquals("fast", shown.guid)
+        val later = listOf(other.copy(latencyMs = 20L), fast, differentCountry)
+        assertEquals("fast", NoraRouteSelector.forConnection(later, "DE", shown.guid)?.guid)
+        assertEquals("other", NoraRouteSelector.forConnection(later, "DE", null)?.guid)
+        assertNull(NoraRouteSelector.forConnection(later, "DE", "fr"))
+        assertNull(NoraRouteSelector.forConnection(listOf(fast.copy(launchable = false)),
+            "DE", fast.guid))
+        assertEquals(listOf(other), NoraRouteSelector.locations(listOf(other, fast.copy(launchable = false))))
+        assertNull(NoraRouteSelector.forConnection(later.filterNot { it.guid == "fast" },
+            "DE", shown.guid))
+    }
+
     @Test fun unknownLocationsRemainDistinct() {
         assertEquals("UNKNOWN:first", NoraRouteSelector.identify("server alpha", "first").code)
         assertEquals("UNKNOWN:second", NoraRouteSelector.identify("server beta", "second").code)

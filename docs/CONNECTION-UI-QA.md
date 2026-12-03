@@ -41,3 +41,22 @@
   again; tapping repeatedly must not start overlapping runs.
 - Repeat with two or more groups sharing a country; within each selected
   group its lowest successful latency still determines country order/selection.
+
+## Selection, diagnostics and refresh state (0.2.29)
+
+- Add two valid configurations for a country, run Ping, and tap the location
+  card. Verify Home and the native selection use the displayed config; then
+  choose the slower config in «همهٔ سرورها» and verify that explicit choice
+  is used. Change the measured order between selection and connect.
+- Remove or refresh away the pinned config, and verify another route is not
+  selected silently. Changing the country or choosing automatic clears the pin.
+- On a fresh install deny the VPN permission, then retry and approve.
+  Verify the permission diagnosis appears only for denial, and clears on success.
+  Verify the user-initiated report contains no config text, URL, host or GUID.
+- Use one valid and one unavailable subscription. Verify independent attempt
+  states; after a failed retry retain the timestamp of the last success.
+  Manual refresh must not launch another global ping.
+- Check Ping progress does not go backwards, and the completion time advances
+  only after a completed scan with actual samples. Old results remain during
+  the test; no scheduled scan is introduced. Repeat with Wi-Fi and mobile data
+  on a real phone; automated CI does not validate network behavior.

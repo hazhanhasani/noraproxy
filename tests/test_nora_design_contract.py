@@ -100,7 +100,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "onOpenSettings = { tab = NoraTab.Settings }",
             "onOpenSubscription = { tab = NoraTab.Subscription }",
             "onOpenUpdate = { tab = NoraTab.Settings }",
-            "chooseRoute(if (smartMode) smartEngine.bestRoute(ranked, null)",
+            "chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)",
         ):
             self.assertIn(expected, self.ui)
 
@@ -140,6 +140,21 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("LaunchedEffect(appVisible, foregroundScanPending)", self.ui)
         self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", self.ui)
         self.assertIn("probe.second.isNotEmpty()", self.ui)
+
+    def test_location_tap_pins_the_visible_guid_until_native_start(self):
+        for needle in ("chooseRoute(country, country.countryCode)", "pinnedRouteGuid = route.guid",
+                       "NoraRouteSelector.forConnection(routes, country, pinnedGuid)",
+                       "mainViewModel.updateSelectedGuid(route.guid)", "manualServer = true",
+                       "همهٔ سرورها"):
+            self.assertIn(needle, self.ui)
+
+    def test_diagnostics_and_real_status_are_in_user_reachable_surfaces(self):
+        for needle in ("NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing)",
+                       'ClipData.newPlainText("NoraProxy", report)', "کپی گزارش",
+                       "NoraForegroundSubscriptions.groupStatuses.collectAsStateWithLifecycle()",
+                       "refreshStatus.lastSuccessAtMillis", "noraGlobalPingProgress",
+                       "noraGlobalPingCompletedAtMs"):
+            self.assertIn(needle, self.ui)
 
     def test_secondary_surfaces_keep_controls_compact(self):
         for needle in (
@@ -192,7 +207,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "subscriptionImportVisible by remember { mutableStateOf(false) }",
             "android.content.ClipboardManager", "MainAction.ImportQRcode",
             'galleryPicker.launch("image/*")', 'configFilePicker.launch("*/*")', "65_537 - text.length",
-            "MainAction.UpdateGroupSubscription(group.guid)",
+            "NoraForegroundSubscriptions.refreshGroup(context, group.guid)",
             "DropdownMenu(expanded = menuOpen", "NoraDeleteGroupDialog(",
             'contentType = { "config" }', "NoraSubscriptionConfigDialog(",
             "MainAction.EditServer(node.guid, profile)"

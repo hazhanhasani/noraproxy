@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -11,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,16 +39,38 @@ internal class NoraForegroundRefreshGate(private val intervalMs: Long = 30_000L)
     fun finish() { inFlight = false }
 }
 
+internal enum class NoraGroupRefreshPhase { Idle, Refreshing, Succeeded, Failed }
+internal enum class NoraGroupRefreshSource { Foreground, Manual }
+
+/** No URL, profile contents, or exception messages enter the presentation state. */
+internal data class NoraGroupRefreshStatus(
+    val phase: NoraGroupRefreshPhase = NoraGroupRefreshPhase.Idle,
+    val source: NoraGroupRefreshSource? = null,
+    val lastSuccessAtMillis: Long? = null
+) {
+    fun started(origin: NoraGroupRefreshSource) =
+        copy(phase = NoraGroupRefreshPhase.Refreshing, source = origin)
+
+    fun finished(succeeded: Boolean, nowMillis: Long) = if (succeeded) {
+        copy(phase = NoraGroupRefreshPhase.Succeeded, lastSuccessAtMillis = nowMillis)
+    } else copy(phase = NoraGroupRefreshPhase.Failed)
+}
+
 /** Sync enabled URL-backed groups on cold launch and on return to the foreground. */
 internal object NoraForegroundSubscriptions {
+    private const val REFRESH_HISTORY = "nora_subscription_refresh_history"
     private val gate = NoraForegroundRefreshGate()
+    // Both entry points replace the same MMKV profile lists, so serialize attempts.
+    private val updates = Mutex()
+    private val _groupStatuses = MutableStateFlow<Map<String, NoraGroupRefreshStatus>>(emptyMap())
+    val groupStatuses: StateFlow<Map<String, NoraGroupRefreshStatus>> = _groupStatuses.asStateFlow()
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
     /** Raw/local groups and disabled remote groups must never be overwritten. */
     fun eligibleGroupIds(groups: List<SubscriptionCache>): List<String> =
         groups.filter { it.subscription.enabled && it.subscription.url.isNotBlank() }
-            .map { it.guid }
+            .map { it.guid }.filter { it.isNotBlank() }.distinct()
 
     /** Local configs are pinged too, but are never refreshed over the network. */
     fun pingGroupIds(groups: List<SubscriptionCache>): List<String> =
@@ -65,54 +91,128 @@ internal object NoraForegroundSubscriptions {
             NoraPingRouteKey.of(it, MmkvManager.decodeServerRaw(guid))
         }
 
-    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache) {
+    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache): Boolean {
         // Upstream allocates new GUIDs on import, even for unchanged configurations.
         // Match the exact profile and raw payload locally, ignoring only creation time.
-        val former = MmkvManager.decodeServerList(id).mapNotNull { guid ->
-            val previousDelay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-            if (previousDelay == 0L) null else routeKey(guid)?.let { it to previousDelay }
-        }.toMap()
+        val former = runCatching {
+            MmkvManager.decodeServerList(id).mapNotNull { guid ->
+                val previousDelay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                if (previousDelay == 0L) null else routeKey(guid)?.let { it to previousDelay }
+            }.toMap()
+        }.getOrDefault(emptyMap())
         val result = AngConfigManager.updateConfigViaSub(current)
-        if (result.successCount == 0 || former.isEmpty()) return
-        MmkvManager.decodeServerList(id).forEach { guid ->
-            val previousDelay = routeKey(guid)?.let(former::get) ?: return@forEach
-            if ((MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L) == 0L) {
-                MmkvManager.encodeServerTestDelayMillis(guid, previousDelay)
+        if (result.successCount <= 0) return false
+        // Delay carry-over is a cache optimization, not part of the subscription result.
+        if (former.isNotEmpty()) runCatching {
+            MmkvManager.decodeServerList(id).forEach { guid ->
+                val previousDelay = routeKey(guid)?.let(former::get) ?: return@forEach
+                if ((MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L) == 0L) {
+                    MmkvManager.encodeServerTestDelayMillis(guid, previousDelay)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun history(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(REFRESH_HISTORY, Context.MODE_PRIVATE)
+
+    /** Restore timestamp-only history without overwriting an active or newer result. */
+    suspend fun restoreRefreshHistory(context: Context) = withContext(Dispatchers.IO) {
+        restoreRefreshHistory(history(context))
+    }
+
+    private fun restoreRefreshHistory(preferences: SharedPreferences) {
+        val timestamps = preferences.all.mapNotNull { (id, value) ->
+            (value as? Long)?.takeIf { id.isNotBlank() && it > 0L }?.let { id to it }
+        }.toMap()
+        _groupStatuses.update { statuses ->
+            statuses + timestamps.mapValues { (id, stamp) ->
+                val status = statuses[id] ?: NoraGroupRefreshStatus()
+                if (status.lastSuccessAtMillis == null) status.copy(lastSuccessAtMillis = stamp) else status
             }
         }
     }
 
+    private fun tryRefresh(id: String, source: NoraGroupRefreshSource, preferences: SharedPreferences): Boolean {
+        val before = _groupStatuses.value[id] ?: NoraGroupRefreshStatus()
+        val running = before.started(source)
+        val current = try {
+            MmkvManager.decodeSubscription(id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            val failed = running.finished(false, System.currentTimeMillis())
+            _groupStatuses.update { it + (id to failed) }
+            return true
+        } ?: return false
+        if (!current.enabled || current.url.isBlank()) return false
+        _groupStatuses.update { it + (id to running) }
+        val succeeded = try {
+            updateKeepingMeasuredDelays(id, SubscriptionCache(id, current))
+        } catch (cancel: CancellationException) {
+            _groupStatuses.update { it + (id to before) }
+            throw cancel
+        } catch (_: Exception) {
+            false
+        }
+        val finished = running.finished(succeeded, System.currentTimeMillis())
+        _groupStatuses.update { it + (id to finished) }
+        if (succeeded) finished.lastSuccessAtMillis?.let { stamp ->
+            runCatching { preferences.edit().putLong(id, stamp).apply() }
+        }
+        return true
+    }
+
     /** True when a full refresh was attempted (including when there were no remote groups). */
-    suspend fun refresh(onFinished: suspend () -> Unit): Boolean {
-        if (!gate.tryStart(SystemClock.elapsedRealtime())) return false
+    suspend fun refresh(context: Context, onFinished: suspend () -> Unit): Boolean {
+        if (!updates.tryLock()) return false
+        if (!gate.tryStart(SystemClock.elapsedRealtime())) {
+            updates.unlock()
+            return false
+        }
         _running.value = true
         try {
-            val ids = withContext(Dispatchers.IO) {
-                eligibleGroupIds(MmkvManager.decodeSubscriptions())
-            }
-            if (ids.isEmpty()) return true
-
-            // Sequential writes avoid concurrent replacement of MMKV server lists.
-            // A failed URL must not prevent updates of later groups.
-            withContext(Dispatchers.IO) {
+            val attempted = withContext(Dispatchers.IO) {
+                val preferences = history(context)
+                restoreRefreshHistory(preferences)
+                val ids = eligibleGroupIds(MmkvManager.decodeSubscriptions())
                 ids.forEach { id ->
-                    val current = MmkvManager.decodeSubscription(id) ?: return@forEach
-                    if (!current.enabled || current.url.isBlank()) return@forEach
+                    // Keep going if a group has been deleted, changed, or is no longer reachable.
                     try {
-                        updateKeepingMeasuredDelays(id, SubscriptionCache(id, current))
+                        tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        // Continue with remaining groups even if one URL fails.
+                        // A storage error for one group must not block other groups.
                     }
                 }
+                ids.isNotEmpty()
             }
-            // The UI and quota metadata must reflect the new server lists.
-            onFinished()
+            if (attempted) onFinished()
             return true
         } finally {
             _running.value = false
             gate.finish()
+            updates.unlock()
+        }
+    }
+
+    /** Same refresh path as foreground; does not initiate a global ping. */
+    suspend fun refreshGroup(context: Context, id: String, onFinished: suspend () -> Unit): Boolean {
+        if (id.isBlank() || !updates.tryLock()) return false
+        _running.value = true
+        try {
+            val attempted = withContext(Dispatchers.IO) {
+                val preferences = history(context)
+                restoreRefreshHistory(preferences)
+                tryRefresh(id, NoraGroupRefreshSource.Manual, preferences)
+            }
+            if (attempted) onFinished()
+            return attempted
+        } finally {
+            _running.value = false
+            updates.unlock()
         }
     }
 }
