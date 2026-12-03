@@ -1,215 +1,98 @@
-# NoraProxy
+<div align="center">
 
-🌐 **Official website:** [NoraProxy](https://hazhanhasani.github.io/noraproxy/) · [Website source](site/) · [Pages setup](site/README.md)
+<img src="assets/readme/noraproxy-hero.svg" width="100%" alt="نوراپروکسی، کلاینت متن‌باز اندروید">
 
+</div>
 
-**NoraProxy** is a [GPL-3.0-licensed](LICENSE), open-source Android client for Xray/V2Ray-compatible subscriptions and proxy share links. It uses an in-app Xray runtime with Android `VpnService`, offers a Persian-first interface, and supports subscription imports, multiple configuration groups, and location-based server selection. Users can connect without installing a separate VPN client, using configurations from different providers.
+<div dir="rtl">
 
-**Open-source maintenance:** This repository contains the Android integration and UI overlays, build automation, public documentation, and issue tracking. Current priorities include protocol compatibility, reliable VPN connectivity, accessible Persian UX, and reproducible Android builds. Contributions and reproducible bug reports are welcome through [GitHub Issues](https://github.com/hazhanhasani/noraproxy/issues).
+# نوراپروکسی
 
-## Two separate generations of the codebase
+**اتصال اندروید، با اشتراک خودت و یک رابط فارسی.** نوراپروکسی یک کلاینت رایگان و متن‌باز برای اشتراک‌ها و کانفیگ‌های سازگار با Xray و V2Ray است. برای اتصال، لازم نیست کلاینت دیگری نصب کنی.
 
-- **Native VPN (v0.2.26 preview)**: source overlays in native-vpn/, deployment script in scripts/prepare_native_vpn.py, and reproducible APK CI in .github/workflows/native-vpn.yml. Official v2rayNG 2.4.4 prerelease at exact SHA 376aaf6685cb5d301c234ab85049436cc8c2f372 provides the Xray core, tun device, native tunnel and Android VpnService. Our overlay replaces its main screen and brands the application **NoraProxy** (package app.noraproxy).
-- **Legacy v0.1.0 selector prototype**: code in app/, retained temporarily for parser/ranking test coverage. Its standalone APK is NOT the product: it only did TCP endpoint checks and external config export. The old workflow no longer publishes its APK in the native branch.
+[**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-**No standalone debug APK should be presented as a production release before native CI passes and a device test confirms connectivity.**
+> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.30/NoraProxy-0.2.30.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.30/NoraProxy-0.2.30.apk.sha256)  
+> برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
-## What the native app provides
+## شروع سریع
 
-- Native Persian Compose home with connect/disconnect button and native Android VPN permission.
-- VLESS, VMess, Trojan, Shadowsocks, and other protocols already supported by the pinned upstream Xray runtime.
-- Import a subscription URL or configuration *within NoraProxy*, directly or through a noraproxy://setup invitation.
-- Inspect real proxy-test delays already recorded by the native runtime, rather than random or TCP-only fake ping numbers.
-- Show just one choice per detected country and default to the best successfully measured server.
-- A single APK usable by multiple resellers; invitation can show a private seller's name inside the app.
-- No handoff to external VPN clients.
+1. **نصب کن.** فایل APK رسمی رو بگیر و باز کن. اگر اندروید اجازهٔ نصب از این منبع رو خواست، فقط برای همون نصب فعالش کن.
+2. **اشتراک یا کانفیگ رو اضافه کن.** در زبانهٔ **اشتراک**، روی **افزودن** بزن. می‌تونی لینک رو بچسبونی، کد QR رو با دوربین یا گالری بخونی، یا فایل متنی وارد کنی.
+3. **مسیر رو انتخاب کن و وصل شو.** در **لوکیشن‌ها**، یک کشور یا **انتخاب خودکار** رو بزن. بعد از صفحهٔ **خانه** اتصال رو شروع کن و درخواست مجوز VPN اندروید رو تأیید کن.
 
-**MVP limits:** automated health-triggered failover and guaranteed minimum latency are NOT shipped yet. The chosen route is based on existing measurements and should be retested after switching Wi-Fi/mobile networks. Server health, authentication and network censorship conditions may change. One shared installation is not a replacement for proper multi-tenant backend isolation.
+## امکانات در یک نگاه
 
-## Subscription groups and quota (v0.2.7)
+| بخش | کارهایی که می‌تونی انجام بدی |
+| --- | --- |
+| **اتصال و لوکیشن** | انتخاب خودکار، انتخاب کشور یا سرور مشخص، علاقه‌مندی‌ها و نمایش نام سرور انتخاب‌شده |
+| **پینگ** | سنجش تأخیر با موتور Xray، مرتب‌سازی بر پایهٔ نتیجه و تفکیک مسیر کند، بی‌پاسخ و سنجش‌نشده |
+| **اشتراک‌ها** | مدیریت چند گروه، جست‌وجو در کانفیگ‌ها، به‌روزرسانی گروه‌ها و نمایش حجم و اعتبار در صورت ارائهٔ اطلاعات از سمت سرویس‌دهنده |
+| **مدیریت پیشرفته** | فهرست و ویرایش پروفایل‌ها، DNS، قواعد مسیریابی، انتخاب برنامه‌ها برای عبور از VPN، فایل‌های Geo و پشتیبان‌گیری و بازیابی |
+| **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک و گزارش اختیاری اتصال که لینک اشتراک، کانفیگ یا اطلاعات ورود رو کپی نمی‌کنه |
 
-From the **اشتراک** tab, open **ساخت، ویرایش و حذف گروه اشتراک** to create any number of named groups.
-Each group can contain an HTTPS subscription URL, manually pasted VLESS/VMess/Trojan/Shadowsocks URLs, or both.
-Select a group before importing; country choices, latency tests and native connection routing use the selected group's real server GUIDs.
-You can paste several raw share links at once, scan a QR code with the camera, or select a QR image directly from the Android gallery.
+در نسخهٔ **۰٫۲٫۳۰** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. ابزارهای بومی روی همان تنظیمات و پروفایل‌های برنامه کار می‌کنن؛ مسیر بررسی نسخهٔ جدید هم همچنان انتشار رسمی نوراپروکسیه.
 
-Traffic/expiry badges use the provider's optional HTTP `subscription-userinfo` header
-(`upload`, `download`, `total`, `expire`) over validated HTTPS without redirects.
-The application does **not** infer remote account quotas from locally observed VPN traffic:
-if metadata is unavailable (especially for standalone raw configs), it explicitly shows **unknown**.
-A refresh button requests fresh quota headers; account tokens and full subscription URLs are never shown on the public UI.
+## سؤال‌های رایج
 
-## Build the real VPN APK
+<details>
+<summary><strong>پینگ چه زمانی گرفته می‌شه؟</strong></summary>
 
-Follow .github/workflows/native-vpn.yml; it checks out the official pinned upstream and its native submodules, compiles hev-tunnel using Android NDK, downloads the upstream-compatible libv2ray AAR, applies NoraProxy branding and UI, then runs:
+موقع ورود به برنامه، اشتراک‌های فعالِ دارای لینک تازه می‌شن و بعد یک دور سنجش برای گروه‌های فعال و کانفیگ‌های محلی انجام می‌شه. برای سنجش دوباره، **پینگ** رو در صفحهٔ لوکیشن‌ها بزن؛ این دکمه اشتراک‌ها رو دوباره دانلود نمی‌کنه. پینگ ثابتِ ۳۰ ثانیه‌ای وجود نداره.
 
-    cd upstream/V2rayNG
-    ./gradlew --no-daemon :app:assemblePlaystoreDebug
+</details>
 
-A successful workflow uploads **NoraProxy-Native-VPN-Debug** under GitHub Actions artifacts. This is a debug-signed build for functional validation; production updates require a permanent release signing key, end-to-end tests, and license compliance. Never commit signing keys, upstream account credentials or customer subscription links.
+<details>
+<summary><strong>چرا حجم یا تاریخ انقضا نامشخصه؟</strong></summary>
 
-## Invite a reseller customer
+این اطلاعات رو سرویس‌دهندهٔ اشتراک می‌فرسته. اگر اطلاعات معتبر نرسه، نوراپروکسی حجم یا اعتبار حدسی نمایش نمی‌ده. کانفیگ‌های تکی معمولاً این اطلاعات رو ندارن.
 
-Run (use a per-customer subscription, not the reseller master account):
+</details>
 
-    python3 tools/create_invite.py --seller "Example Shop" --subscription "https://example.com/user-secret-sub"
+<details>
+<summary><strong>آیا نسخهٔ ویندوز هم VPN است؟</strong></summary>
 
-Or open the offline web/reseller.html form. Opening that private link on an Android device pre-fills/imports the subscription into the **NoraProxy** app and stores the seller display name.
+نه. [نسخهٔ آزمایشی ویندوز](docs/WINDOWS.md) فعلاً برای رابط و مدیریت اشتراک‌هاست و اتصال VPN فعال نداره. فایل نصب رسمی در این صفحه برای **موبایل اندروید**ه.
 
-**Invitation URLs contain a sensitive bearer-style subscription address. Share only privately.** The multi-tenant server-side one-time invite service, seller RBAC, reseller account management, and individualized logos are separate roadmap milestones.
+</details>
 
-## Architecture, source and licensing
+<details>
+<summary><strong>آیا می‌شه لینک دعوت رو عمومی گذاشت؟</strong></summary>
 
-- [Native VPN design and limitations](docs/NATIVE-VPN.md)
-- [Future reseller SaaS architecture](docs/ARCHITECTURE.md)
-- [NoraProxy UI overlay](native-vpn/)
-- [Exact pinned upstream source](https://github.com/2dust/v2rayNG/tree/376aaf6685cb5d301c234ab85049436cc8c2f372)
+نه. لینک دعوت ممکنه آدرس خصوصی اشتراک رو همراه داشته باشه و هرکس اون رو دریافت کنه ممکنه بتونه از اشتراک استفاده کنه. [ابزار ساخت دعوت](tools/create_invite.py) و [فرم آفلاین](web/reseller.html) رو فقط با لینک اختصاصی هر کاربر استفاده کن و خروجی رو خصوصی بفرست.
 
-NoraProxy's native VPN is a modified build of v2rayNG under the **GNU GPL-3.0**. The upstream license, attribution, source availability and any dependency notices must be preserved when redistributing the APK. See LICENSE. NoraProxy does not claim authorship of Xray, libv2ray, or the upstream VPN service.
+</details>
 
-## Native subscription management and Persian formatting (v0.2.8)
+## برای توسعه‌دهندگان
 
-Group creation, editing and deletion now use NoraProxy dark-themed Compose dialogs
-inside the application's own Subscription tab. We no longer navigate to the
-unbranded v2rayNG `SubSettingActivity` for customer group management.
-Existing subscriptions persist in the original MMKV schema and are not migrated,
-replaced or silently discarded. Deletion requires confirmation and is blocked
-during an active VPN connection.
+نوراپروکسی بر پایهٔ نسخهٔ آزمایشی [v2rayNG 2.4.4 در یک کامیت ثابت](https://github.com/2dust/v2rayNG/tree/376aaf6685cb5d301c234ab85049436cc8c2f372) ساخته می‌شه. موتور Xray و سرویس VPN بومی حفظ شدن و نوراپروکسی رابط، امکانات و بسته‌بندی خودش رو اضافه می‌کنه. شناسهٔ برنامه: `app.noraproxy`.
 
-Quota cards and the compact Home usage line display Persian digits and
-Persian storage units (بایت، کیلوبایت، مگابایت، گیگابایت، ترابایت),
-rather than mixing Latin `TB`/`GB` with right-to-left sentences.
-Expired and missing metadata remain distinct; unlimited is displayed only when
-the provider explicitly reports `0` for the respective field.
+| مسیر | کاربرد |
+| --- | --- |
+| [`native-vpn/`](native-vpn/) | رابط Compose، امکانات نوراپروکسی و آزمون‌های اندروید |
+| [`scripts/prepare_native_vpn.py`](scripts/prepare_native_vpn.py) | اعمال تغییرات نوراپروکسی روی نسخهٔ ثابت‌شدهٔ v2rayNG |
+| [جریان ساخت اندروید](.github/workflows/native-vpn.yml) | آماده‌سازی وابستگی‌ها، ساخت، آزمون و بررسی امضای نسخهٔ رسمی |
+| [آزمون روی دستگاه](docs/CONNECTION-UI-QA.md) · [فهرست قابلیت‌های اندروید](docs/UPSTREAM-ANDROID-PARITY.md) | بررسی نصب، اتصال، پینگ، مسیریابی و رابط کاربری |
+| [`site/`](site/) · [راه‌اندازی وب‌سایت](site/README.md) | منبع وب‌سایت و انتشار مستقل از APK |
+| [`app/`](app/) | نمونهٔ قدیمی انتخابگر؛ منبع APK رسمی نوراپروکسی نیست |
 
-For QA, see the native Android CI unit test `NoraSubscriptionUsageTest`.
+برای ساخت، از [جریان رسمی GitHub Actions](.github/workflows/native-vpn.yml) شروع کن. این جریان نسخهٔ ثابت‌شدهٔ v2rayNG و وابستگی‌های بومی رو آماده می‌کنه. بعد از آماده‌سازی، فرمان ساخت محلی Debug اینه:
 
-## Simplified subscription UX (v0.2.9)
+<div dir="ltr">
 
-The group dialog only asks for a group name. Use the one **Add to group**
-form for an HTTPS subscription, raw VLESS/VMess/Trojan/Shadowsocks URIs, or QR.
-Pasting a subscription URL updates the currently selected group instead of
-creating a duplicate `import sub` group. Keep raw configs in a separate
-local-only group so remote automatic updates cannot overwrite them.
-This change does not remove previously imported groups.
+```bash
+cd upstream/V2rayNG
+./gradlew --no-daemon :app:assemblePlaystoreDebug
+```
 
-## Automatic import and ad diagnostics (v0.2.10)
+</div>
 
-No manual group selection is required to import. One HTTPS subscription URL
-creates one dedicated group; identical URLs reuse existing groups. Several
-HTTPS subscription URLs can be pasted at once. Raw VLESS, VMess, Trojan,
-Shadowsocks and other supported share links automatically go into the Default
-local-only group, even when a different subscription is selected. The app
-preserves existing groups and user profiles.
+**APK آزمایشی با انتشار رسمی فرق داره.** برای جزئیات امضا و به‌روزرسانی، [راهنمای امضا](docs/SIGNING-AND-UPDATES.md) رو ببین. کلید امضا، توکن، کانفیگ خصوصی یا لینک اشتراک واقعی رو داخل مخزن یا گزارش عمومی قرار نده.
 
-Tapsell interstitials are prefetched and now use bounded retries, timeout
-handling and an ad status indicator on Settings. Missing inventory or an SDK
-error must never delay VPN connection or disconnection. Ad impressions cannot
-be guaranteed on all carriers, devices, networks or countries.
+## مشارکت و مجوز
 
-## Foreground subscription refresh (v0.2.11)
+برای [گزارش مشکل](https://github.com/hazhanhasani/noraproxy/issues/new)، نسخهٔ برنامه، مدل دستگاه، نسخهٔ اندروید، نوع شبکه و قدم‌های تکرار خطا رو بنویس. اگر گزارشی از بخش **عیب‌یابی اتصال** کپی کردی، قبل از ارسال محتواش رو بررسی کن.
 
-Whenever the Android app enters the foreground, it immediately starts a non-blocking
-refresh of **every enabled URL-backed subscription group** (including groups other
-than the selected one). Disabled groups and the local-only Default/raw group are
-never downloaded or replaced. Subscriptions with autoUpdate disabled are still
-refreshed on foreground if the group itself is enabled; the periodic background
-schedule is unchanged. Refreshes are serialized to protect native MMKV profile
-writes and debounced for 30 seconds to avoid repeat requests after interstitials
-or permission dialogs. The native view model and the usage/expiry cards are
-reloaded when the cycle finishes. If the device is offline, existing cached
-servers remain available.
+نوراپروکسی تحت مجوز [GNU GPL‑3.0](LICENSE) منتشر می‌شه. بخش‌های بالادستی متعلق به پروژه‌های [v2rayNG](https://github.com/2dust/v2rayNG) و [Xray-core](https://github.com/XTLS/Xray-core) هستن. در بازتوزیع APK، متن مجوز، انتساب و شرایط دسترسی به کد منبع رو حفظ کن.
 
-## Foreground subscription refresh and ping (v0.2.28)
-
-On opening the app, NoraProxy refreshes every enabled URL subscription, then
-starts one native Xray ping batch covering all enabled groups and local
-configs. A short debounce avoids duplicate starts after a permission dialog.
-The **پینگ** button on Locations repeats the test without fetching subscriptions.
-There are no repeating or network-change-driven scans. Unchanged configs keep
-their previous measured values until replaced by new results; a missing result
-is not reported as a successful measurement.
-
-## Subscription UX and connected ping (v0.2.12, historical)
-
-The subscription import form is now first. URLs automatically create dedicated
-subscription groups, while raw configs use the local Default group. Empty manual
-group creation has been removed; editing/deleting existing groups still works.
-The home location card displays measured native ping even when selected. While
-connected, native ping measurements are refreshed every 30 seconds when enabled
-in the streamlined Settings page, which retains signed in-app updates.
-
-## NoraProxy UI 3.0 — first delivery (v0.2.13, historical)
-
-The Home dashboard now combines connected status, a native connection control,
-backend-selected location, measured latency (when available), provider-reported
-remaining quota and validity, and a horizontal country quick picker. Quick picks
-use the same native SelectServer action and stored country preference as the
-Locations tab; selection never changes only the visual highlight. The layout
-adapts power-button size and spacing to compact displays, with no Home scrolling.
-
-The former 15-second unconditional MMKV profile polling was removed. Instead,
-changes to native UI state, subscription updates and active ping measurements
-invalidate the cached routes. A connected device refreshes the last native ping
-result after triggering a measurement and then repeats on a 30-second cadence.
-Unavailable ping/quota data remains unknown, rather than showing invented values.
-
-## Favorite locations and compact subscriptions (v0.2.14)
-
-Locations support localized Persian/English ISO country searches, common city
-aliases and country codes. Favorites are saved in local Android SharedPreferences
-by ISO code and promoted to the start of both the Locations list and Home quick
-picker. A favorites-only filter is available. Favoriting is a UI preference and
-never modifies native VPN credentials or server IDs; route selections continue to
-use the original native GUID.
-
-Subscription import stays at the top of its tab, but now opens/collapses on tap.
-Existing group cards keep traffic and expiry visible while hiding edit/delete
-buttons under an explicit Manage group control. The existing manual refresh
-button is labeled to reflect its actual selected-group-only behavior.
-
-## Smart Engine (v0.2.15)
-
-The Smart Engine uses native Xray real delay samples, smoothed latency and
-jitter to choose a stable route within the user's chosen country (or across
-countries only in automatic-location mode). Unknown and failed measurements
-cannot win ranking against positive measured latencies.
-
-While the app is foregrounded, it observes non-VPN underlying network
-transitions between Wi-Fi, cellular and Ethernet and discards previous
-failure evidence. It does not schedule an extra ping on network changes;
-native scan results are evaluated after launch or a manual scan.
-
-Automatic recovery is conservative: it requires two completed real native
-test batches reporting a negative delay on the active GUID, a currently
-positive-delay alternative, and five minutes since manual or automatic
-selection. A manually preferred country is never overridden; switching
-uses the upstream SelectServer action so Android restarts the actual VPN
-service. No synthetic ping, no independent network leak probes, no unknown
-country guessing. Users can toggle Smart Mode and Automatic Recovery in
-Settings; both preferences persist locally. The policy does not claim a
-fully transparent zero-downtime handoff.
-
-## Windows desktop preparation
-
-The native Windows preview lives in [desktop/windows/](desktop/windows/) and
-uses a [Windows-only GitHub Actions build](.github/workflows/windows.yml).
-It offers a Persian WPF .NET 10 shell plus offline imports of HTTPS subscriptions
-and raw proxy links encrypted with Windows user-scoped DPAPI.
-
-**This first Windows build does not yet connect to a VPN.** The Connect button
-is deliberately disabled until real Windows Xray/TUN integration, leak
-protection and physical device testing. Windows CI produces an **unsigned
-preview ZIP**, not an official signed VPN release, and does not send it to the
-Android Telegram channel. See [Windows roadmap](docs/WINDOWS.md).
-
-## Windows EXE installer (desktop preview)
-
-The [Windows desktop workflow](.github/workflows/windows.yml) builds
-`NoraProxy-Setup-0.1.1-win-x64.exe` using Inno Setup for Windows 10/11.
-It installs per user, adds a Start Menu shortcut and standard uninstall
-entry, and is smoke-tested by the Windows runner.
-
-**Not a connected VPN yet:** Windows Xray/TUN integration is still pending.
-The unsigned EXE is a desktop UI and encrypted subscription manager. Android
-builds/releases and Telegram APK publishing remain unchanged.
+</div>

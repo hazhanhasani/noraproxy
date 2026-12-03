@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="384" viewBox="0 0 1440 384" role="img" aria-labelledby="title desc">
+  <title id="title">نوراپروکسی برای اندروید</title>
+  <desc id="desc">نشان نوراپروکسی و طرح یک مدار روی زمینهٔ سرمه‌ای.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101c37"/><stop offset="1" stop-color="#070b17"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#254cad" stop-opacity=".8"/><stop offset="1" stop-color="#142955" stop-opacity="0"/></radialGradient>
+    <linearGradient id="signal" x2="1" y2="1"><stop stop-color="#9adeff"/><stop offset=".48" stop-color="#6996ff"/><stop offset="1" stop-color="#b68aff"/></linearGradient>
+    <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#7195c9" stroke-opacity=".16"/></pattern>
+    <clipPath id="frame"><rect x="1" y="1" width="1438" height="382" rx="33"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path d="M0 0h1440v384H0z" fill="url(#bg)"/>
+    <ellipse cx="1061" cy="185" rx="461" ry="323" fill="url(#glow)"/>
+    <path d="M661 0h779v384H661z" fill="url(#grid)" opacity=".8"/>
+    <g fill="none" stroke="#6086d7" opacity=".48" stroke-width="1.5">
+      <path d="M796 75h127l38 38h154l45-45h193M808 305h94l53-53h159l59 59h223"/>
+      <path d="M835 183h80l53-53h153l70 70h207M733 355h133l74-74M1173 114l35-35h187"/>
+      <circle cx="850" cy="183" r="6"/><circle cx="808" cy="305" r="5"/><circle cx="796" cy="75" r="5"/>
+      <circle cx="1353" cy="68" r="5"/><circle cx="1396" cy="311" r="5"/>
+    </g>
+    <g transform="translate(949 62)">
+      <rect x="0" y="0" width="260" height="260" rx="58" fill="#121e38" fill-opacity=".92" stroke="#6b91e4" stroke-opacity=".62" stroke-width="2"/>
+      <path d="M56 185V83a12 12 0 0 1 21-8l104 119a12 12 0 0 0 21-8V73" fill="none" stroke="#557ce8" stroke-opacity=".19" stroke-width="37" stroke-linecap="round"/>
+      <path d="M56 185V83a12 12 0 0 1 21-8l104 119a12 12 0 0 0 21-8V73" fill="none" stroke="url(#signal)" stroke-width="18" stroke-linecap="round"/>
+      <g fill="#c6e8ff"><circle cx="56" cy="185" r="6"/><circle cx="202" cy="73" r="6"/></g>
+    </g>
+    <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+      <text x="94" y="116" fill="#a5c9ff" font-size="21" font-weight="700" letter-spacing="3.2">ANDROID  /  XRAY</text>
+      <text x="89" y="225" fill="#f3f7ff" font-size="105" font-weight="800" letter-spacing="-5.5">NoraProxy</text>
+      <path d="M94 266h72" stroke="#81bbff" stroke-width="4" stroke-linecap="round"/>
+      <text x="94" y="314" fill="#bfd0ed" font-size="25" font-weight="500" direction="rtl" text-anchor="end">متن‌باز</text>
+    </g>
+  </g>
+  <rect x="1" y="1" width="1438" height="382" rx="33" fill="none" stroke="#446297" stroke-width="2"/>
+</svg>
