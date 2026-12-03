@@ -13,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.multiprocess.RemoteWorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.v2ray.ang.BuildConfig
 import java.io.File
 import java.io.FileNotFoundException
@@ -31,6 +32,9 @@ import org.json.JSONObject
 /** Device-private bounded queue; the only outbound type is an allowlisted count batch. */
 internal object NoraBugReports {
     private const val WORK = "nora_optional_bug_reports_v1"
+    internal const val JOB_KIND = "nora_report_kind"
+    internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
+    internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
     private const val SCHEMA = 1
     private val lock = Any()
 
@@ -43,8 +47,8 @@ internal object NoraBugReports {
     }
     val destination: URI? = NoraBugReportPolicy.endpoint(BuildConfig.NORA_BUG_REPORT_ENDPOINT)
 
-    data class Consent(val answered: Boolean = false, val enabled: Boolean = false, val activity: Boolean = false)
-    internal data class Dispatch(val grant: Long, val body: String, val batch: String, val activityDay: Long? = null)
+    data class Consent(val answered: Boolean = false, val enabled: Boolean = false, val activity: Boolean = false, val activityMobile: Boolean = false)
+    internal data class Dispatch(val grant: Long, val body: String, val batch: String, val activityDay: Long? = null, val activityMobile: Boolean = false)
 
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "nora-bug-report-v1.json"))
 
@@ -78,7 +82,8 @@ internal object NoraBugReports {
         if (destination == null) return@withContext Consent()
         transaction(context) {
             val value = state(context)
-            Consent(answered = samePolicy(value), enabled = grant(value) > 0L, activity = grant(value) > 0L && value.optBoolean("daily_activity"))
+            Consent(answered = samePolicy(value), enabled = grant(value) > 0L, activity = grant(value) > 0L && value.optBoolean("daily_activity"),
+                activityMobile = grant(value) > 0L && value.optBoolean("daily_activity") && value.optBoolean("activity_mobile"))
         }
     }
 
@@ -89,27 +94,35 @@ internal object NoraBugReports {
             save(context, JSONObject().put("policy", SCHEMA).put("recipient", endpoint.toString())
                 .put("granted_at", if (enabled) System.currentTimeMillis() else 0L))
         }
-        if (!enabled) RemoteWorkManager.getInstance(context).cancelUniqueWork(WORK)
+        if (!enabled) {
+            val manager = RemoteWorkManager.getInstance(context)
+            manager.cancelUniqueWork(WORK)
+            manager.cancelUniqueWork(ACTIVITY_WIFI)
+            manager.cancelUniqueWork(ACTIVITY_MOBILE)
+        }
         Consent(answered = true, enabled = enabled)
     }
 
     private fun utcDay(now: Long = System.currentTimeMillis()): Long = now / 86_400_000L
 
-    suspend fun setActivityConsent(context: Context, enabled: Boolean): Consent {
+    suspend fun setActivityConsent(context: Context, enabled: Boolean, mobile: Boolean = false): Consent {
         val result = withContext(Dispatchers.IO) {
             transaction(context) {
                 val value = state(context)
                 if (grant(value) <= 0L) return@transaction Consent(answered = samePolicy(value))
-                value.put("daily_activity", enabled)
+                value.put("daily_activity", enabled).put("activity_mobile", enabled && mobile)
                 if (!enabled) {
                     value.remove("activity_day")
                     value.remove("activity_nonce")
                     value.remove("activity_delivered")
                 }
                 save(context, value)
-                Consent(answered = true, enabled = true, activity = enabled)
+                Consent(answered = true, enabled = true, activity = enabled, activityMobile = enabled && mobile)
             }
         }
+        val manager = RemoteWorkManager.getInstance(context)
+        if (!result.activityMobile) manager.cancelUniqueWork(ACTIVITY_MOBILE)
+        if (!result.activity || result.activityMobile) manager.cancelUniqueWork(ACTIVITY_WIFI)
         if (result.activity) onForeground(context)
         return result
     }
@@ -161,7 +174,7 @@ internal object NoraBugReports {
             transaction(context) {
                 val value = state(context)
                 val grantedAt = grant(value)
-                if (grantedAt <= 0L) return@transaction false
+                if (grantedAt <= 0L) return@transaction (false to null)
                 val now = System.currentTimeMillis()
                 var changed = pruneExpired(value, now)
                 val queue = counts(value, now)
@@ -200,26 +213,41 @@ internal object NoraBugReports {
                 val activityPending = value.optBoolean("daily_activity") &&
                     value.optLong("activity_day", -1L) == today && !value.optBoolean("activity_delivered")
                 if (changed) save(context, value)
-                queue.length() > 0 || value.has("inflight") || activityPending
+                val activityWork = if (!activityPending) null else if (value.optBoolean("activity_mobile")) ACTIVITY_MOBILE else ACTIVITY_WIFI
+                (queue.length() > 0 || value.has("inflight")) to activityWork
             }
         }
-        if (pending) enqueue(context)
+        if (pending.first) enqueue(context)
+        pending.second?.let { enqueue(context, it) }
     }
 
-    private fun enqueue(context: Context) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()
+    private fun enqueue(context: Context, kind: String = WORK) {
+        val network = if (NoraBugReportPolicy.mayUseMetered(kind != WORK, kind == ACTIVITY_MOBILE))
+            NetworkType.CONNECTED else NetworkType.UNMETERED
+        val constraints = Constraints.Builder().setRequiredNetworkType(network).build()
         val request = OneTimeWorkRequestBuilder<NoraBugReportWorker>()
+            .setInputData(workDataOf(JOB_KIND to kind))
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        RemoteWorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, request)
+        RemoteWorkManager.getInstance(context).enqueueUniqueWork(kind, ExistingWorkPolicy.KEEP, request)
     }
 
-    internal fun prepare(context: Context): Dispatch? = transaction(context) {
+    internal fun prepare(context: Context, kind: String?): Dispatch? = transaction(context) {
         val value = state(context)
         val authorized = grant(value)
         if (authorized <= 0L) return@transaction null
         val now = System.currentTimeMillis()
+        if (kind == ACTIVITY_WIFI || kind == ACTIVITY_MOBILE) {
+            val mobile = kind == ACTIVITY_MOBILE
+            val today = utcDay(now)
+            val nonce = value.optString("activity_nonce")
+            if (!value.optBoolean("daily_activity") || value.optBoolean("activity_mobile") != mobile ||
+                value.optLong("activity_day", -1L) != today || value.optBoolean("activity_delivered") ||
+                nonce.length != 32) return@transaction null
+            val payload = JSONObject().put("schema", 1).put("day", today).put("nonce", nonce)
+            return@transaction Dispatch(authorized, payload.toString(), nonce, today, mobile)
+        }
         val previous = value.optJSONObject("inflight")
         if (previous != null && NoraBugReportPolicy.isRecent(value.optLong("inflight_at"), now)) {
             return@transaction Dispatch(authorized, previous.toString(), previous.getString("batch"))
@@ -235,13 +263,6 @@ internal object NoraBugReports {
         value.remove("queued_at")
         if (events.length() == 0) {
             save(context, value)
-            val today = utcDay(now)
-            val nonce = value.optString("activity_nonce")
-            if (value.optBoolean("daily_activity") && value.optLong("activity_day", -1L) == today &&
-                !value.optBoolean("activity_delivered") && nonce.length == 32) {
-                val payload = JSONObject().put("schema", 1).put("day", today).put("nonce", nonce)
-                return@transaction Dispatch(authorized, payload.toString(), nonce, today)
-            }
             return@transaction null
         }
         val batch = UUID.randomUUID().toString().replace("-", "")
@@ -257,7 +278,8 @@ internal object NoraBugReports {
     internal fun isAuthorized(context: Context, dispatch: Dispatch): Boolean = transaction(context) {
         val value = state(context)
         if (dispatch.activityDay != null) return@transaction grant(value) == dispatch.grant &&
-            value.optBoolean("daily_activity") && !value.optBoolean("activity_delivered") &&
+            value.optBoolean("daily_activity") && value.optBoolean("activity_mobile") == dispatch.activityMobile &&
+            !value.optBoolean("activity_delivered") &&
             dispatch.activityDay == utcDay() && value.optLong("activity_day", -1L) == dispatch.activityDay &&
             value.optString("activity_nonce") == dispatch.batch
         grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch
@@ -286,13 +308,18 @@ class NoraBugReportWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val destination = NoraBugReports.destination ?: return@withContext Result.success()
         try {
-            repeat(2) {
-                val dispatch = NoraBugReports.prepare(applicationContext) ?: return@withContext Result.success()
+            val kind = inputData.getString(NoraBugReports.JOB_KIND)
+            repeat(if (kind == NoraBugReports.ACTIVITY_WIFI || kind == NoraBugReports.ACTIVITY_MOBILE) 1 else 2) {
+                val dispatch = NoraBugReports.prepare(applicationContext, kind) ?: return@withContext Result.success()
                 coroutineContext.ensureActive()
                 val status = upload(destination, dispatch)
                 if (status == null) return@withContext Result.success()
                 if (NoraBugReportPolicy.retryable(status) && runAttemptCount < 4) return@withContext Result.retry()
-                NoraBugReports.finish(applicationContext, dispatch)
+                if (dispatch.activityDay == null || NoraBugReportPolicy.activityAcknowledged(status)) {
+                    NoraBugReports.finish(applicationContext, dispatch)
+                } else {
+                    return@withContext Result.failure()
+                }
             }
             Result.success()
         } catch (cancel: CancellationException) {

@@ -226,6 +226,22 @@ fun MainScreen(
             }
         }
     }
+    fun setActivityReportConsent(enabled: Boolean, mobile: Boolean = false) {
+        if (saveReportConsentBusy) return
+        saveReportConsentBusy = true
+        importScope.launch {
+            try {
+                reportConsent = NoraBugReports.setActivityConsent(context, enabled, mobile)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
+                Toast.makeText(context, "ذخیرهٔ انتخاب شمارش انجام نشد", Toast.LENGTH_SHORT).show()
+            } finally {
+                saveReportConsentBusy = false
+            }
+        }
+    }
     fun recordBug(issue: NoraConnectionIssue?) {
         if (reportDestination != null) importScope.launch {
             runCatching { NoraBugReports.recordIssue(context, issue) }
@@ -1264,22 +1280,21 @@ fun MainScreen(
                                                     color = muted, fontSize = 12.sp)
                                                 val activityEnabled = reportConsent?.activity == true
                                                 TextButton(onClick = {
-                                                    if (saveReportConsentBusy) return@TextButton
-                                                    saveReportConsentBusy = true
-                                                    importScope.launch {
-                                                        try {
-                                                            reportConsent = NoraBugReports.setActivityConsent(context, !activityEnabled)
-                                                        } catch (cancel: kotlinx.coroutines.CancellationException) {
-                                                            throw cancel
-                                                        } catch (_: Exception) {
-                                                            reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
-                                                            Toast.makeText(context, "ذخیرهٔ انتخاب شمارش انجام نشد", Toast.LENGTH_SHORT).show()
-                                                        } finally {
-                                                            saveReportConsentBusy = false
-                                                        }
-                                                    }
+                                                    setActivityReportConsent(!activityEnabled)
                                                 }, enabled = !saveReportConsentBusy) {
                                                     Text(if (activityEnabled) "شمارش را خاموش کن" else "شمارش را روشن کن", color = cyan)
+                                                }
+                                                if (activityEnabled) {
+                                                    val mobileEnabled = reportConsent?.activityMobile == true
+                                                    Text("شمارش روی دیتای موبایل", color = light, fontWeight = FontWeight.SemiBold)
+                                                    Text("با اجازهٔ جداگانه، فقط رسید کوتاه شمارش روزانه روی دیتای موبایل هم ارسال می‌شود. گزارش خطا همچنان فقط روی شبکهٔ بدون محدودیت حجم ارسال می‌شود.",
+                                                        color = muted, fontSize = 12.sp)
+                                                    TextButton(onClick = {
+                                                        setActivityReportConsent(true, mobile = !mobileEnabled)
+                                                    }, enabled = !saveReportConsentBusy) {
+                                                        Text(if (mobileEnabled) "ارسال شمارش روی دیتای موبایل را خاموش کن" else "اجازهٔ شمارش روی دیتای موبایل",
+                                                            color = cyan)
+                                                    }
                                                 }
                                             }
                                         }
