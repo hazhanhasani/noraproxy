@@ -6,8 +6,10 @@ import subprocess
 
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
+    from .nora_geo_asset_tests import prepare_geo_asset_tests
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
+    from nora_geo_asset_tests import prepare_geo_asset_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -206,6 +208,7 @@ def prepare():
             raise SystemExit("Missing original native VPN runtime: " + name)
 
     protect_subscription_refresh_logs(SRC / "java/com/v2ray/ang/handler/AngConfigManager.kt")
+    prepare_geo_asset_tests(APP)
 
     copies = (
         ("native-vpn/NoraMainScreen.kt",

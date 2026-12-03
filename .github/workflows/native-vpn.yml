@@ -7,6 +7,7 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_subscription_privacy.py"
+      - "scripts/nora_geo_asset_tests.py"
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
       - "scripts/post_telegram_release.sh"
@@ -20,6 +21,7 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_subscription_privacy.py"
+      - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
 
