@@ -60,6 +60,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +110,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
+import com.v2ray.ang.ui.mobile.compose.ThemeManager
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
 import com.v2ray.ang.util.QRCodeDecoder
@@ -124,17 +128,21 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// BlueVPN-derived dark visual system adapted to NoraProxy Compose and native VPN lifecycle.
-private val ink = Color(0xFF08090E)
-private val surface = Color(0xFF121319)
-private val surface2 = Color(0xFF181A22)
-private val cyan = Color(0xFF4B7DFF)
-private val blue = Color(0xFF725BFF)
-private val light = Color(0xFFF6F7FB)
-private val muted = Color(0xFFB9BCC7)
-private val green = Color(0xFF2ED3A1)
-private val amber = Color(0xFFFFB454)
-private val edge = Color(0xFF2A2D38)
+// Keep Nora's contrast and hierarchy under the same light/dark setting as native screens.
+@Composable
+private fun noraTone(dark: Long, daylight: Long): Color =
+    Color(if (LocalDarkTheme.current) dark else daylight)
+
+private val ink: Color @Composable get() = noraTone(0xFF08090E, 0xFFF4F6FC)
+private val surface: Color @Composable get() = noraTone(0xFF121319, 0xFFFFFFFF)
+private val surface2: Color @Composable get() = noraTone(0xFF181A22, 0xFFE9EDF7)
+private val cyan: Color @Composable get() = noraTone(0xFF82A7FF, 0xFF254AA9)
+private val blue: Color @Composable get() = noraTone(0xFFA492FF, 0xFF5845A2)
+private val light: Color @Composable get() = noraTone(0xFFF6F7FB, 0xFF171F34)
+private val muted: Color @Composable get() = noraTone(0xFFB9BCC7, 0xFF4F596D)
+private val green: Color @Composable get() = noraTone(0xFF2ED3A1, 0xFF00745A)
+private val amber: Color @Composable get() = noraTone(0xFFFFB454, 0xFF854B00)
+private val edge: Color @Composable get() = noraTone(0xFF2A2D38, 0xFFCCD4E5)
 private val corner = RoundedCornerShape(24.dp)
 
 private enum class NoraLocationTab(val label: String) {
@@ -142,7 +150,8 @@ private enum class NoraLocationTab(val label: String) {
 }
 
 private enum class NoraQualityFilter(val label: String) {
-    All("همه"), Fast("سریع"), Usable("پایدار"), Unmeasured("کند / بدون تست")
+    All("همه"), Fast("تا ۱۵۰ms"), Usable("۱۵۱ تا ۳۵۰ms"), Slow("بیش از ۳۵۰ms"),
+    NoResponse("بی‌پاسخ"), Unmeasured("سنجش نشده")
 }
 
 private enum class NoraTab(val title: String, val iconRes: Int) {
@@ -175,7 +184,9 @@ fun MainScreen(
     val updateState by updater.state.collectAsStateWithLifecycle()
     DisposableEffect(updater) { onDispose { updater.dispose() } }
     LaunchedEffect(updater) { updater.check() }
-    var tab by remember { mutableStateOf(NoraTab.Home) }
+    var tab by rememberSaveable { mutableStateOf(NoraTab.Home) }
+    var advancedProfilesVisible by rememberSaveable { mutableStateOf(false) }
+    val nativeToolsOpen by rememberUpdatedState(advancedProfilesVisible)
     var subscription by remember { mutableStateOf("") }
     var subscriptionImportVisible by remember { mutableStateOf(false) }
     var showSubscriptionConfigs by remember { mutableStateOf(false) }
@@ -261,6 +272,12 @@ fun MainScreen(
     var pinnedRouteGuid by remember(appState.selectedGroupId) { mutableStateOf<String?>(null) }
     var manualRoutePinned by remember(appState.selectedGroupId) { mutableStateOf(false) }
     var countryServerPicker by remember(appState.selectedGroupId) { mutableStateOf<String?>(null) }
+    val refreshedRoutes by NoraForegroundSubscriptions.routeReplacements.collectAsStateWithLifecycle()
+    LaunchedEffect(refreshedRoutes, appState.selectedGroupId, pinnedRouteGuid) {
+        val replacements = refreshedRoutes[appState.selectedGroupId]
+        val replacement = pinnedRouteGuid?.let { replacements?.get(it) }
+        if (replacement != null) pinnedRouteGuid = replacement
+    }
     var recentCountry by remember {
         mutableStateOf(routePreferences.getString("recent_country:" + appState.selectedGroupId, null))
     }
@@ -409,7 +426,9 @@ fun MainScreen(
                 NoraQualityFilter.All -> true
                 NoraQualityFilter.Fast -> route.latencyMs in 1L..150L
                 NoraQualityFilter.Usable -> route.latencyMs in 151L..350L
-                NoraQualityFilter.Unmeasured -> route.latencyMs <= 0L || route.latencyMs > 350L
+                NoraQualityFilter.Slow -> route.latencyMs > 350L
+                NoraQualityFilter.NoResponse -> route.latencyMs < 0L
+                NoraQualityFilter.Unmeasured -> route.latencyMs == 0L
             }
             matchesTab && matchesQuality
         }
@@ -469,8 +488,8 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(appVisible, foregroundScanPending) {
-        if (appVisible && foregroundScanPending) {
+    LaunchedEffect(appVisible, foregroundScanPending, advancedProfilesVisible) {
+        if (appVisible && foregroundScanPending && !advancedProfilesVisible) {
             pingAllGroups()
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 foregroundScanPending = false
@@ -484,7 +503,7 @@ fun MainScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 appVisible = true
-                if (!foregroundWork && !foregroundScanPending) {
+                if (!foregroundWork && !foregroundScanPending && !nativeToolsOpen) {
                     foregroundWork = true
                     importScope.launch {
                         try {
@@ -533,7 +552,7 @@ fun MainScreen(
         }
         smartEngine.recordCompletedProbe(testedNodes)
         refreshTick++
-        if (smartMode && automaticRecovery && appVisible && !manualRoutePinned &&
+        if (smartMode && automaticRecovery && appVisible && !manualRoutePinned && !advancedProfilesVisible &&
             mainViewModel.uiState.value.isRunning && !powerPending &&
             !adShowing && !NoraForegroundSubscriptions.running.value) {
             val replacement = smartEngine.failoverCandidate(
@@ -554,7 +573,7 @@ fun MainScreen(
     // The active Xray GUID must belong to the visible group, not the previous one.
     LaunchedEffect(appState.selectedGroupId, identity) {
         if (!appState.isRunning && !syncingGroups && !powerPending && !sessionClock.isSwitching &&
-            pinnedRouteGuid == null && ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
+            !advancedProfilesVisible && pinnedRouteGuid == null && ranked.isNotEmpty() && ranked.none { it.guid == appState.selectedGuid }) {
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
             )
@@ -649,6 +668,10 @@ fun MainScreen(
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
                         val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
+                            ?: pinnedGuid?.let { old ->
+                                NoraForegroundSubscriptions.routeReplacements.value[groupId]
+                                    ?.get(old)?.let { NoraRouteSelector.forConnection(routes, country, it) }
+                            }
                         if (route == null) {
                             refreshTick++
                             powerRejected = true
@@ -685,11 +708,62 @@ fun MainScreen(
         Unit
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = cyan, secondary = blue, background = ink, surface = surface,
-        onSurface = light, onBackground = light
-    )) {
+    val openAdvancedProfiles = {
+        val state = mainViewModel.uiState.value
+        if (!powerPending && !adShowing && !groupBusy && !groupSwitchBusy &&
+            !NoraForegroundSubscriptions.running.value && !foregroundWork && !foregroundScanPending && !pingPreparing &&
+            !state.isTesting && !mainViewModel.isLoading.value && !sessionClock.isSwitching) {
+            advancedProfilesVisible = true
+        } else {
+            Toast.makeText(context, "پس از پایان عملیات دوباره تلاش کنید", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+
+    val isDark = LocalDarkTheme.current
+    val dynamicTheme by ThemeManager.dynamicColorEnabled.collectAsStateWithLifecycle()
+    val systemColors = MaterialTheme.colorScheme
+    val noraColors = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
+        primary = if (dynamicTheme && android.os.Build.VERSION.SDK_INT >= 31) systemColors.primary else cyan,
+        onPrimary = if (dynamicTheme && android.os.Build.VERSION.SDK_INT >= 31) systemColors.onPrimary else
+            noraTone(0xFF0B2049, 0xFFFFFFFF),
+        secondary = blue, background = ink, surface = surface, surfaceVariant = surface2,
+        onSurface = light, onSurfaceVariant = muted, onBackground = light, outlineVariant = edge,
+        surfaceContainer = surface2
+    )
+    MaterialTheme(colorScheme = noraColors) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            if (advancedProfilesVisible) {
+                NoraAdvancedProfiles(
+                    mainViewModel = mainViewModel,
+                    onAction = { action ->
+                        if (action is MainAction.SelectServer) selectActualServer(action.guid)
+                        else onAction(action)
+                    },
+                    onNavigate = { destination ->
+                        if (destination == MainDestination.CheckUpdate) {
+                            advancedProfilesVisible = false
+                            tab = NoraTab.Settings
+                        } else {
+                            onNavigate(destination)
+                        }
+                    },
+                    onBack = { advancedProfilesVisible = false; refreshTick++ },
+                    onNativeAction = { action ->
+                        if (action is MainAction.SelectServer &&
+                            action.guid != mainViewModel.uiState.value.selectedGuid) {
+                            pinnedRouteGuid = action.guid
+                            manualRoutePinned = true
+                            selectedCountry = null
+                            routePreferences.edit().remove(
+                                "preferred_country:" + mainViewModel.uiState.value.selectedGroupId
+                            ).apply()
+                            smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
+                        }
+                    }
+                )
+                return@CompositionLocalProvider
+            }
             if (showDiagnostics) {
                 NoraDiagnosticsDialog(
                     report = NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing),
@@ -753,7 +827,7 @@ fun MainScreen(
                 } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(ink, Color(0xFF12192B), ink)))
+                        .background(Brush.verticalGradient(listOf(ink, noraTone(0xFF12192B, 0xFFE8EFFC), ink)))
                         .padding(inner)
                         .padding(horizontal = 16.dp),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
@@ -886,7 +960,7 @@ fun MainScreen(
                                     qualityFilter == NoraQualityFilter.All &&
                                     locationQuery.isBlank()) {
                                     NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
-                                        null, selectedCountry == null && ranked.isNotEmpty(), compact = true) {
+                                        null, selectedCountry == null && pinnedRouteGuid == null && ranked.isNotEmpty(), compact = true) {
                                         chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)
                                     }
                                 }
@@ -941,6 +1015,11 @@ fun MainScreen(
                                     onShowConfigs = { showSubscriptionConfigs = it },
                                     onAdd = { subscriptionImportVisible = true }
                                 )
+                            }
+                            item {
+                                TextButton(onClick = openAdvancedProfiles) {
+                                    Text("مدیریت پیشرفتهٔ پروفایل‌ها", color = light)
+                                }
                             }
                             if (syncingGroups || groupSwitchBusy || loading) {
                                 item {
@@ -1095,6 +1174,12 @@ fun MainScreen(
                         }
                         NoraTab.Settings -> {
                             item { NoraSection("تنظیمات", "") }
+                            item {
+                                NoraAdvancedHub(
+                                    onNavigate = onNavigate,
+                                    onOpenProfiles = openAdvancedProfiles
+                                )
+                            }
                             item {
                                 OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth()) {
                                     Text("عیب‌یابی اتصال", color = light)
@@ -1334,7 +1419,7 @@ private fun NoraHomeContent(
     )
     BoxWithConstraints(
         modifier = modifier
-            .background(Brush.verticalGradient(listOf(ink, Color(0xFF0E1020), ink)))
+            .background(Brush.verticalGradient(listOf(ink, noraTone(0xFF0E1020, 0xFFEEF2FC), ink)))
             .padding(horizontal = 17.dp)
     ) {
         val compact = maxHeight < 650.dp
@@ -1504,7 +1589,7 @@ private fun NoraRouteShortcut(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(17.dp))
-            .background(if (selected) Color(0xFF1A2847) else surface)
+            .background(if (selected) noraTone(0xFF1A2847, 0xFFE4ECFF) else surface)
             .border(1.dp, if (selected) cyan.copy(alpha = .35f)
                 else edge.copy(alpha = .15f), RoundedCornerShape(17.dp))
             .clickable(enabled = enabled, onClick = onClick)
@@ -1567,8 +1652,8 @@ private fun NoraQuickCountryCard(
             .heightIn(min = if (compact) 56.dp else 72.dp)
             .clip(shape)
             .background(if (selected)
-                Brush.verticalGradient(listOf(Color(0xFF233D78), Color(0xFF18264E)))
-                else Brush.verticalGradient(listOf(Color(0xFF141824), surface)))
+                Brush.verticalGradient(listOf(noraTone(0xFF233D78, 0xFFDBE7FF), noraTone(0xFF18264E, 0xFFEDF3FF)))
+                else Brush.verticalGradient(listOf(noraTone(0xFF141824, 0xFFE9EDF7), surface)))
             .border(1.dp, if (selected) cyan.copy(alpha = .78f)
                 else edge.copy(alpha = .34f), shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -1618,7 +1703,7 @@ private fun NoraHeader(
         }
         Box(modifier = Modifier
             .clip(RoundedCornerShape(30.dp))
-            .background(if (connected) Color(0xFF17362F) else surface2)
+            .background(if (connected) noraTone(0xFF17362F, 0xFFD9F5EC) else surface2)
             .border(1.dp, if (connected) green.copy(alpha = .4f) else edge.copy(alpha = .55f),
                 RoundedCornerShape(30.dp))
             .padding(horizontal = 9.dp, vertical = 6.dp)) {
@@ -1653,6 +1738,7 @@ private fun NoraSwipeConnect(
     val shape = RoundedCornerShape(48.dp)
     val canToggle = enabled && !phase.isBusy
     val accent = if (connected) green else cyan
+    val disabledGlyphColor = muted
     val actionLabel = if (connected) "قطع اتصال" else "اتصال"
     val toggle by rememberUpdatedState(onToggle)
     var dragPx by remember { mutableFloatStateOf(0f) }
@@ -1660,7 +1746,7 @@ private fun NoraSwipeConnect(
         modifier = Modifier.fillMaxWidth()
             .height(if (compact) 68.dp else 76.dp)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(surface2, Color(0xFF17233D))))
+            .background(Brush.horizontalGradient(listOf(surface2, noraTone(0xFF17233D, 0xFFDCE6FA))))
             .border(1.dp, accent.copy(alpha = if (canToggle) .58f else .24f), shape)
             .clickable(enabled = canToggle, onClickLabel = actionLabel, role = Role.Button) {
                 toggle()
@@ -1734,7 +1820,7 @@ private fun NoraSwipeConnect(
                 modifier = Modifier.align(Alignment.CenterStart)
                     .absoluteOffset { IntOffset(-dragPx.roundToInt(), 0) }
                     .size(knobSize).clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(accent.copy(alpha = .37f), Color(0xFF192746))))
+                    .background(Brush.radialGradient(listOf(accent.copy(alpha = .37f), noraTone(0xFF192746, 0xFFD3E0FF))))
                     .border(2.dp, accent.copy(alpha = if (canToggle) .9f else .5f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -1743,7 +1829,7 @@ private fun NoraSwipeConnect(
                         color = accent, strokeWidth = 2.dp)
                 } else {
                     Canvas(Modifier.size(knobSize * .42f)) {
-                        val glyph = if (canToggle) accent else muted
+                        val glyph = if (canToggle) accent else disabledGlyphColor
                         val stroke = 2.8.dp.toPx()
                         val inset = stroke / 2f
                         drawArc(glyph, -45f, 270f, false,
@@ -1782,10 +1868,11 @@ private fun NoraPowerButton(
     onClick: () -> Unit
 ) {
     val accent by animateColorAsState(if (connected) green else cyan, label = "powerAccent")
+    val disabledGlyphColor = muted
     Box(
         modifier = Modifier.size(diameter)
             .clip(CircleShape) // Prevent square ripple artifacts on tap.
-            .background(Color(0xFF151C34))
+            .background(noraTone(0xFF151C34, 0xFFE4ECFF))
             .border(1.dp, accent.copy(alpha = .13f), CircleShape)
             .semantics {
                 contentDescription = if (!enabled && phase.isBusy) phase.statusLabel
@@ -1799,14 +1886,14 @@ private fun NoraPowerButton(
         Canvas(Modifier.size(diameter * .43f)) {
             val width = (diameter.value * .065f).dp.toPx()
             drawArc(
-                color = if (enabled) accent else muted,
+                color = if (enabled) accent else disabledGlyphColor,
                 startAngle = -45f,
                 sweepAngle = 270f,
                 useCenter = false,
                 style = Stroke(width = width, cap = StrokeCap.Round)
             )
             drawLine(
-                color = if (enabled) accent else muted,
+                color = if (enabled) accent else disabledGlyphColor,
                 start = androidx.compose.ui.geometry.Offset(center.x, size.height * .02f),
                 end = androidx.compose.ui.geometry.Offset(center.x, size.height * .48f),
                 strokeWidth = width,
@@ -1946,7 +2033,7 @@ private fun NoraSubscriptionGroupCard(
     var menuOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth().clip(shape)
-            .background(if (active) Color(0xFF18243C) else surface)
+            .background(if (active) noraTone(0xFF18243C, 0xFFE1EAFC) else surface)
             .border(1.dp, if (active) cyan.copy(alpha = .45f) else edge.copy(alpha = .65f), shape)
             .selectable(selected = active, enabled = canSelect, role = Role.RadioButton, onClick = onSelect)
             .padding(start = 11.dp, end = 5.dp, top = 4.dp, bottom = if (remote) 10.dp else 4.dp),
@@ -1980,7 +2067,7 @@ private fun NoraSubscriptionGroupCard(
                         onClick = { menuOpen = false; onRefresh() }
                     )
                     DropdownMenuItem(text = { Text("ویرایش") }, onClick = { menuOpen = false; onEdit() })
-                    DropdownMenuItem(text = { Text("حذف", color = Color(0xFFFF9A9F)) },
+                    DropdownMenuItem(text = { Text("حذف", color = noraTone(0xFFFF9A9F, 0xFFA12D41)) },
                         onClick = { menuOpen = false; onDelete() })
                 }
             }
@@ -2031,7 +2118,7 @@ private fun NoraSubscriptionGroupCard(
 private fun NoraSubscriptionConfigRow(node: NoraNode, active: Boolean, onDetails: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
-            .clip(RoundedCornerShape(13.dp)).background(if (active) Color(0xFF18243C) else surface)
+            .clip(RoundedCornerShape(13.dp)).background(if (active) noraTone(0xFF18243C, 0xFFE1EAFC) else surface)
             .clickable(onClick = onDetails).padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -2119,7 +2206,7 @@ private fun NoraFlagBadge(flag: String, diameter: Dp) {
         modifier = Modifier.size(diameter)
             .clip(RoundedCornerShape(diameter * .34f))
             .background(Brush.linearGradient(listOf(
-                Color(0xFF23365A), Color(0xFF151E33)
+                noraTone(0xFF23365A, 0xFFDBE7FF), noraTone(0xFF151E33, 0xFFEBF1FF)
             )))
             .border(1.dp, cyan.copy(alpha = .3f),
                 RoundedCornerShape(diameter * .34f)),
@@ -2188,7 +2275,7 @@ private fun NoraCountryServersDialog(
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) Color(0xFF202C47) else surface2)
+                                .background(if (selected) noraTone(0xFF202C47, 0xFFDEE7FB) else surface2)
                                 .selectable(selected = selected, enabled = canChoose,
                                     role = Role.RadioButton, onClick = { onChoose(route) })
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -2223,10 +2310,12 @@ private fun NoraLocationCard(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
+    val favoriteColor = amber
+    val favoriteOutline = muted
     Row(
         modifier = Modifier.fillMaxWidth()
             .clip(shape)
-            .background(if (selected) Color(0xFF1A2444) else surface)
+            .background(if (selected) noraTone(0xFF1A2444, 0xFFE0EAFF) else surface)
             .border(1.dp, if (selected) cyan.copy(alpha = .60f)
                 else edge.copy(alpha = .36f), shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -2263,15 +2352,15 @@ private fun NoraLocationCard(
                         if (point == 0) star.moveTo(x, y) else star.lineTo(x, y)
                     }
                     star.close()
-                    if (favorite) drawPath(star, amber)
-                    else drawPath(star, muted, style = Stroke(1.5.dp.toPx()))
+                    if (favorite) drawPath(star, favoriteColor)
+                    else drawPath(star, favoriteOutline, style = Stroke(1.5.dp.toPx()))
                 }
             }
         }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (delay != null && delay > 0L) Color(0xFF193A30) else surface2)
+                .background(if (delay != null && delay > 0L) noraTone(0xFF193A30, 0xFFDCF6ED) else surface2)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -2301,7 +2390,7 @@ private fun NoraBottomBar(
                 modifier = Modifier.weight(1f)
                     .heightIn(min = 59.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(if (isActive) Color(0xFF202C47) else Color.Transparent)
+                    .background(if (isActive) noraTone(0xFF202C47, 0xFFDEE7FB) else Color.Transparent)
                     .border(1.dp, if (isActive) cyan.copy(alpha = .42f)
                         else Color.Transparent, RoundedCornerShape(15.dp))
                     .selectable(selected = isActive, role = Role.Tab,

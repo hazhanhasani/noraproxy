@@ -4,6 +4,13 @@ from pathlib import Path
 import shutil
 import subprocess
 
+if __package__:
+    from .nora_subscription_privacy import protect_subscription_refresh_logs
+    from .nora_geo_asset_tests import prepare_geo_asset_tests
+else:
+    from nora_subscription_privacy import protect_subscription_refresh_logs
+    from nora_geo_asset_tests import prepare_geo_asset_tests
+
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
@@ -200,9 +207,16 @@ def prepare():
         if not (SRC / name).is_file():
             raise SystemExit("Missing original native VPN runtime: " + name)
 
+    protect_subscription_refresh_logs(SRC / "java/com/v2ray/ang/handler/AngConfigManager.kt")
+    prepare_geo_asset_tests(APP)
+
     copies = (
         ("native-vpn/NoraMainScreen.kt",
          "java/com/v2ray/ang/ui/main/MainScreen.kt"),
+        ("native-vpn/NoraAdvancedHub.kt",
+         "java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"),
+        ("native-vpn/NoraAdvancedProfiles.kt",
+         "java/com/v2ray/ang/ui/main/NoraAdvancedProfiles.kt"),
         ("native-vpn/NoraRemoteAds.kt",
          "java/com/v2ray/ang/ui/main/NoraRemoteAds.kt"),
         ("native-vpn/NoraRouteSelector.kt",
@@ -249,6 +263,13 @@ def prepare():
         to = SRC / to_name
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / from_name, to)
+
+    # Keep real advanced profile UI on the current group, not page zero.
+    replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt",
+            "        initialPage = 0,\n",
+            "        initialPage = groups.indexOfFirst { it.id == uiState.selectedGroupId }.coerceAtLeast(0),\n")
+    replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
+            "    MainDestination.Promotion,\n", "")
 
     for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraSessionClockTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
@@ -303,8 +324,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 229')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.29"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 230')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.30"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -599,7 +620,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.29 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.30 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

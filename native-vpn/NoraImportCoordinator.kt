@@ -7,7 +7,10 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -22,10 +25,16 @@ internal object NoraImportCoordinator {
             is NoraImportPayload.Raw -> {
                 activity.lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val defaultId = NoraImportRouter.ensureRawDefaultGroup()
-                            // Explicit Default group instead of the selected group.
-                            AngConfigManager.importBatchConfig(input.text, defaultId, true).first
+                        try {
+                            Result.success(NoraForegroundSubscriptions.mutateProfiles {
+                                val defaultId = NoraImportRouter.ensureRawDefaultGroup()
+                                // Explicit Default group instead of the selected group.
+                                AngConfigManager.importBatchConfig(input.text, defaultId, true).first
+                            })
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (error: Exception) {
+                            Result.failure(error)
                         }
                     }
                     result.fold(
@@ -51,24 +60,25 @@ internal object NoraImportCoordinator {
                         var failed = 0
                         var lastId: String? = null
                         input.urls.forEach { url ->
+                            currentCoroutineContext().ensureActive()
                             try {
-                                val resolved = NoraImportRouter.createOrFindSubscription(url)
-                                if (resolved.created) created++
-                                val current = MmkvManager.decodeSubscription(resolved.guid)
-                                if (current == null) {
-                                    failed++
-                                } else {
-                                    // Fetch only this URL's group, never all subscriptions.
-                                    val result = AngConfigManager.updateConfigViaSub(
-                                        SubscriptionCache(resolved.guid, current)
-                                    )
-                                    if (result.successCount > 0) {
+                                NoraForegroundSubscriptions.mutateProfiles {
+                                    val resolved = NoraImportRouter.createOrFindSubscription(url)
+                                    if (resolved.created) created++
+                                    val current = MmkvManager.decodeSubscription(resolved.guid)
+                                    // Fetch only this group under the same lock as refresh/rename/delete.
+                                    val result = current?.let {
+                                        AngConfigManager.updateConfigViaSub(SubscriptionCache(resolved.guid, it))
+                                    }
+                                    if (result != null && result.successCount > 0) {
                                         updated++
                                         lastId = resolved.guid
                                     } else {
                                         failed++
                                     }
                                 }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
                             } catch (_: Exception) {
                                 failed++
                             }

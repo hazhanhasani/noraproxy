@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_subscription_privacy.py"
+      - "scripts/nora_geo_asset_tests.py"
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
       - "scripts/post_telegram_release.sh"
@@ -18,6 +20,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_subscription_privacy.py"
+      - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
 
@@ -280,7 +284,13 @@ jobs:
             --tests com.v2ray.ang.ui.main.NoraConnectionDiagnosticsTest \
             --tests com.v2ray.ang.ui.main.NoraSessionClockTest \
             --tests com.v2ray.ang.ui.main.NoraRouteSelectorTest \
-            --tests com.v2ray.ang.ui.main.NoraForegroundRefreshTest
+            --tests com.v2ray.ang.ui.main.NoraForegroundRefreshTest \
+            --tests com.v2ray.ang.ui.settings.SettingsViewModelTest \
+            --tests com.v2ray.ang.ui.apppicker.AppPickerViewModelTest \
+            --tests com.v2ray.ang.ui.userasset.UserAssetViewModelTest \
+            --tests com.v2ray.ang.ui.main.MainImportMenuTest \
+            --tests com.v2ray.ang.ui.main.MainTestRequestsTest \
+            --tests com.v2ray.ang.ui.server.ProxyChainMembersTest
 
       - name: Verify trusted debug APK uses permanent production certificate
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

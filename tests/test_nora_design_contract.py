@@ -38,10 +38,10 @@ class NoraDesignContractTest(unittest.TestCase):
 
     def test_bluevpn_palette_preserves_nora_identity(self):
         for expected in (
-            "private val ink = Color(0xFF08090E)",
-            "private val surface = Color(0xFF121319)",
-            "private val cyan = Color(0xFF4B7DFF)",
-            "private val green = Color(0xFF2ED3A1)",
+            "noraTone(0xFF08090E, 0xFFF4F6FC)",
+            "noraTone(0xFF121319, 0xFFFFFFFF)",
+            "noraTone(0xFF82A7FF, 0xFF254AA9)",
+            "noraTone(0xFF2ED3A1, 0xFF00745A)",
             '"NoraProxy"',
             "painterResource(R.drawable.nora_brand)",
         ):
@@ -137,7 +137,7 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn('Text("پینگ", fontSize', self.ui)
         self.assertIn("pingAllGroups(showEmpty = true)", self.ui)
         self.assertIn("if (refreshed) foregroundScanPending = true", self.ui)
-        self.assertIn("LaunchedEffect(appVisible, foregroundScanPending)", self.ui)
+        self.assertIn("LaunchedEffect(appVisible, foregroundScanPending, advancedProfilesVisible)", self.ui)
         self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", self.ui)
         self.assertIn("probe.second.isNotEmpty()", self.ui)
 
@@ -154,6 +154,14 @@ class NoraDesignContractTest(unittest.TestCase):
                        "NoraForegroundSubscriptions.groupStatuses.collectAsStateWithLifecycle()",
                        "refreshStatus.lastSuccessAtMillis", "noraGlobalPingProgress",
                        "noraGlobalPingCompletedAtMs"):
+            self.assertIn(needle, self.ui)
+
+    def test_native_theme_and_distinct_ping_filters(self):
+        for needle in ("LocalDarkTheme.current", "ThemeManager.dynamicColorEnabled",
+                       "darkColorScheme() else lightColorScheme()",
+                       "NoraQualityFilter.Slow -> route.latencyMs > 350L",
+                       "NoraQualityFilter.NoResponse -> route.latencyMs < 0L",
+                       "NoraQualityFilter.Unmeasured -> route.latencyMs == 0L"):
             self.assertIn(needle, self.ui)
 
     def test_secondary_surfaces_keep_controls_compact(self):
