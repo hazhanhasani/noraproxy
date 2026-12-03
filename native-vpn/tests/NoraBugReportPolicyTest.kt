@@ -21,6 +21,16 @@ class NoraBugReportPolicyTest {
         assertNull(NoraBugReportPolicy.issueEvent(null))
     }
 
+    @Test fun mobileConsentAndAcknowledgmentAreScoped() {
+        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = false, optedIn = true))
+        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = false))
+        assertTrue(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = true))
+        assertTrue(NoraBugReportPolicy.activityAcknowledged(202))
+        for (status in listOf(200, 301, 400, 403, 429, 503)) {
+            assertFalse(NoraBugReportPolicy.activityAcknowledged(status))
+        }
+    }
+
     @Test fun countsExpiryAndRetryAreBounded() {
         assertEquals(8, NoraBugReportPolicy.increment(8))
         assertEquals(1, NoraBugReportPolicy.increment(-1))
