@@ -187,8 +187,8 @@ jobs:
           grep -Fq '!appState.isRunning && !syncingGroups' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt
           # Country cards now delegate through the stable smart selector to the real GUID.
-          grep -Fq 'smartEngine.bestRoute(ranked, country.countryCode)' "$MAIN"
-          grep -Fq 'chooseRoute(if (smartMode)' "$MAIN"
+          grep -Fq 'chooseRoute(country, country.countryCode)' "$MAIN"
+          grep -Fq 'NoraRouteSelector.forConnection(routes, country, pinnedGuid)' "$MAIN"
           grep -Fq 'NoraSmartEngine()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSmartEngine.kt
           grep -q 'preferred_country' "$MAIN"
