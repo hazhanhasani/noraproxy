@@ -35,18 +35,21 @@ internal object NoraGroupRepository {
         else null
 
     /** Renames without changing the URL, auto-update policy, or existing nodes. */
-    fun save(existing: SubscriptionCache?, label: String): String {
-        val name = label.trim()
-        require(validateName(name) == null) { "Invalid subscription group name" }
-        val guid = existing?.guid ?: Utils.getUuid()
-        val item = (MmkvManager.decodeSubscription(guid) ?: SubscriptionItem()).copy()
-        item.remarks = name
-        MmkvManager.encodeSubscription(guid, item)
-        SettingsChangeManager.makeSetupGroupTab()
-        return guid
-    }
+    suspend fun save(existing: SubscriptionCache?, label: String): String =
+        NoraForegroundSubscriptions.mutateProfiles {
+            val name = label.trim()
+            require(validateName(name) == null) { "Invalid subscription group name" }
+            val guid = existing?.guid ?: Utils.getUuid()
+            // An editor can outlive its group. Never turn a deleted group into a new one.
+            val item = if (existing == null) SubscriptionItem()
+                else checkNotNull(MmkvManager.decodeSubscription(guid)).copy()
+            item.remarks = name
+            MmkvManager.encodeSubscription(guid, item)
+            SettingsChangeManager.makeSetupGroupTab()
+            guid
+        }
 
-    fun remove(groupId: String) {
+    suspend fun remove(groupId: String) = NoraForegroundSubscriptions.mutateProfiles {
         require(groupId.isNotBlank()) { "Group ID is missing" }
         SettingsManager.removeSubscriptionWithDefault(groupId)
         SettingsChangeManager.makeSetupGroupTab()

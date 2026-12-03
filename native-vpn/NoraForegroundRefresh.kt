@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,14 +57,30 @@ internal data class NoraGroupRefreshStatus(
     } else copy(phase = NoraGroupRefreshPhase.Failed)
 }
 
+/**
+ * Serialize Nora's profile and subscription mutations. In particular, upstream
+ * refresh can save a captured subscription after network I/O; a pending rename
+ * or deletion must not be written before that refresh completes.
+ */
+internal class NoraSubscriptionMutationGate {
+    private val mutex = Mutex()
+
+    suspend fun <T> mutate(action: suspend () -> T): T = mutex.withLock { action() }
+}
+
 /** Sync enabled URL-backed groups on cold launch and on return to the foreground. */
 internal object NoraForegroundSubscriptions {
     private const val REFRESH_HISTORY = "nora_subscription_refresh_history"
     private val gate = NoraForegroundRefreshGate()
-    // Both entry points replace the same MMKV profile lists, so serialize attempts.
-    private val updates = Mutex()
+    private val refreshes = Mutex()
+    private val profileMutations = NoraSubscriptionMutationGate()
+
+    /** Activity-owned imports, edits and deletes share each group's refresh transaction. */
+    suspend fun <T> mutateProfiles(action: () -> T): T = profileMutations.mutate { action() }
     private val _groupStatuses = MutableStateFlow<Map<String, NoraGroupRefreshStatus>>(emptyMap())
     val groupStatuses: StateFlow<Map<String, NoraGroupRefreshStatus>> = _groupStatuses.asStateFlow()
+    private val _routeReplacements = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+    val routeReplacements = _routeReplacements.asStateFlow()
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
@@ -94,18 +111,28 @@ internal object NoraForegroundSubscriptions {
     private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache): Boolean {
         // Upstream allocates new GUIDs on import, even for unchanged configurations.
         // Match the exact profile and raw payload locally, ignoring only creation time.
-        val former = runCatching {
+        val before = runCatching {
             MmkvManager.decodeServerList(id).mapNotNull { guid ->
-                val previousDelay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                if (previousDelay == 0L) null else routeKey(guid)?.let { it to previousDelay }
+                routeKey(guid)?.let { guid to it }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        val oldDelays = runCatching {
+            before.entries.mapNotNull { (guid, key) ->
+                val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                if (delay == 0L) null else key to delay
             }.toMap()
         }.getOrDefault(emptyMap())
         val result = AngConfigManager.updateConfigViaSub(current)
         if (result.successCount <= 0) return false
-        // Delay carry-over is a cache optimization, not part of the subscription result.
-        if (former.isNotEmpty()) runCatching {
-            MmkvManager.decodeServerList(id).forEach { guid ->
-                val previousDelay = routeKey(guid)?.let(former::get) ?: return@forEach
+        // Cache continuity is best-effort, never reported as a successful test.
+        runCatching {
+            val after = MmkvManager.decodeServerList(id).mapNotNull { guid ->
+                routeKey(guid)?.let { guid to it }
+            }.toMap()
+            val changes = exactRouteReplacements(before, after)
+            _routeReplacements.update { all -> all + (id to changes) }
+            after.forEach { (guid, key) ->
+                val previousDelay = oldDelays[key] ?: return@forEach
                 if ((MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L) == 0L) {
                     MmkvManager.encodeServerTestDelayMillis(guid, previousDelay)
                 }
@@ -166,9 +193,9 @@ internal object NoraForegroundSubscriptions {
 
     /** True when a full refresh was attempted (including when there were no remote groups). */
     suspend fun refresh(context: Context, onFinished: suspend () -> Unit): Boolean {
-        if (!updates.tryLock()) return false
+        if (!refreshes.tryLock()) return false
         if (!gate.tryStart(SystemClock.elapsedRealtime())) {
-            updates.unlock()
+            refreshes.unlock()
             return false
         }
         _running.value = true
@@ -180,7 +207,8 @@ internal object NoraForegroundSubscriptions {
                 ids.forEach { id ->
                     // Keep going if a group has been deleted, changed, or is no longer reachable.
                     try {
-                        tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences)
+                        // Release between groups so edits do not wait for an entire multi-group refresh.
+                        mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences) }
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
@@ -194,29 +222,38 @@ internal object NoraForegroundSubscriptions {
         } finally {
             _running.value = false
             gate.finish()
-            updates.unlock()
+            refreshes.unlock()
         }
     }
 
     /** Same refresh path as foreground; does not initiate a global ping. */
     suspend fun refreshGroup(context: Context, id: String, onFinished: suspend () -> Unit): Boolean {
-        if (id.isBlank() || !updates.tryLock()) return false
+        if (id.isBlank() || !refreshes.tryLock()) return false
         _running.value = true
         try {
             val attempted = withContext(Dispatchers.IO) {
                 val preferences = history(context)
                 restoreRefreshHistory(preferences)
-                tryRefresh(id, NoraGroupRefreshSource.Manual, preferences)
+                mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Manual, preferences) }
             }
             if (attempted) onFinished()
             return attempted
         } finally {
             _running.value = false
-            updates.unlock()
+            refreshes.unlock()
         }
     }
 }
 
+/** An explicitly pinned route can follow a storage re-key only if its replacement is unique and unchanged. */
+internal fun <K> exactRouteReplacements(before: Map<String, K>, after: Map<String, K>): Map<String, String> {
+    val byKey = after.entries.groupBy({ it.value }, { it.key })
+    return before.entries.mapNotNull { (oldGuid, key) ->
+        if (oldGuid in after) null else byKey[key]?.singleOrNull()?.let { oldGuid to it }
+    }.toMap()
+}
+
+@ConsistentCopyVisibility
 internal data class NoraPingRouteKey private constructor(val profile: ProfileItem, val raw: String?) {
     companion object {
         fun of(profile: ProfileItem, raw: String?) = NoraPingRouteKey(profile.copy(addedTime = 0L), raw)

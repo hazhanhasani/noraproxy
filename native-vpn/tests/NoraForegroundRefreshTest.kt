@@ -5,10 +5,23 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraForegroundRefreshTest {
+    @Test fun exactPinOnlyFollowsOneIdenticalReplacement() {
+        val before = mapOf("old-a" to "exact-A", "old-b" to "exact-B", "old-c" to "removed", "live" to "kept")
+        val after = mapOf("a-new" to "exact-A", "b-one" to "exact-B", "b-two" to "exact-B",
+            "different" to "different", "live" to "kept")
+        assertEquals(mapOf("old-a" to "a-new"), exactRouteReplacements(before, after))
+    }
+
     @Test fun refreshesEveryEnabledRemoteGroupIncludingNonSelected() {
         val groups = listOf(
             SubscriptionCache("remote-a", SubscriptionItem(remarks = "A", url = "https://example.com/a", enabled = true, autoUpdate = false)),
@@ -62,6 +75,44 @@ class NoraForegroundRefreshTest {
         val sub = SubscriptionItem(url = "https://example.com/sub", enabled = true)
         val groups = listOf(SubscriptionCache("", sub), SubscriptionCache("a", sub), SubscriptionCache("a", sub))
         assertEquals(listOf("a"), NoraForegroundSubscriptions.eligibleGroupIds(groups))
+    }
+
+    @Test fun queuedDeletionRunsAfterRefreshWritesItsCapturedSubscription() = runBlocking {
+        val gate = NoraSubscriptionMutationGate()
+        val subscriptions = mutableMapOf("group" to "old label")
+        val responseArrived = CompletableDeferred<Unit>()
+        val refresh = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.mutate {
+                val captured = subscriptions.getValue("group")
+                responseArrived.await()
+                subscriptions["group"] = captured // the upstream response commits a previously captured item
+            }
+        }
+        val deletion = async(start = CoroutineStart.UNDISPATCHED) {
+            gate.mutate { subscriptions.remove("group") }
+        }
+        assertFalse(deletion.isCompleted)
+        responseArrived.complete(Unit)
+        refresh.join()
+        assertEquals("old label", deletion.await())
+        assertFalse(subscriptions.containsKey("group"))
+    }
+
+    @Test fun cancelledQueuedMutationDoesNotRunOrLeakTheLock() = runBlocking {
+        val gate = NoraSubscriptionMutationGate()
+        var ran = false
+        val responseArrived = CompletableDeferred<Unit>()
+        val refresh = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.mutate { responseArrived.await() }
+        }
+        val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+            gate.mutate { ran = true }
+        }
+        pending.cancelAndJoin()
+        responseArrived.complete(Unit)
+        refresh.join()
+        assertFalse(ran)
+        assertEquals("next writer", gate.mutate { "next writer" })
     }
 
     @Test fun foregroundRefreshHasDebounceAndNoOverlappingRuns() {
