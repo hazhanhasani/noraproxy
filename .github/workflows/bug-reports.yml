@@ -6,13 +6,17 @@ on:
     paths:
       - "tools/nora_report_receiver.py"
       - "tests/test_nora_report_receiver.py"
+      - "tests/test_nora_activity_schema.py"
       - "native-vpn/NoraBugReportPolicy.kt"
+      - "docs/bug-reports-worker/**"
       - ".github/workflows/bug-reports.yml"
   pull_request:
     paths:
       - "tools/nora_report_receiver.py"
       - "tests/test_nora_report_receiver.py"
+      - "tests/test_nora_activity_schema.py"
       - "native-vpn/NoraBugReportPolicy.kt"
+      - "docs/bug-reports-worker/**"
       - ".github/workflows/bug-reports.yml"
 
 permissions:
@@ -24,3 +28,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -p test_nora_report_receiver.py -v
+      - run: node --test docs/bug-reports-worker/activity.test.mjs
+      - run: python3 -m unittest discover -s tests -p test_nora_activity_schema.py -v
