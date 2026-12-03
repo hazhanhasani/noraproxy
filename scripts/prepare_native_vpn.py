@@ -58,6 +58,8 @@ def preserve_nora_ping_results(view_model):
         cancelPendingTestResults()
         noraBulkIsReal = true
         val request = testRequests.beginBulk("")
+        noraGlobalPingRequestId = request.id
+        _noraGlobalPingProgress.value = 0
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             onlyTcp = false,
@@ -77,13 +79,32 @@ def preserve_nora_ping_results(view_model):
             "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
             "    private var noraCurrentRequest: Pair<String, String>? = null\n"
             "    private val _noraConnectedPing = MutableStateFlow<Pair<String, Long>?>(null)\n"
-            "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n")
+            "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n"
+            "    private var noraGlobalPingRequestId: String? = null\n"
+            "    private val _noraGlobalPingProgress = MutableStateFlow<Int?>(null)\n"
+            "    internal val noraGlobalPingProgress = _noraGlobalPingProgress.asStateFlow()\n"
+            "    private val _noraGlobalPingCompletedAtMs = MutableStateFlow<Long?>(null)\n"
+            "    internal val noraGlobalPingCompletedAtMs = _noraGlobalPingCompletedAtMs.asStateFlow()\n")
     replace(view_model, "                queueTestResult(event.result, request)\n",
             "                if (noraBulkIsReal) noraBatchResults[event.result.guid] = event.result.delayMillis\n"
             "                if (request.groupId.isNotEmpty()) queueTestResult(event.result, request)\n")
+    replace(view_model,
+            "                    _uiState.update { it.copy(status = MainStatus.TestProgress(event.progress)) }\n",
+            "                    if (event.requestId == noraGlobalPingRequestId) {\n"
+            "                        val completed = event.progress.substringBefore('/').toIntOrNull()\n"
+            "                        val total = event.progress.substringAfter('/', \"\").toIntOrNull()\n"
+            "                        if (completed != null && total != null && total > 0 && completed in 0..total) {\n"
+            "                            val percent = (completed.toLong() * 100 / total).toInt()\n"
+            "                            _noraGlobalPingProgress.update { maxOf(it ?: 0, percent) }\n"
+            "                        }\n"
+            "                    } else {\n"
+            "                        _uiState.update { it.copy(status = MainStatus.TestProgress(event.progress)) }\n"
+            "                    }\n")
     replace(view_model, "        pendingTestResults.clear()\n    }\n\n    fun testCurrentServerRealPing()",
             "        pendingTestResults.clear()\n"
             "        noraBatchResults.clear()\n"
+            "        noraGlobalPingRequestId = null\n"
+            "        _noraGlobalPingProgress.value = null\n"
             "    }\n\n    fun testCurrentServerRealPing()")
     replace(view_model,
             "        if (!uiState.value.isRunning) return\n"
@@ -118,6 +139,13 @@ def preserve_nora_ping_results(view_model):
             "        if (noraBulkIsReal) {\n"
             "            _noraCompletedProbe.value = Triple(request.id, request.groupId, noraBatchResults.toMap())\n"
             "        }\n"
+            "        if (request.id == noraGlobalPingRequestId) {\n"
+            "            if (noraBatchResults.isNotEmpty()) {\n"
+            "                _noraGlobalPingCompletedAtMs.value = System.currentTimeMillis()\n"
+            "            }\n"
+            "            noraGlobalPingRequestId = null\n"
+            "            _noraGlobalPingProgress.value = null\n"
+            "        }\n"
             "        noraBatchResults.clear()\n"
             "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)")
     replace(view_model,
@@ -135,6 +163,31 @@ def preserve_nora_ping_results(view_model):
             "                        if (testRequests.bulk == null) resetTestStatus()\n"
             "                    }\n"
             "                }\n            }\n        }\n    }\n\n    // ---------- Factory")
+
+
+    add_nora_global_ping_progress(view_model.parent.parent)
+
+
+def add_nora_global_ping_progress(source_root):
+    # Upstream event.text reports running / remaining, not completed / total.
+    # Keep it unchanged in the notification and pass real batch counts to Nora.
+    replace(source_root / "dto/RealPingEvent.kt",
+            "    data class Progress(val text: String) : RealPingEvent()",
+            "    data class Progress(val text: String, val completed: Int = 0, val total: Int = 0) : RealPingEvent()")
+    worker = source_root / "service/RealPingWorkerService.kt"
+    replace(worker,
+            "    private val totalCount = AtomicInteger(0)\n",
+            "    private val totalCount = AtomicInteger(0)\n"
+            "    private val noraCompletedCount = AtomicInteger(0)\n")
+    replace(worker,
+            '                        onEvent(RealPingEvent.Progress("$left / $count"))',
+            '                        onEvent(RealPingEvent.Progress("$left / $count", '
+            'noraCompletedCount.incrementAndGet(), guids.size))')
+    replace(source_root / "service/CoreTestService.kt",
+            "                MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_NOTIFY, event.text, requestId)",
+            "                val progress = if (message.noraAllEnabledGroups) "
+            '"${event.completed}/${event.total}" else event.text\n'
+            "                MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_NOTIFY, progress, requestId)")
 
 
 def prepare():
@@ -170,6 +223,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionPhase.kt"),
+        ("native-vpn/NoraConnectionDiagnostics.kt",
+         "java/com/v2ray/ang/ui/main/NoraConnectionDiagnostics.kt"),
         ("native-vpn/NoraSessionClock.kt",
          "java/com/v2ray/ang/ui/main/NoraSessionClock.kt"),
         ("native-vpn/NoraUpdater.kt",
@@ -195,7 +250,7 @@ def prepare():
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / from_name, to)
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraSessionClockTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraSessionClockTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -248,8 +303,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 228')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.28"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 229')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.29"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -369,6 +424,8 @@ dependencies {
     replace(view_model,
             'import com.v2ray.ang.ui.mobile.main.MainAction\n',
             'import com.v2ray.ang.ui.main.NoraSessionClock\n'
+            'import com.v2ray.ang.ui.main.NoraConnectionIssue\n'
+            'import com.v2ray.ang.ui.main.NoraStartFailure\n'
             'import com.v2ray.ang.ui.mobile.main.MainAction\n')
     replace(view_model,
             'import kotlinx.coroutines.currentCoroutineContext\n',
@@ -378,7 +435,11 @@ dependencies {
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n',
             '    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()\n'
             '    internal val noraPermissionPending = MutableStateFlow(false)\n'
-            '    internal val noraStartFailures = MutableStateFlow(0)\n'
+            '    private val _noraStartFailures = MutableStateFlow(NoraStartFailure())\n'
+            '    internal val noraStartFailures = _noraStartFailures.asStateFlow()\n'
+            '    internal fun recordNoraStartFailure(issue: NoraConnectionIssue) {\n'
+            '        _noraStartFailures.update { it.next(issue) }\n'
+            '    }\n'
             '    private val _noraSessionClock = MutableStateFlow(NoraSessionClock())\n'
             '    internal val noraSessionClock = _noraSessionClock.asStateFlow()\n'
             '\n'
@@ -410,7 +471,7 @@ dependencies {
     replace(view_model,
             '            is MainServiceEvent.StateStartFailure -> {\n',
             '            is MainServiceEvent.StateStartFailure -> {\n'
-            '                noraStartFailures.update { it + 1 }\n')
+            '                recordNoraStartFailure(NoraConnectionIssue.NATIVE_START_FAILED)\n')
 
     replace(view_model,
             '    private fun getSubscriptions(): List<SubscriptionCache> {',
@@ -418,15 +479,24 @@ dependencies {
 
     launcher = SRC / "java/com/v2ray/ang/core/LauncherManager.kt"
     replace(launcher,
+            'object LauncherManager {\n',
+            'object LauncherManager {\n'
+            '    private class NoraLaunchRejection(val resourceId: Int, message: String) : IllegalStateException(message)\n')
+    replace(launcher,
             '    fun startService(context: Context, guid: String? = null) {\n',
-            '    fun startService(context: Context, guid: String? = null, onFailure: (() -> Unit)? = null) {\n')
+            '    fun startService(context: Context, guid: String? = null, onFailure: ((Int?) -> Unit)? = null) {\n')
+    for indentation, resource in ((16, 'app_tile_first_use'), (16, 'toast_config_file_invalid'), (12, 'toast_config_file_invalid')):
+        lead = ' ' * indentation
+        replace(launcher,
+                f'{lead}error(context.getString(R.string.{resource}))\n',
+                f'{lead}throw NoraLaunchRejection(R.string.{resource}, context.getString(R.string.{resource}))\n')
     replace(launcher,
             '            context.toast(e.message ?: e.javaClass.simpleName)\n'
             '        }\n'
             '    }\n\n'
             '    fun stopService',
             '            context.toast(e.message ?: e.javaClass.simpleName)\n'
-            '            onFailure?.invoke()\n'
+            '            onFailure?.invoke((e as? NoraLaunchRejection)?.resourceId)\n'
             '        }\n'
             '    }\n\n'
             '    fun stopService')
@@ -436,23 +506,37 @@ dependencies {
             'import com.v2ray.ang.ui.mobile.main.component.MainScreen\n',
             'import com.v2ray.ang.ui.main.MainScreen\n'
             'import com.v2ray.ang.ui.main.NoraImportCoordinator\n'
+            'import com.v2ray.ang.ui.main.NoraConnectionIssue\n'
             'import com.v2ray.ang.extension.toastError\n')
     replace(activity,
             '            toast(R.string.title_file_chooser)\n'
             '            return\n',
             '            toast(R.string.title_file_chooser)\n'
-            '            mainViewModel.noraStartFailures.value += 1\n'
+            '            mainViewModel.recordNoraStartFailure(NoraConnectionIssue.NO_USABLE_ROUTE)\n'
             '            return\n')
     replace(activity,
             '        LauncherManager.startService(this)\n',
-            '        LauncherManager.startService(this) { mainViewModel.noraStartFailures.value += 1 }\n')
+            '        LauncherManager.startService(this) { resource ->\n'
+            '            mainViewModel.recordNoraStartFailure(when (resource) {\n'
+            '                R.string.app_tile_first_use -> NoraConnectionIssue.NO_USABLE_ROUTE\n'
+            '                R.string.toast_config_file_invalid -> NoraConnectionIssue.INVALID_CONFIG\n'
+            '                else -> NoraConnectionIssue.NATIVE_START_FAILED\n'
+            '            })\n'
+            '        }\n')
     replace(activity,
             '            if (it.resultCode == RESULT_OK) startV2Ray()\n',
             '            mainViewModel.noraPermissionPending.value = false\n'
             '            if (it.resultCode == RESULT_OK) startV2Ray() else {\n'
-            '                mainViewModel.noraStartFailures.value += 1\n'
+            '                mainViewModel.recordNoraStartFailure(NoraConnectionIssue.PERMISSION_DENIED)\n'
             '                toastError("اجازه اتصال VPN صادر نشد")\n'
             '            }\n')
+    replace(activity,
+            '        val intent = VpnService.prepare(this)\n',
+            '        val intent = try { VpnService.prepare(this) } catch (_: RuntimeException) {\n'
+            '            mainViewModel.recordNoraStartFailure(NoraConnectionIssue.PERMISSION_DIALOG_FAILED)\n'
+            '            toastError("درخواست مجوز VPN باز نشد؛ دوباره تلاش کنید")\n'
+            '            return\n'
+            '        }\n')
     replace(activity,
             '        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)\n',
             '        if (intent == null) startV2Ray() else {\n'
@@ -461,7 +545,7 @@ dependencies {
             '                requestVpnPermission.launch(intent)\n'
             '            } catch (_: RuntimeException) {\n'
             '                mainViewModel.noraPermissionPending.value = false\n'
-            '                mainViewModel.noraStartFailures.value += 1\n'
+            '                mainViewModel.recordNoraStartFailure(NoraConnectionIssue.PERMISSION_DIALOG_FAILED)\n'
             '                toastError("درخواست مجوز VPN باز نشد؛ دوباره تلاش کنید")\n'
             '            }\n'
             '        }\n')
@@ -515,7 +599,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.28 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.29 over v2rayNG 2.4.4, package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

@@ -41,6 +41,29 @@ class NoraForegroundRefreshTest {
         assertNotEquals(key, NoraPingRouteKey.of(profile, "raw B"))
     }
 
+    @Test fun groupStatusRecordsOnlyRealSuccessAndKeepsItAfterFailure() {
+        val started = NoraGroupRefreshStatus().started(NoraGroupRefreshSource.Foreground)
+        assertEquals(NoraGroupRefreshPhase.Refreshing, started.phase)
+        assertNull(started.lastSuccessAtMillis)
+        val failed = started.finished(false, 500L)
+        assertEquals(NoraGroupRefreshPhase.Failed, failed.phase)
+        assertNull(failed.lastSuccessAtMillis)
+        val succeeded = failed.started(NoraGroupRefreshSource.Manual).finished(true, 600L)
+        assertEquals(NoraGroupRefreshPhase.Succeeded, succeeded.phase)
+        assertEquals(NoraGroupRefreshSource.Manual, succeeded.source)
+        assertEquals(600L, succeeded.lastSuccessAtMillis)
+        val laterFailure = succeeded.started(NoraGroupRefreshSource.Foreground).finished(false, 700L)
+        assertEquals(NoraGroupRefreshPhase.Failed, laterFailure.phase)
+        assertEquals(NoraGroupRefreshSource.Foreground, laterFailure.source)
+        assertEquals(600L, laterFailure.lastSuccessAtMillis)
+    }
+
+    @Test fun eligibleRefreshDeduplicatesGroupsAndIgnoresMissingIdentifiers() {
+        val sub = SubscriptionItem(url = "https://example.com/sub", enabled = true)
+        val groups = listOf(SubscriptionCache("", sub), SubscriptionCache("a", sub), SubscriptionCache("a", sub))
+        assertEquals(listOf("a"), NoraForegroundSubscriptions.eligibleGroupIds(groups))
+    }
+
     @Test fun foregroundRefreshHasDebounceAndNoOverlappingRuns() {
         val gate = NoraForegroundRefreshGate(30_000L)
         assertTrue(gate.tryStart(100L))
