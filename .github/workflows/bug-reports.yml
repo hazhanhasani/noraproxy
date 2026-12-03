@@ -1,0 +1,26 @@
+name: Validate Optional Bug Report Receiver
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/nora_report_receiver.py"
+      - "tests/test_nora_report_receiver.py"
+      - "native-vpn/NoraBugReportPolicy.kt"
+      - ".github/workflows/bug-reports.yml"
+  pull_request:
+    paths:
+      - "tools/nora_report_receiver.py"
+      - "tests/test_nora_report_receiver.py"
+      - "native-vpn/NoraBugReportPolicy.kt"
+      - ".github/workflows/bug-reports.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  receiver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p test_nora_report_receiver.py -v
