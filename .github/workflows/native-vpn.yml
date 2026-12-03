@@ -151,6 +151,7 @@ jobs:
           NORA_TAPSELL_APP_ID: ${{ secrets.NORA_TAPSELL_APP_ID }}
           NORA_TAPSELL_INTERSTITIAL_ZONE_ID: ${{ secrets.NORA_TAPSELL_INTERSTITIAL_ZONE_ID }}
           NORA_REQUIRE_TAPSELL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          NORA_BUG_REPORT_ENDPOINT: ${{ github.repository == 'hazhanhasani/noraproxy' && 'https://noraproxy-reports.hazhanhasani4268.workers.dev/v1/bug-reports' || '' }}
         run: python3 scripts/prepare_native_vpn.py
 
       - name: Read actual Android version for signing and OTA
