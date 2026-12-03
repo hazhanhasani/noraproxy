@@ -2,7 +2,7 @@ name: Build NoraProxy Native VPN
 
 on:
   push:
-    branches: [main, feat/native-xray-vpn]
+    branches: [main, feat/native-xray-vpn, build/nora-0.2.30-signed]
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Feature branches and pull requests need only the latest APK build.
 # Cancel superseded runs to avoid wasting CI resources.
@@ -150,7 +150,7 @@ jobs:
         env:
           NORA_TAPSELL_APP_ID: ${{ secrets.NORA_TAPSELL_APP_ID }}
           NORA_TAPSELL_INTERSTITIAL_ZONE_ID: ${{ secrets.NORA_TAPSELL_INTERSTITIAL_ZONE_ID }}
-          NORA_REQUIRE_TAPSELL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          NORA_REQUIRE_TAPSELL: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/build/nora-0.2.30-signed') && github.event_name != 'pull_request' }}
         run: python3 scripts/prepare_native_vpn.py
 
       - name: Read actual Android version for signing and OTA
@@ -239,7 +239,7 @@ jobs:
           echo "NoraProxy launcher title, safe areas, stable vector icons, and crash guard OK"
 
       - name: Require the permanent signing secrets
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         env:
           NORA_KEYSTORE_BASE64: ${{ secrets.NORA_KEYSTORE_BASE64 }}
           NORA_SIGNING_STORE_PASSWORD: ${{ secrets.NORA_SIGNING_STORE_PASSWORD }}
@@ -259,7 +259,7 @@ jobs:
           echo "NORA_SIGNING_STORE_FILE=$RUNNER_TEMP/nora-release.jks" >> "$GITHUB_ENV"
 
       - name: Configure permanent APK signing
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         env:
           NORA_SIGNING_STORE_PASSWORD: ${{ secrets.NORA_SIGNING_STORE_PASSWORD }}
           NORA_SIGNING_KEY_ALIAS: ${{ secrets.NORA_SIGNING_KEY_ALIAS }}
@@ -293,7 +293,7 @@ jobs:
             --tests com.v2ray.ang.ui.server.ProxyChainMembersTest
 
       - name: Verify trusted debug APK uses permanent production certificate
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         shell: bash
         run: |
           set -euo pipefail
@@ -317,7 +317,7 @@ jobs:
           retention-days: 14
 
       - name: Build fixed-signature release APK
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         working-directory: upstream/V2rayNG
         env:
           NORA_SIGNING_STORE_PASSWORD: ${{ secrets.NORA_SIGNING_STORE_PASSWORD }}
@@ -326,7 +326,7 @@ jobs:
         run: ./gradlew --no-daemon :app:assemblePlaystoreRelease
 
       - name: Verify release package, signature and SHA256
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         shell: bash
         run: |
           set -euo pipefail
@@ -373,7 +373,7 @@ jobs:
           echo "All release APK signatures and fixed NoraProxy certificate verified."
 
       - name: Upload fixed-signature release APK
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/build/nora-0.2.30-signed')
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Signed-Release-${{ steps.nora_version.outputs.version }}
