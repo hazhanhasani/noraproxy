@@ -241,7 +241,7 @@ internal object NoraBugReports {
             if (!value.optBoolean("daily_activity") || value.optBoolean("activity_mobile") != mobile ||
                 value.optLong("activity_day", -1L) != today || value.optBoolean("activity_delivered") ||
                 nonce.length != 32) return@transaction null
-            val payload = JSONObject().put("schema", 1).put("day", today).put("nonce", nonce)
+            val payload = JSONObject().put("schema", NoraBugReportPolicy.REPORT_SCHEMA).put("day", today).put("nonce", nonce)
             return@transaction Dispatch(authorized, payload.toString(), nonce, today, mobile)
         }
         val previous = value.optJSONObject("inflight")
