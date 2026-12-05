@@ -22,6 +22,12 @@ class NoraBugReportPolicyTest {
         assertNull(NoraBugReportPolicy.issueEvent(NoraConnectionIssue.NO_USABLE_ROUTE))
         assertEquals(NoraBugEvent.NativeStart,
             NoraBugReportPolicy.issueEvent(NoraConnectionIssue.NATIVE_START_FAILED))
+        assertEquals(NoraBugEvent.ActiveRouteProbeFailed,
+            NoraBugReportPolicy.issueEvent(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED))
+        assertEquals(NoraBugEvent.UnderlyingNetworkLost,
+            NoraBugReportPolicy.issueEvent(NoraConnectionIssue.UNDERLYING_NETWORK_LOST))
+        assertEquals(NoraBugEvent.AutoRecoveryFailed,
+            NoraBugReportPolicy.issueEvent(NoraConnectionIssue.AUTO_RECOVERY_FAILED))
         assertNull(NoraBugReportPolicy.issueEvent(null))
     }
 
