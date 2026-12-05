@@ -600,8 +600,9 @@ fun MainScreen(
             }
         }
         smartEngine.recordCompletedProbe(testedNodes)
-        val activeGuid = mainViewModel.uiState.value.selectedGuid
-        if (activeGuid != null &&
+        val liveState = mainViewModel.uiState.value
+        val activeGuid = liveState.selectedGuid
+        if (liveState.isRunning && activeGuid != null &&
             testedNodes.any { it.guid == activeGuid && it.latencyMs < 0L } &&
             smartEngine.shouldReportRepeatedFailure(activeGuid)) {
             recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
