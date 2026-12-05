@@ -47,7 +47,9 @@ internal object NoraBugReportPolicy {
         created > 0L && now >= created && now - created < TTL_MS
 
     fun increment(count: Int): Int = (count.coerceIn(0, MAX_PER_EVENT) + 1).coerceAtMost(MAX_PER_EVENT)
-    fun mayUseMetered(isActivity: Boolean, optedIn: Boolean): Boolean = isActivity && optedIn
+    /** Error batches use any connected network; daily receipts need their mobile-data grant. */
+    fun mayUseMeteredNetwork(isDailyActivity: Boolean, dailyActivityMobileAllowed: Boolean): Boolean =
+        !isDailyActivity || dailyActivityMobileAllowed
     fun activityAcknowledged(status: Int): Boolean = status == 202
     fun retryable(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
 }
