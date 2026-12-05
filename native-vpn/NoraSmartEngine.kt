@@ -110,7 +110,7 @@ internal class NoraNetworkObserver(
         val next = NoraTransportSelection.preferred(networkTransports.values)
         val previous = previousTransport
         previousTransport = next
-        if (previous != null && next != null && previous != next) onTransportChanged()
+        if (previous != next) onTransportChanged(previous, next)
     }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
