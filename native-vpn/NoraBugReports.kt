@@ -31,7 +31,8 @@ import org.json.JSONObject
 
 /** Device-private bounded queue; the only outbound type is an allowlisted count batch. */
 internal object NoraBugReports {
-    private const val WORK = "nora_optional_bug_reports_v1"
+    private const val WORK = "nora_optional_bug_reports_v2"
+    private const val LEGACY_WORK = "nora_optional_bug_reports_v1"
     internal const val JOB_KIND = "nora_report_kind"
     internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
     internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
@@ -103,8 +104,11 @@ internal object NoraBugReports {
                 .put("daily_activity", scope.dailyActivity)
                 .put("activity_mobile", scope.mobileDailyActivity))
         }
+        val manager = RemoteWorkManager.getInstance(context)
+        // Old v1 error work was constrained to unmetered networks; do not let it
+        // hold the new connected-network request behind its obsolete constraint.
+        manager.cancelUniqueWork(LEGACY_WORK)
         if (!enabled) {
-            val manager = RemoteWorkManager.getInstance(context)
             manager.cancelUniqueWork(WORK)
             manager.cancelUniqueWork(ACTIVITY_WIFI)
             manager.cancelUniqueWork(ACTIVITY_MOBILE)
