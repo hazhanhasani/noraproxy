@@ -31,6 +31,16 @@ class NoraSessionClockTest {
         assertEquals(51_000L, stopped.observeRunning(51_000).startedAtMs)
     }
 
+    @Test fun onlyAStoppedHandoffThatMissesItsDeadlineIsReportedFailed() {
+        val switching = NoraSessionClock().observeRunning(1_000)
+            .beginAutomaticHandoff(40_000).observeStopped(40_200)
+        assertFalse(switching.failedHandoff(49_999))
+        assertTrue(switching.failedHandoff(50_000))
+
+        val stillRunning = NoraSessionClock().observeRunning(1_000).beginAutomaticHandoff(40_000)
+        assertFalse(stillRunning.failedHandoff(50_000))
+    }
+
     @Test fun duplicateRunningReportBeforeRestartDoesNotConsumeTheHandoff() {
         val switching = NoraSessionClock().observeRunning(1_000).beginAutomaticHandoff(40_000)
         val staleRunning = switching.observeRunning(40_010)
