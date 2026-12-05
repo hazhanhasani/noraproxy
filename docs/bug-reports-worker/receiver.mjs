@@ -83,6 +83,9 @@ export default {
       }
       try {
         const ready = await databaseReady(env);
+        if (!ready) {
+          console.error("nora_reports_worker_health_degraded", { stage: "health_endpoint" });
+        }
         return jsonStatus(ready ? 200 : 503,
           { status: ready ? "ok" : "degraded", service: "noraproxy-reports" }, request.method);
       } catch {
