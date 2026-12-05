@@ -226,22 +226,6 @@ fun MainScreen(
             }
         }
     }
-    fun setActivityReportConsent(enabled: Boolean, mobile: Boolean = false) {
-        if (saveReportConsentBusy) return
-        saveReportConsentBusy = true
-        importScope.launch {
-            try {
-                reportConsent = NoraBugReports.setActivityConsent(context, enabled, mobile)
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
-                Toast.makeText(context, "ذخیرهٔ انتخاب شمارش انجام نشد", Toast.LENGTH_SHORT).show()
-            } finally {
-                saveReportConsentBusy = false
-            }
-        }
-    }
     fun recordBug(issue: NoraConnectionIssue?) {
         if (reportDestination != null) importScope.launch {
             runCatching { NoraBugReports.recordIssue(context, issue) }
@@ -824,22 +808,22 @@ fun MainScreen(
                 AlertDialog(
                     onDismissRequest = { if (!saveReportConsentBusy) setReportConsent(false) },
                     containerColor = surface,
-                    title = { Text("ارسال اختیاری گزارش خطا", color = light) },
+                    title = { Text("ارسال گزارش", color = light) },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("اگر فعال کنی، نوع خطا و تعداد آن، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
-                                reportDestination.host + " ارسال می‌شود. گزارش در شبکهٔ بدون محدودیت حجم فرستاده می‌شود.",
+                            Text("با فعال‌سازی، نوع و تعداد خطاها، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
+                                reportDestination.host + " ارسال می‌شود. گزارش خطا فقط روی شبکهٔ بدون محدودیت حجم فرستاده می‌شود.",
                                 color = light)
-                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد.",
-                                color = muted)
-                            Text("هر وقت بخواهی، از تنظیمات خاموشش کن و گزارش‌های در صف پاک می‌شوند.",
+                            Text("همچنین در اولین بازشدن برنامه در هر روز UTC، یک رسید تصادفی همان روز برای شمارش فعال‌ها ارسال می‌شود؛ این رسید روی Wi-Fi یا دیتای موبایل فرستاده می‌شود و کد آن هر روز عوض می‌شود.",
+                                color = light)
+                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد. هر وقت بخواهی خاموشش کن؛ صف گزارش خطا پاک می‌شود و شمارش‌های بعدی متوقف می‌شوند.",
                                 color = muted)
                         }
                     },
                     confirmButton = {
                         TextButton(onClick = { setReportConsent(true) }, enabled = !saveReportConsentBusy) {
-                            Text("فعال‌کردن گزارش", color = cyan)
+                            Text("فعال‌کردن ارسال گزارش", color = cyan)
                         }
                     },
                     dismissButton = {
@@ -1264,38 +1248,24 @@ fun MainScreen(
                                     val enabled = reportConsent?.enabled == true
                                     Card(colors = CardDefaults.cardColors(containerColor = surface)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                            Text("گزارش خودکار خطا", color = light, fontWeight = FontWeight.SemiBold)
-                                            Text(if (enabled) "فعال · قابل خاموش‌کردن" else "خاموش · بدون ارسال",
-                                                color = muted, fontSize = 12.sp)
+                                            Text("ارسال گزارش", color = light, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                if (enabled) "فعال · گزارش خطا و شمارش روزانه"
+                                                else "خاموش · بدون ارسال",
+                                                color = muted, fontSize = 12.sp
+                                            )
+                                            Text(
+                                                "گزارش خطا فقط با Wi-Fi ارسال می‌شود؛ رسید تصادفی شمارش روزانه با Wi-Fi یا دیتای موبایل.",
+                                                color = muted, fontSize = 12.sp
+                                            )
                                             TextButton(
                                                 onClick = {
                                                     if (enabled) setReportConsent(false)
                                                     else showReportConsent = true
                                                 },
                                                 enabled = !saveReportConsentBusy
-                                            ) { Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan) }
-                                            if (enabled) {
-                                                Text("شمارش فعال‌های امروز (اختیاری)", color = light, fontWeight = FontWeight.SemiBold)
-                                                Text("اگر جداگانه روشنش کنی، در روزهایی که برنامه را باز می‌کنی یک کد تصادفی همان روز می‌فرستیم. کد هر روز عوض می‌شود و برای شمارش است، نه پیگیری دستگاه.",
-                                                    color = muted, fontSize = 12.sp)
-                                                val activityEnabled = reportConsent?.activity == true
-                                                TextButton(onClick = {
-                                                    setActivityReportConsent(!activityEnabled)
-                                                }, enabled = !saveReportConsentBusy) {
-                                                    Text(if (activityEnabled) "شمارش را خاموش کن" else "شمارش را روشن کن", color = cyan)
-                                                }
-                                                if (activityEnabled) {
-                                                    val mobileEnabled = reportConsent?.activityMobile == true
-                                                    Text("شمارش روی دیتای موبایل", color = light, fontWeight = FontWeight.SemiBold)
-                                                    Text("با اجازهٔ جداگانه، فقط رسید کوتاه شمارش روزانه روی دیتای موبایل هم ارسال می‌شود. گزارش خطا همچنان فقط روی شبکهٔ بدون محدودیت حجم ارسال می‌شود.",
-                                                        color = muted, fontSize = 12.sp)
-                                                    TextButton(onClick = {
-                                                        setActivityReportConsent(true, mobile = !mobileEnabled)
-                                                    }, enabled = !saveReportConsentBusy) {
-                                                        Text(if (mobileEnabled) "ارسال شمارش روی دیتای موبایل را خاموش کن" else "اجازهٔ شمارش روی دیتای موبایل",
-                                                            color = cyan)
-                                                    }
-                                                }
+                                            ) {
+                                                Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan)
                                             }
                                         }
                                     }
