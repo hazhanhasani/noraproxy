@@ -1,6 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { validActivity } from "./receiver.mjs";
+import worker, { valid, validActivity } from "./receiver.mjs";
+
+test("accepts only allowlisted, bounded diagnostic event codes", () => {
+  const report = {
+    schema: 1, batch: "a".repeat(32), app_version: "0.2.36",
+    android_api: 35,
+    events: {
+      active_route_probe_failed: 1,
+      underlying_network_lost: 2,
+      auto_recovery_failed: 1
+    }
+  };
+  assert.equal(valid(report), true);
+  assert.equal(valid({ ...report, events: { raw_log: 1 } }), false);
+  assert.equal(valid({ ...report, events: { active_route_probe_failed: 9 } }), false);
+});
 
 test("activity accepts only a same-day, fixed-shape payload", () => {
   const day = Math.floor(Date.now() / 86400000);
