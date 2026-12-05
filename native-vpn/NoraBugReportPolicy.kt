@@ -14,6 +14,7 @@ internal enum class NoraBugEvent(val code: String) {
 
 internal object NoraBugReportPolicy {
     const val PATH = "/v1/bug-reports"
+    const val REPORT_SCHEMA = 1
     const val MAX_PER_EVENT = 8
     const val TTL_MS = 48L * 60L * 60L * 1000L
     const val MAX_BYTES = 2048
