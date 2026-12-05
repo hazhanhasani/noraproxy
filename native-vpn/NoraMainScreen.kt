@@ -572,12 +572,19 @@ fun MainScreen(
             appVisible = false
         }
     }
-    // A transport change only invalidates old failure evidence; it does not launch a test.
+    // Observe the underlying physical network while the app is visible, even when
+    // smart failover is disabled. Only a loss of every physical route during VPN
+    // operation is counted as a diagnostic event.
     val networkObserver = remember(context.applicationContext, smartEngine) {
-        NoraNetworkObserver(context.applicationContext) { smartEngine.networkChanged() }
+        NoraNetworkObserver(context.applicationContext) { previous, next ->
+            smartEngine.networkChanged()
+            if (previous != null && next == null && mainViewModel.uiState.value.isRunning) {
+                recordBug(NoraConnectionIssue.UNDERLYING_NETWORK_LOST)
+            }
+        }
     }
-    DisposableEffect(networkObserver, smartMode, appVisible) {
-        if (smartMode && appVisible) networkObserver.start()
+    DisposableEffect(networkObserver, appVisible) {
+        if (appVisible) networkObserver.start()
         onDispose { networkObserver.stop() }
     }
     // Only new results from a completed Xray batch count as health evidence.
@@ -593,6 +600,12 @@ fun MainScreen(
             }
         }
         smartEngine.recordCompletedProbe(testedNodes)
+        val activeGuid = mainViewModel.uiState.value.selectedGuid
+        if (activeGuid != null &&
+            testedNodes.any { it.guid == activeGuid && it.latencyMs < 0L } &&
+            smartEngine.shouldReportRepeatedFailure(activeGuid)) {
+            recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
+        }
         refreshTick++
         if (smartMode && automaticRecovery && appVisible && !manualRoutePinned && !advancedProfilesVisible &&
             mainViewModel.uiState.value.isRunning && !powerPending &&
