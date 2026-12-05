@@ -333,8 +333,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 233')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.33"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 234')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.34"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
