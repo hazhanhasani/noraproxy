@@ -378,12 +378,16 @@ fun MainScreen(
     LaunchedEffect(appState.isRunning, expectedPowerState) {
         if (appState.isRunning && expectedPowerState != false) diagnosticCause = null
         if (expectedPowerState != null && appState.isRunning == expectedPowerState) {
+            val completedPowerState = expectedPowerState
             expectedPowerState = null
             powerPending = false
             powerTimedOut = false
             powerRejected = false
             diagnosticCause = null
-            tapsell.onVpnOperationCompleted()
+            // Show an ad only after a successful user-requested connection, never on disconnect.
+            if (completedPowerState == true && appState.isRunning) {
+                tapsell.onVpnConnected()
+            }
         }
     }
     // Permission prompts and service start may take time on OEM devices.
