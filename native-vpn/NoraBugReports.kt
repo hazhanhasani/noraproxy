@@ -88,8 +88,8 @@ internal object NoraBugReports {
 
     /**
      * One explicit choice controls all reporting:
-     * bounded error counts stay unmetered; one rotating daily activity receipt
-     * may use Wi-Fi or mobile data. Schema 2 deliberately asks old installs again.
+     * bounded error counts and the rotating daily receipt may use any connected
+     * network. Schema 2 deliberately asks old installs again.
      */
     suspend fun setConsent(context: Context, enabled: Boolean): Consent = withContext(Dispatchers.IO) {
         val endpoint = destination ?: return@withContext Consent()
@@ -212,8 +212,10 @@ internal object NoraBugReports {
     }
 
     private fun enqueue(context: Context, kind: String = WORK) {
-        val network = if (NoraBugReportPolicy.mayUseMetered(kind != WORK, kind == ACTIVITY_MOBILE))
-            NetworkType.CONNECTED else NetworkType.UNMETERED
+        val network = if (NoraBugReportPolicy.mayUseMeteredNetwork(
+                isDailyActivity = kind != WORK,
+                dailyActivityMobileAllowed = kind == ACTIVITY_MOBILE
+            )) NetworkType.CONNECTED else NetworkType.UNMETERED
         val constraints = Constraints.Builder().setRequiredNetworkType(network).build()
         val request = OneTimeWorkRequestBuilder<NoraBugReportWorker>()
             .setInputData(workDataOf(JOB_KIND to kind))
