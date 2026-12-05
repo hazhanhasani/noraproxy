@@ -226,22 +226,6 @@ fun MainScreen(
             }
         }
     }
-    fun setActivityReportConsent(enabled: Boolean, mobile: Boolean = false) {
-        if (saveReportConsentBusy) return
-        saveReportConsentBusy = true
-        importScope.launch {
-            try {
-                reportConsent = NoraBugReports.setActivityConsent(context, enabled, mobile)
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                reportConsent = runCatching { NoraBugReports.consent(context) }.getOrNull()
-                Toast.makeText(context, "ذخیرهٔ انتخاب شمارش انجام نشد", Toast.LENGTH_SHORT).show()
-            } finally {
-                saveReportConsentBusy = false
-            }
-        }
-    }
     fun recordBug(issue: NoraConnectionIssue?) {
         if (reportDestination != null) importScope.launch {
             runCatching { NoraBugReports.recordIssue(context, issue) }
@@ -399,7 +383,6 @@ fun MainScreen(
             powerTimedOut = false
             powerRejected = false
             diagnosticCause = null
-            tapsell.onVpnOperationCompleted()
         }
     }
     // Permission prompts and service start may take time on OEM devices.
@@ -694,70 +677,85 @@ fun MainScreen(
     // Use the user's actual cyan circuit-N brand art, not the old orange placeholder vector.
     val originalLogo = painterResource(R.drawable.nora_brand)
 
+    fun beginConnection() {
+        val latest = mainViewModel.uiState.value
+        if (latest.isRunning || powerPending || groupSwitchBusy ||
+            latest.selectedGroupId != appState.selectedGroupId ||
+            mainViewModel.noraSessionClock.value.isSwitching) return
+        powerTimedOut = false
+        powerRejected = false
+        diagnosticCause = null
+        powerPending = true
+        val groupId = latest.selectedGroupId
+        val country = selectedCountry
+        val pinnedGuid = pinnedRouteGuid
+        importScope.launch {
+            var requested = false
+            try {
+                // A foreground refresh may replace server GUIDs. Wait briefly, then
+                // re-read the real profile index rather than starting a cached row.
+                withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
+                val routes = withContext(Dispatchers.IO) {
+                    NoraRouteSelector.rank(NoraRouteSelector.load(groupId, launchableOnly = true))
+                }
+                val current = mainViewModel.uiState.value
+                if (current.isRunning || current.selectedGroupId != groupId) return@launch
+                val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
+                    ?: pinnedGuid?.let { old ->
+                        NoraForegroundSubscriptions.routeReplacements.value[groupId]
+                            ?.get(old)?.let { NoraRouteSelector.forConnection(routes, country, it) }
+                    }
+                if (route == null) {
+                    refreshTick++
+                    powerRejected = true
+                    diagnosticCause = NoraConnectionIssue.NO_USABLE_ROUTE
+                    Toast.makeText(context,
+                        NoraConnectionIssue.NO_USABLE_ROUTE.guidance,
+                        Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                observedStartFailures = mainViewModel.noraStartFailures.value
+                expectedPowerState = true
+                // The upstream MainActivity handles VPN permission and starts Xray.
+                mainViewModel.updateSelectedGuid(route.guid)
+                onAction(MainAction.ToggleService)
+                requested = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                powerRejected = true
+                diagnosticCause = NoraConnectionIssue.PREPARATION_FAILED
+                recordBug(NoraConnectionIssue.PREPARATION_FAILED)
+                Toast.makeText(context, NoraConnectionIssue.PREPARATION_FAILED.title,
+                    Toast.LENGTH_SHORT).show()
+            } finally {
+                if (!requested) {
+                    expectedPowerState = null
+                    powerPending = false
+                }
+            }
+        }
+    }
+
     val startOrStop: () -> Unit = {
         if (!powerPending && !adShowing && !groupSwitchBusy &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
-            powerTimedOut = false
-            powerRejected = false
-            diagnosticCause = null
             val current = mainViewModel.uiState.value
             if (current.isRunning) {
+                // Disconnect is always immediate and never requires an ad.
+                powerTimedOut = false
+                powerRejected = false
+                diagnosticCause = null
                 powerPending = true
                 expectedPowerState = false
                 onAction(MainAction.ToggleService)
             } else if (preferredRoute != null && current.selectedGroupId == appState.selectedGroupId) {
-                powerPending = true
-                val groupId = current.selectedGroupId
-                val country = selectedCountry
-                val pinnedGuid = pinnedRouteGuid
-                importScope.launch {
-                    var requested = false
-                    try {
-                        // A foreground refresh may replace server GUIDs. Wait briefly, then
-                        // re-read the real profile index rather than starting a cached row.
-                        withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
-                        val routes = withContext(Dispatchers.IO) {
-                            NoraRouteSelector.rank(NoraRouteSelector.load(groupId, launchableOnly = true))
-                        }
-                        val latest = mainViewModel.uiState.value
-                        if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
-                        val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
-                            ?: pinnedGuid?.let { old ->
-                                NoraForegroundSubscriptions.routeReplacements.value[groupId]
-                                    ?.get(old)?.let { NoraRouteSelector.forConnection(routes, country, it) }
-                            }
-                        if (route == null) {
-                            refreshTick++
-                            powerRejected = true
-                            diagnosticCause = NoraConnectionIssue.NO_USABLE_ROUTE
-                            Toast.makeText(context,
-                                NoraConnectionIssue.NO_USABLE_ROUTE.guidance,
-                                Toast.LENGTH_LONG).show()
-                            return@launch
-                        }
-                        observedStartFailures = mainViewModel.noraStartFailures.value
-                        expectedPowerState = true
-                        // Recommit the chosen GUID even when the ViewModel still shows
-                        // it; a background MMKV refresh may have updated the stored choice.
-                        mainViewModel.updateSelectedGuid(route.guid)
-                        // The upstream MainActivity handles VPN permission and starts Xray.
-                        onAction(MainAction.ToggleService)
-                        requested = true
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        powerRejected = true
-                        diagnosticCause = NoraConnectionIssue.PREPARATION_FAILED
-                        recordBug(NoraConnectionIssue.PREPARATION_FAILED)
-                        Toast.makeText(context, NoraConnectionIssue.PREPARATION_FAILED.title,
-                            Toast.LENGTH_SHORT).show()
-                    } finally {
-                        if (!requested) {
-                            expectedPowerState = null
-                            powerPending = false
-                        }
+                tapsell.requireRewardedBeforeConnect(
+                    onRewarded = { beginConnection() },
+                    onNotCompleted = { message ->
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
-                }
+                )
             }
         }
         Unit
@@ -824,16 +822,16 @@ fun MainScreen(
                 AlertDialog(
                     onDismissRequest = { if (!saveReportConsentBusy) setReportConsent(false) },
                     containerColor = surface,
-                    title = { Text("ارسال اختیاری گزارش خطا", color = light) },
+                    title = { Text("اجازهٔ ارسال گزارش و آمار روزانه", color = light) },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("اگر فعال کنی، نوع خطا و تعداد آن، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
-                                reportDestination.host + " ارسال می‌شود. گزارش در شبکهٔ بدون محدودیت حجم فرستاده می‌شود.",
+                            Text("با فعال‌سازی، نوع و تعداد خطاهای فنی، نسخهٔ نوراپروکسی و نسخهٔ اندروید، به‌همراه یک رسید تصادفی روزانه برای شمارش نصب‌های فعال، به " +
+                                reportDestination.host + " ارسال می‌شود. شمارش روزانه روی وای‌فای و دیتای موبایل انجام می‌شود.",
                                 color = light)
-                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد.",
+                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه ارسال نمی‌شود. این قابلیت اختیاری است و رد کردن آن روی استفاده از برنامه اثری ندارد.",
                                 color = muted)
-                            Text("هر وقت بخواهی، از تنظیمات خاموشش کن و گزارش‌های در صف پاک می‌شوند.",
+                            Text("هر وقت بخواهی، با خاموش‌کردن همین گزینه همهٔ ارسال‌های بعدی متوقف و صف گزارش خطا پاک می‌شود.",
                                 color = muted)
                         }
                     },
@@ -1263,39 +1261,34 @@ fun MainScreen(
                                 item {
                                     val enabled = reportConsent?.enabled == true
                                     Card(colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                            Text("گزارش خودکار خطا", color = light, fontWeight = FontWeight.SemiBold)
-                                            Text(if (enabled) "فعال · قابل خاموش‌کردن" else "خاموش · بدون ارسال",
-                                                color = muted, fontSize = 12.sp)
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Text("ارسال گزارش و آمار روزانه", color = light, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                if (enabled) "فعال · گزارش خطا و شمارش روزانه"
+                                                else "خاموش · بدون ارسال",
+                                                color = muted,
+                                                fontSize = 12.sp
+                                            )
+                                            Text(
+                                                "با فعال‌سازی همین گزینه، گزارش فنی خطا و شمارش ناشناس فعال‌های روزانه ارسال می‌شود؛ شمارش روی وای‌فای و دیتای موبایل انجام می‌شود و فعال‌سازی جداگانه ندارد.",
+                                                color = muted,
+                                                fontSize = 12.sp
+                                            )
                                             TextButton(
                                                 onClick = {
                                                     if (enabled) setReportConsent(false)
                                                     else showReportConsent = true
                                                 },
                                                 enabled = !saveReportConsentBusy
-                                            ) { Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan) }
-                                            if (enabled) {
-                                                Text("شمارش فعال‌های امروز (اختیاری)", color = light, fontWeight = FontWeight.SemiBold)
-                                                Text("اگر جداگانه روشنش کنی، در روزهایی که برنامه را باز می‌کنی یک کد تصادفی همان روز می‌فرستیم. کد هر روز عوض می‌شود و برای شمارش است، نه پیگیری دستگاه.",
-                                                    color = muted, fontSize = 12.sp)
-                                                val activityEnabled = reportConsent?.activity == true
-                                                TextButton(onClick = {
-                                                    setActivityReportConsent(!activityEnabled)
-                                                }, enabled = !saveReportConsentBusy) {
-                                                    Text(if (activityEnabled) "شمارش را خاموش کن" else "شمارش را روشن کن", color = cyan)
-                                                }
-                                                if (activityEnabled) {
-                                                    val mobileEnabled = reportConsent?.activityMobile == true
-                                                    Text("شمارش روی دیتای موبایل", color = light, fontWeight = FontWeight.SemiBold)
-                                                    Text("با اجازهٔ جداگانه، فقط رسید کوتاه شمارش روزانه روی دیتای موبایل هم ارسال می‌شود. گزارش خطا همچنان فقط روی شبکهٔ بدون محدودیت حجم ارسال می‌شود.",
-                                                        color = muted, fontSize = 12.sp)
-                                                    TextButton(onClick = {
-                                                        setActivityReportConsent(true, mobile = !mobileEnabled)
-                                                    }, enabled = !saveReportConsentBusy) {
-                                                        Text(if (mobileEnabled) "ارسال شمارش روی دیتای موبایل را خاموش کن" else "اجازهٔ شمارش روی دیتای موبایل",
-                                                            color = cyan)
-                                                    }
-                                                }
+                                            ) {
+                                                Text(
+                                                    if (enabled) "خاموش‌کردن ارسال گزارش"
+                                                    else "فعال‌سازی ارسال گزارش",
+                                                    color = cyan
+                                                )
                                             }
                                         }
                                     }
