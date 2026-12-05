@@ -36,6 +36,21 @@ internal enum class NoraConnectionIssue(val code: String, val title: String, val
         "confirmation_timeout",
         "تغییر وضعیت در مهلت مقرر تأیید نشد",
         "وضعیت فعلی را بررسی کنید و در صورت نیاز دوباره تلاش کنید."
+    ),
+    ACTIVE_ROUTE_PROBE_FAILED(
+        "active_route_probe_failed",
+        "مسیر فعال در دو سنجش پیاپی پاسخ نداد",
+        "کیفیت شبکه یا سرور انتخاب‌شده را بررسی کنید."
+    ),
+    UNDERLYING_NETWORK_LOST(
+        "underlying_network_lost",
+        "شبکهٔ اصلی هنگام اتصال VPN قطع شد",
+        "وضعیت Wi-Fi یا دیتای موبایل را بررسی کنید."
+    ),
+    AUTO_RECOVERY_FAILED(
+        "auto_recovery_failed",
+        "بازیابی خودکار مسیر در مهلت مقرر موفق نشد",
+        "یک سرور دیگر انتخاب کنید و دوباره متصل شوید."
     )
 }
 
