@@ -95,7 +95,7 @@ internal object NoraTransportSelection {
 
 internal class NoraNetworkObserver(
     context: Context,
-    private val onTransportChanged: () -> Unit
+    private val onTransportChanged: (previous: String?, next: String?) -> Unit
 ) {
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val main = Handler(Looper.getMainLooper())
