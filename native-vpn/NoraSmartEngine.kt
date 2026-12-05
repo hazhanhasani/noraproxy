@@ -33,6 +33,7 @@ internal class NoraSmartEngine {
         // Do not retain obsolete outcomes after the set of tested routes changes.
         val available = nodes.mapTo(hashSetOf()) { it.guid }
         consecutiveFailures.keys.retainAll(available)
+        reportedFailureGuids.retainAll(available)
     }
 
     /** An explicit user choice always has priority over automatic failover. */
