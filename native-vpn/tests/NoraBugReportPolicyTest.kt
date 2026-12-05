@@ -4,6 +4,10 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraBugReportPolicyTest {
+    @Test fun reportPayloadSchemaMatchesReceiverContract() {
+        assertEquals(1, NoraBugReportPolicy.REPORT_SCHEMA)
+    }
+
     @Test fun onlyHttpsWithExactRecipientPath() {
         assertNotNull(NoraBugReportPolicy.endpoint("https://reports.example.org/v1/bug-reports"))
         for (invalid in listOf(
