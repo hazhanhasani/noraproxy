@@ -14,6 +14,7 @@ import android.os.Looper
  */
 internal class NoraSmartEngine {
     private val consecutiveFailures = mutableMapOf<String, Int>()
+    private val reportedFailureGuids = mutableSetOf<String>()
     private var lastAutomaticSwitchMs = Long.MIN_VALUE
     private var lastManualSelectionMs = Long.MIN_VALUE
 
@@ -21,7 +22,10 @@ internal class NoraSmartEngine {
     fun recordCompletedProbe(nodes: List<NoraNode>) {
         for (node in nodes) {
             when {
-                node.latencyMs > 0L -> consecutiveFailures.remove(node.guid)
+                node.latencyMs > 0L -> {
+                    consecutiveFailures.remove(node.guid)
+                    reportedFailureGuids.remove(node.guid)
+                }
                 node.latencyMs < 0L -> consecutiveFailures[node.guid] =
                     ((consecutiveFailures[node.guid] ?: 0) + 1).coerceAtMost(10)
             }
@@ -36,6 +40,13 @@ internal class NoraSmartEngine {
     fun networkChanged() {
         // Old-network failures must not be treated as evidence on the new network.
         consecutiveFailures.clear()
+        reportedFailureGuids.clear()
+    }
+
+    /** Report once when the active route crosses the repeated-failure threshold. */
+    fun shouldReportRepeatedFailure(guid: String, threshold: Int = 2): Boolean {
+        if (threshold < 1 || (consecutiveFailures[guid] ?: 0) < threshold) return false
+        return reportedFailureGuids.add(guid)
     }
 
     fun bestRoute(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
