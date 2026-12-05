@@ -35,7 +35,7 @@ internal object NoraBugReports {
     internal const val JOB_KIND = "nora_report_kind"
     internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
     internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
-    private const val SCHEMA = 2
+    private const val SCHEMA = 3
     private val lock = Any()
 
     // The pinned app runs WorkManager in :bg. AtomicFile protects integrity,
@@ -89,7 +89,7 @@ internal object NoraBugReports {
     /**
      * One explicit choice controls all reporting:
      * bounded error counts and the rotating daily receipt may use any connected
-     * network. Schema 2 deliberately asks old installs again.
+     * network. Schema 3 asks existing installs to review the expanded mobile-data scope.
      */
     suspend fun setConsent(context: Context, enabled: Boolean): Consent = withContext(Dispatchers.IO) {
         val endpoint = destination ?: return@withContext Consent()
