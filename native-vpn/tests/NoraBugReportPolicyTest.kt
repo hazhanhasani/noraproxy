@@ -21,10 +21,19 @@ class NoraBugReportPolicyTest {
         assertNull(NoraBugReportPolicy.issueEvent(null))
     }
 
-    @Test fun mobileConsentAndAcknowledgmentAreScoped() {
-        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = false, optedIn = true))
-        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = false))
-        assertTrue(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = true))
+    @Test fun errorReportsCanUseMeteredNetworksButDailyActivityIsScoped() {
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = false, dailyActivityMobileAllowed = false
+        ))
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = false, dailyActivityMobileAllowed = true
+        ))
+        assertFalse(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = true, dailyActivityMobileAllowed = false
+        ))
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = true, dailyActivityMobileAllowed = true
+        ))
         assertTrue(NoraBugReportPolicy.activityAcknowledged(202))
         for (status in listOf(200, 301, 400, 403, 429, 503)) {
             assertFalse(NoraBugReportPolicy.activityAcknowledged(status))
