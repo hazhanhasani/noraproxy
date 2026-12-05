@@ -35,6 +35,12 @@ internal data class NoraSessionClock(
 
     fun observeFailure(): NoraSessionClock = NoraSessionClock()
 
+    fun failedHandoff(nowMs: Long): Boolean {
+        val pending = handoff ?: return false
+        return pending.sawStop && nowMs >= pending.requestedAtMs &&
+            nowMs - pending.requestedAtMs >= HANDOFF_TIMEOUT_MS
+    }
+
     fun expireHandoff(nowMs: Long): NoraSessionClock {
         val pending = handoff ?: return this
         if (nowMs - pending.requestedAtMs < HANDOFF_TIMEOUT_MS) return this

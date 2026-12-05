@@ -46,6 +46,32 @@ class NoraSmartEngineTest {
         )?.guid)
     }
 
+    @Test fun repeatedActiveRouteFailureIsReportedOnceUntilRecovery() {
+        val smart = NoraSmartEngine()
+        val failed = listOf(node("active", "DE", -1), node("backup", "DE", 42))
+        smart.recordCompletedProbe(failed)
+        assertFalse(smart.shouldReportRepeatedFailure("active"))
+        smart.recordCompletedProbe(failed)
+        assertTrue(smart.shouldReportRepeatedFailure("active"))
+        assertFalse(smart.shouldReportRepeatedFailure("active"))
+
+        smart.recordCompletedProbe(listOf(node("active", "DE", 55), node("backup", "DE", 42)))
+        assertFalse(smart.shouldReportRepeatedFailure("active"))
+        smart.recordCompletedProbe(failed)
+        smart.recordCompletedProbe(failed)
+        assertTrue(smart.shouldReportRepeatedFailure("active"))
+    }
+
+    @Test fun networkChangeClearsFailureReportDebounce() {
+        val smart = NoraSmartEngine()
+        val failed = listOf(node("active", "DE", -1))
+        smart.recordCompletedProbe(failed)
+        smart.recordCompletedProbe(failed)
+        assertTrue(smart.shouldReportRepeatedFailure("active"))
+        smart.networkChanged()
+        assertFalse(smart.shouldReportRepeatedFailure("active"))
+    }
+
     @Test fun manualChoiceAndAutomaticSwitchPreventConnectionChurn() {
         val smart = NoraSmartEngine()
         val tested = listOf(node("bad", "DE", -1), node("backup", "DE", 42))

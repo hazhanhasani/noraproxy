@@ -8,6 +8,13 @@ on:
       - "tests/test_nora_report_receiver.py"
       - "tests/test_nora_activity_schema.py"
       - "native-vpn/NoraBugReportPolicy.kt"
+      - "native-vpn/NoraConnectionDiagnostics.kt"
+      - "native-vpn/NoraSmartEngine.kt"
+      - "native-vpn/NoraSessionClock.kt"
+      - "native-vpn/NoraMainScreen.kt"
+      - "native-vpn/tests/NoraBugReportPolicyTest.kt"
+      - "native-vpn/tests/NoraSmartEngineTest.kt"
+      - "native-vpn/tests/NoraSessionClockTest.kt"
       - "docs/bug-reports-worker/**"
       - ".github/workflows/bug-reports.yml"
   pull_request:
@@ -16,6 +23,13 @@ on:
       - "tests/test_nora_report_receiver.py"
       - "tests/test_nora_activity_schema.py"
       - "native-vpn/NoraBugReportPolicy.kt"
+      - "native-vpn/NoraConnectionDiagnostics.kt"
+      - "native-vpn/NoraSmartEngine.kt"
+      - "native-vpn/NoraSessionClock.kt"
+      - "native-vpn/NoraMainScreen.kt"
+      - "native-vpn/tests/NoraBugReportPolicyTest.kt"
+      - "native-vpn/tests/NoraSmartEngineTest.kt"
+      - "native-vpn/tests/NoraSessionClockTest.kt"
       - "docs/bug-reports-worker/**"
       - ".github/workflows/bug-reports.yml"
 
@@ -28,5 +42,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -p test_nora_report_receiver.py -v
-      - run: node --test docs/bug-reports-worker/activity.test.mjs
+      - run: node --test docs/bug-reports-worker/*.test.mjs
       - run: python3 -m unittest discover -s tests -p test_nora_activity_schema.py -v

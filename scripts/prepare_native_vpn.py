@@ -333,8 +333,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 235')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.35"')
+    replace(gradle, 'versionCode = 764', 'versionCode = 236')
+    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.36"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -481,7 +481,11 @@ dependencies {
             '        _noraSessionClock.value = pending\n'
             '        viewModelScope.launch {\n'
             '            noraDelay(NoraSessionClock.HANDOFF_TIMEOUT_MS)\n'
-            '            _noraSessionClock.update { it.expireHandoff(SystemClock.elapsedRealtime()) }\n'
+            '            val handoffCheckAt = SystemClock.elapsedRealtime()\n'
+            '            if (_noraSessionClock.value.failedHandoff(handoffCheckAt)) {\n'
+            '                recordNoraStartFailure(NoraConnectionIssue.AUTO_RECOVERY_FAILED)\n'
+            '            }\n'
+            '            _noraSessionClock.update { it.expireHandoff(handoffCheckAt) }\n'
             '        }\n'
             '        return true\n'
             '    }\n')

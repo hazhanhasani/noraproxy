@@ -14,6 +14,7 @@ import android.os.Looper
  */
 internal class NoraSmartEngine {
     private val consecutiveFailures = mutableMapOf<String, Int>()
+    private val reportedFailureGuids = mutableSetOf<String>()
     private var lastAutomaticSwitchMs = Long.MIN_VALUE
     private var lastManualSelectionMs = Long.MIN_VALUE
 
@@ -21,7 +22,10 @@ internal class NoraSmartEngine {
     fun recordCompletedProbe(nodes: List<NoraNode>) {
         for (node in nodes) {
             when {
-                node.latencyMs > 0L -> consecutiveFailures.remove(node.guid)
+                node.latencyMs > 0L -> {
+                    consecutiveFailures.remove(node.guid)
+                    reportedFailureGuids.remove(node.guid)
+                }
                 node.latencyMs < 0L -> consecutiveFailures[node.guid] =
                     ((consecutiveFailures[node.guid] ?: 0) + 1).coerceAtMost(10)
             }
@@ -29,6 +33,7 @@ internal class NoraSmartEngine {
         // Do not retain obsolete outcomes after the set of tested routes changes.
         val available = nodes.mapTo(hashSetOf()) { it.guid }
         consecutiveFailures.keys.retainAll(available)
+        reportedFailureGuids.retainAll(available)
     }
 
     /** An explicit user choice always has priority over automatic failover. */
@@ -36,6 +41,13 @@ internal class NoraSmartEngine {
     fun networkChanged() {
         // Old-network failures must not be treated as evidence on the new network.
         consecutiveFailures.clear()
+        reportedFailureGuids.clear()
+    }
+
+    /** Report once when the active route crosses the repeated-failure threshold. */
+    fun shouldReportRepeatedFailure(guid: String, threshold: Int = 2): Boolean {
+        if (threshold < 1 || (consecutiveFailures[guid] ?: 0) < threshold) return false
+        return reportedFailureGuids.add(guid)
     }
 
     fun bestRoute(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
@@ -84,7 +96,7 @@ internal object NoraTransportSelection {
 
 internal class NoraNetworkObserver(
     context: Context,
-    private val onTransportChanged: () -> Unit
+    private val onTransportChanged: (previous: String?, next: String?) -> Unit
 ) {
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val main = Handler(Looper.getMainLooper())
@@ -99,7 +111,7 @@ internal class NoraNetworkObserver(
         val next = NoraTransportSelection.preferred(networkTransports.values)
         val previous = previousTransport
         previousTransport = next
-        if (previous != null && next != null && previous != next) onTransportChanged()
+        if (previous != next) onTransportChanged(previous, next)
     }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
