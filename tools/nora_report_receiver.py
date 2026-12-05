@@ -14,6 +14,7 @@ MAX_BYTES = 2048
 CODES = frozenset({
     "native_start_failed", "preparation_failed", "confirmation_timeout",
     "invalid_configuration", "process_crash", "process_native_crash", "process_anr",
+    "active_route_probe_failed", "underlying_network_lost", "auto_recovery_failed",
 })
 FIELDS = {"schema", "batch", "app_version", "android_api", "events"}
 
