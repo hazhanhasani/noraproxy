@@ -62,6 +62,18 @@ class ReportReceiverTests(unittest.TestCase):
         self.assertEqual(self.call(QUERY_STRING="x=1"), 404)
         self.assertEqual(self.app.summary(), [])
 
+    def test_new_health_diagnostics_are_accepted_as_aggregate_counts(self):
+        report = {**self.report, "batch": "c" * 32, "events": {
+            "active_route_probe_failed": 1,
+            "underlying_network_lost": 2,
+            "auto_recovery_failed": 1,
+        }}
+        self.assertEqual(self.call(report), 202)
+        self.assertEqual(
+            {row[3]: row[4] for row in self.app.summary()},
+            {"active_route_probe_failed": 1, "underlying_network_lost": 2, "auto_recovery_failed": 1}
+        )
+
     def test_rate_limit_does_not_double_count_pending_batches(self):
         self.assertEqual(self.call(), 202)
         later = {**self.report, "batch": "b" * 32}
