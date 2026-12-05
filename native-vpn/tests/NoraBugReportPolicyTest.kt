@@ -4,6 +4,10 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraBugReportPolicyTest {
+    @Test fun reportPayloadSchemaMatchesReceiverContract() {
+        assertEquals(1, NoraBugReportPolicy.REPORT_SCHEMA)
+    }
+
     @Test fun onlyHttpsWithExactRecipientPath() {
         assertNotNull(NoraBugReportPolicy.endpoint("https://reports.example.org/v1/bug-reports"))
         for (invalid in listOf(
@@ -21,10 +25,19 @@ class NoraBugReportPolicyTest {
         assertNull(NoraBugReportPolicy.issueEvent(null))
     }
 
-    @Test fun mobileConsentAndAcknowledgmentAreScoped() {
-        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = false, optedIn = true))
-        assertFalse(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = false))
-        assertTrue(NoraBugReportPolicy.mayUseMetered(isActivity = true, optedIn = true))
+    @Test fun errorReportsCanUseMeteredNetworksButDailyActivityIsScoped() {
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = false, dailyActivityMobileAllowed = false
+        ))
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = false, dailyActivityMobileAllowed = true
+        ))
+        assertFalse(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = true, dailyActivityMobileAllowed = false
+        ))
+        assertTrue(NoraBugReportPolicy.mayUseMeteredNetwork(
+            isDailyActivity = true, dailyActivityMobileAllowed = true
+        ))
         assertTrue(NoraBugReportPolicy.activityAcknowledged(202))
         for (status in listOf(200, 301, 400, 403, 429, 503)) {
             assertFalse(NoraBugReportPolicy.activityAcknowledged(status))

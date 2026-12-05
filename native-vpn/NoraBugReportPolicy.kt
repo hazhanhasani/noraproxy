@@ -14,6 +14,7 @@ internal enum class NoraBugEvent(val code: String) {
 
 internal object NoraBugReportPolicy {
     const val PATH = "/v1/bug-reports"
+    const val REPORT_SCHEMA = 1
     const val MAX_PER_EVENT = 8
     const val TTL_MS = 48L * 60L * 60L * 1000L
     const val MAX_BYTES = 2048
@@ -47,7 +48,9 @@ internal object NoraBugReportPolicy {
         created > 0L && now >= created && now - created < TTL_MS
 
     fun increment(count: Int): Int = (count.coerceIn(0, MAX_PER_EVENT) + 1).coerceAtMost(MAX_PER_EVENT)
-    fun mayUseMetered(isActivity: Boolean, optedIn: Boolean): Boolean = isActivity && optedIn
+    /** Error batches use any connected network; daily receipts need their mobile-data grant. */
+    fun mayUseMeteredNetwork(isDailyActivity: Boolean, dailyActivityMobileAllowed: Boolean): Boolean =
+        !isDailyActivity || dailyActivityMobileAllowed
     fun activityAcknowledged(status: Int): Boolean = status == 202
     fun retryable(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
 }

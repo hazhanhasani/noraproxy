@@ -31,11 +31,12 @@ import org.json.JSONObject
 
 /** Device-private bounded queue; the only outbound type is an allowlisted count batch. */
 internal object NoraBugReports {
-    private const val WORK = "nora_optional_bug_reports_v1"
+    private const val WORK = "nora_optional_bug_reports_v2"
+    private const val LEGACY_WORK = "nora_optional_bug_reports_v1"
     internal const val JOB_KIND = "nora_report_kind"
     internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
     internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
-    private const val SCHEMA = 2
+    private const val CONSENT_SCHEMA = 3
     private val lock = Any()
 
     // The pinned app runs WorkManager in :bg. AtomicFile protects integrity,
@@ -73,7 +74,7 @@ internal object NoraBugReports {
     }
 
     private fun samePolicy(value: JSONObject): Boolean = destination != null &&
-        value.optInt("policy") == SCHEMA && value.optString("recipient") == destination.toString()
+        value.optInt("policy") == CONSENT_SCHEMA && value.optString("recipient") == destination.toString()
 
     private fun grant(value: JSONObject): Long =
         if (samePolicy(value)) value.optLong("granted_at", 0L) else 0L
@@ -88,8 +89,8 @@ internal object NoraBugReports {
 
     /**
      * One explicit choice controls all reporting:
-     * bounded error counts stay unmetered; one rotating daily activity receipt
-     * may use Wi-Fi or mobile data. Schema 2 deliberately asks old installs again.
+     * bounded error counts and the rotating daily receipt may use any connected
+     * network. Schema 3 asks existing installs to review the expanded mobile-data scope.
      */
     suspend fun setConsent(context: Context, enabled: Boolean): Consent = withContext(Dispatchers.IO) {
         val endpoint = destination ?: return@withContext Consent()
@@ -97,14 +98,17 @@ internal object NoraBugReports {
         transaction(context) {
             if (!enabled) file(context).delete() // Clear pending events and old daily receipts.
             save(context, JSONObject()
-                .put("policy", SCHEMA)
+                .put("policy", CONSENT_SCHEMA)
                 .put("recipient", endpoint.toString())
                 .put("granted_at", if (enabled) System.currentTimeMillis() else 0L)
                 .put("daily_activity", scope.dailyActivity)
                 .put("activity_mobile", scope.mobileDailyActivity))
         }
+        val manager = RemoteWorkManager.getInstance(context)
+        // Old v1 error work was constrained to unmetered networks; do not let it
+        // hold the new connected-network request behind its obsolete constraint.
+        manager.cancelUniqueWork(LEGACY_WORK)
         if (!enabled) {
-            val manager = RemoteWorkManager.getInstance(context)
             manager.cancelUniqueWork(WORK)
             manager.cancelUniqueWork(ACTIVITY_WIFI)
             manager.cancelUniqueWork(ACTIVITY_MOBILE)
@@ -212,8 +216,10 @@ internal object NoraBugReports {
     }
 
     private fun enqueue(context: Context, kind: String = WORK) {
-        val network = if (NoraBugReportPolicy.mayUseMetered(kind != WORK, kind == ACTIVITY_MOBILE))
-            NetworkType.CONNECTED else NetworkType.UNMETERED
+        val network = if (NoraBugReportPolicy.mayUseMeteredNetwork(
+                isDailyActivity = kind != WORK,
+                dailyActivityMobileAllowed = kind == ACTIVITY_MOBILE
+            )) NetworkType.CONNECTED else NetworkType.UNMETERED
         val constraints = Constraints.Builder().setRequiredNetworkType(network).build()
         val request = OneTimeWorkRequestBuilder<NoraBugReportWorker>()
             .setInputData(workDataOf(JOB_KIND to kind))
@@ -235,7 +241,7 @@ internal object NoraBugReports {
             if (!value.optBoolean("daily_activity") || value.optBoolean("activity_mobile") != mobile ||
                 value.optLong("activity_day", -1L) != today || value.optBoolean("activity_delivered") ||
                 nonce.length != 32) return@transaction null
-            val payload = JSONObject().put("schema", 1).put("day", today).put("nonce", nonce)
+            val payload = JSONObject().put("schema", NoraBugReportPolicy.REPORT_SCHEMA).put("day", today).put("nonce", nonce)
             return@transaction Dispatch(authorized, payload.toString(), nonce, today, mobile)
         }
         val previous = value.optJSONObject("inflight")
@@ -256,7 +262,7 @@ internal object NoraBugReports {
             return@transaction null
         }
         val batch = UUID.randomUUID().toString().replace("-", "")
-        val payload = JSONObject().put("schema", SCHEMA).put("batch", batch)
+        val payload = JSONObject().put("schema", NoraBugReportPolicy.REPORT_SCHEMA).put("batch", batch)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("android_api", Build.VERSION.SDK_INT)
             .put("events", events)
