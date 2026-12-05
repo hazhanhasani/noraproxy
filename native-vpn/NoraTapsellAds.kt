@@ -141,10 +141,10 @@ class NoraTapsellAds(private val activity: Activity?) {
     }
 
     /**
-     * Called only after the user-requested actual VPN state change. Never
-     * postpones a necessary disconnect or Android system navigation.
+     * Called only after a user-requested VPN connection succeeds.
+     * Disconnects and Android system navigation are never gated by advertising.
      */
-    fun onVpnOperationCompleted(): Unit = onMain {
+    fun onVpnConnected(): Unit = onMain {
         if (!configured || stopped || showing) return@onMain
         val adId = readyAd
         readyAd = null
