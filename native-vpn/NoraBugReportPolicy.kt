@@ -9,7 +9,10 @@ internal enum class NoraBugEvent(val code: String) {
     InvalidConfig("invalid_configuration"),
     Crash("process_crash"),
     NativeCrash("process_native_crash"),
-    Anr("process_anr")
+    Anr("process_anr"),
+    ActiveRouteProbeFailed("active_route_probe_failed"),
+    UnderlyingNetworkLost("underlying_network_lost"),
+    AutoRecoveryFailed("auto_recovery_failed")
 }
 
 internal object NoraBugReportPolicy {
@@ -41,7 +44,10 @@ internal object NoraBugReportPolicy {
         NoraConnectionIssue.PREPARATION_FAILED -> NoraBugEvent.Prepare
         NoraConnectionIssue.CONFIRMATION_TIMEOUT -> NoraBugEvent.Timeout
         NoraConnectionIssue.INVALID_CONFIG -> NoraBugEvent.InvalidConfig
-        else -> null // A denied permission or a missing subscription is not an app fault.
+        NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED -> NoraBugEvent.ActiveRouteProbeFailed
+        NoraConnectionIssue.UNDERLYING_NETWORK_LOST -> NoraBugEvent.UnderlyingNetworkLost
+        NoraConnectionIssue.AUTO_RECOVERY_FAILED -> NoraBugEvent.AutoRecoveryFailed
+        else -> null // User permission decisions and missing subscriptions are not app faults.
     }
 
     fun isRecent(created: Long, now: Long): Boolean =
