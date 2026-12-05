@@ -36,7 +36,7 @@ internal object NoraBugReports {
     internal const val JOB_KIND = "nora_report_kind"
     internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
     internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
-    private const val SCHEMA = 3
+    private const val CONSENT_SCHEMA = 3
     private val lock = Any()
 
     // The pinned app runs WorkManager in :bg. AtomicFile protects integrity,
@@ -74,7 +74,7 @@ internal object NoraBugReports {
     }
 
     private fun samePolicy(value: JSONObject): Boolean = destination != null &&
-        value.optInt("policy") == SCHEMA && value.optString("recipient") == destination.toString()
+        value.optInt("policy") == CONSENT_SCHEMA && value.optString("recipient") == destination.toString()
 
     private fun grant(value: JSONObject): Long =
         if (samePolicy(value)) value.optLong("granted_at", 0L) else 0L
@@ -98,7 +98,7 @@ internal object NoraBugReports {
         transaction(context) {
             if (!enabled) file(context).delete() // Clear pending events and old daily receipts.
             save(context, JSONObject()
-                .put("policy", SCHEMA)
+                .put("policy", CONSENT_SCHEMA)
                 .put("recipient", endpoint.toString())
                 .put("granted_at", if (enabled) System.currentTimeMillis() else 0L)
                 .put("daily_activity", scope.dailyActivity)
@@ -262,7 +262,7 @@ internal object NoraBugReports {
             return@transaction null
         }
         val batch = UUID.randomUUID().toString().replace("-", "")
-        val payload = JSONObject().put("schema", SCHEMA).put("batch", batch)
+        val payload = JSONObject().put("schema", NoraBugReportPolicy.REPORT_SCHEMA).put("batch", batch)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("android_api", Build.VERSION.SDK_INT)
             .put("events", events)
