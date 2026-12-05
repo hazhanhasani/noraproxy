@@ -35,7 +35,7 @@ internal object NoraBugReports {
     internal const val JOB_KIND = "nora_report_kind"
     internal const val ACTIVITY_WIFI = "nora_daily_activity_wifi"
     internal const val ACTIVITY_MOBILE = "nora_daily_activity_mobile"
-    private const val SCHEMA = 1
+    private const val SCHEMA = 2
     private val lock = Any()
 
     // The pinned app runs WorkManager in :bg. AtomicFile protects integrity,
@@ -47,7 +47,7 @@ internal object NoraBugReports {
     }
     val destination: URI? = NoraBugReportPolicy.endpoint(BuildConfig.NORA_BUG_REPORT_ENDPOINT)
 
-    data class Consent(val answered: Boolean = false, val enabled: Boolean = false, val activity: Boolean = false, val activityMobile: Boolean = false)
+    data class Consent(val answered: Boolean = false, val enabled: Boolean = false)
     internal data class Dispatch(val grant: Long, val body: String, val batch: String, val activityDay: Long? = null, val activityMobile: Boolean = false)
 
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "nora-bug-report-v1.json"))
@@ -82,50 +82,40 @@ internal object NoraBugReports {
         if (destination == null) return@withContext Consent()
         transaction(context) {
             val value = state(context)
-            Consent(answered = samePolicy(value), enabled = grant(value) > 0L, activity = grant(value) > 0L && value.optBoolean("daily_activity"),
-                activityMobile = grant(value) > 0L && value.optBoolean("daily_activity") && value.optBoolean("activity_mobile"))
+            Consent(answered = samePolicy(value), enabled = grant(value) > 0L)
         }
     }
 
+    /**
+     * One explicit choice controls all reporting:
+     * bounded error counts stay unmetered; one rotating daily activity receipt
+     * may use Wi-Fi or mobile data. Schema 2 deliberately asks old installs again.
+     */
     suspend fun setConsent(context: Context, enabled: Boolean): Consent = withContext(Dispatchers.IO) {
         val endpoint = destination ?: return@withContext Consent()
+        val scope = NoraBugReportPolicy.reportingScope(enabled)
         transaction(context) {
-            if (!enabled) file(context).delete() // Remove every pending event before blocking future sends.
-            save(context, JSONObject().put("policy", SCHEMA).put("recipient", endpoint.toString())
-                .put("granted_at", if (enabled) System.currentTimeMillis() else 0L))
+            if (!enabled) file(context).delete() // Clear pending events and old daily receipts.
+            save(context, JSONObject()
+                .put("policy", SCHEMA)
+                .put("recipient", endpoint.toString())
+                .put("granted_at", if (enabled) System.currentTimeMillis() else 0L)
+                .put("daily_activity", scope.dailyActivity)
+                .put("activity_mobile", scope.mobileDailyActivity))
         }
         if (!enabled) {
             val manager = RemoteWorkManager.getInstance(context)
             manager.cancelUniqueWork(WORK)
             manager.cancelUniqueWork(ACTIVITY_WIFI)
             manager.cancelUniqueWork(ACTIVITY_MOBILE)
+        } else {
+            // The consent dialog may have appeared after ON_START; schedule today's receipt now.
+            onForeground(context)
         }
         Consent(answered = true, enabled = enabled)
     }
 
     private fun utcDay(now: Long = System.currentTimeMillis()): Long = now / 86_400_000L
-
-    suspend fun setActivityConsent(context: Context, enabled: Boolean, mobile: Boolean = false): Consent {
-        val result = withContext(Dispatchers.IO) {
-            transaction(context) {
-                val value = state(context)
-                if (grant(value) <= 0L) return@transaction Consent(answered = samePolicy(value))
-                value.put("daily_activity", enabled).put("activity_mobile", enabled && mobile)
-                if (!enabled) {
-                    value.remove("activity_day")
-                    value.remove("activity_nonce")
-                    value.remove("activity_delivered")
-                }
-                save(context, value)
-                Consent(answered = true, enabled = true, activity = enabled, activityMobile = enabled && mobile)
-            }
-        }
-        val manager = RemoteWorkManager.getInstance(context)
-        if (!result.activityMobile) manager.cancelUniqueWork(ACTIVITY_MOBILE)
-        if (!result.activity || result.activityMobile) manager.cancelUniqueWork(ACTIVITY_WIFI)
-        if (result.activity) onForeground(context)
-        return result
-    }
 
     private fun pruneExpired(value: JSONObject, now: Long): Boolean {
         var changed = false

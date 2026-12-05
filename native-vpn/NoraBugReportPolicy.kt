@@ -18,6 +18,17 @@ internal object NoraBugReportPolicy {
     const val TTL_MS = 48L * 60L * 60L * 1000L
     const val MAX_BYTES = 2048
 
+    data class ReportingScope(
+        val dailyActivity: Boolean,
+        val mobileDailyActivity: Boolean
+    )
+
+    /** A single explicit report consent covers both diagnostics and daily active counts. */
+    fun reportingScope(enabled: Boolean) = ReportingScope(
+        dailyActivity = enabled,
+        mobileDailyActivity = enabled
+    )
+
     fun endpoint(value: String): URI? = runCatching { URI(value) }.getOrNull()?.takeIf {
         it.scheme == "https" && !it.host.isNullOrBlank() && it.port in listOf(-1, 443) &&
             it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null &&

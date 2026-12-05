@@ -42,4 +42,14 @@ class NoraBugReportPolicyTest {
         assertFalse(NoraBugReportPolicy.retryable(307))
         assertFalse(NoraBugReportPolicy.retryable(400))
     }
+
+    @Test fun oneReportConsentIncludesDailyCountsAndMobileData() {
+        val enabled = NoraBugReportPolicy.reportingScope(true)
+        assertTrue(enabled.dailyActivity)
+        assertTrue(enabled.mobileDailyActivity)
+
+        val disabled = NoraBugReportPolicy.reportingScope(false)
+        assertFalse(disabled.dailyActivity)
+        assertFalse(disabled.mobileDailyActivity)
+    }
 }

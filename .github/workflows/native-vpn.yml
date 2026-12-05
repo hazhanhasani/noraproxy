@@ -208,7 +208,7 @@ jobs:
           grep -q 'detectHorizontalDragGestures' "$MAIN"
           grep -q 'nora_status' upstream/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
           test -s upstream/V2rayNG/app/src/main/res/drawable/nora_status.xml
-          grep -q 'tapsell.onVpnOperationCompleted()' "$MAIN"
+          grep -q 'tapsell.onVpnConnected()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraTapsellAds.kt
           grep -q NORA_TAPSELL_ENABLED upstream/V2rayNG/app/build.gradle.kts
           grep -q ir.tapsell.mediation.AUTO_INIT upstream/V2rayNG/app/src/main/AndroidManifest.xml
