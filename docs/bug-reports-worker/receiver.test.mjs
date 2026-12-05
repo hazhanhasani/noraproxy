@@ -10,11 +10,11 @@ const REQUIRED = [
 function mockDb(names = REQUIRED) {
   return {
     prepare(sql) {
-      assert.match(sql, /sqlite_master/);
       let bound = [];
       return {
         bind(...values) { bound = values; return this; },
         async all() {
+          assert.match(sql, /sqlite_master/);
           assert.deepEqual(bound, REQUIRED);
           return { results: names.map(name => ({ name })) };
         }
