@@ -58,6 +58,34 @@
       "sha": "9f212545d4b0575d669487e4e63a22ccd62f8d1e",
       "title": "به‌روزرسانی از داخل اپ",
       "enabled": true
+    },
+    {
+      "id": "github-noraproxy-subscription-identity",
+      "file": "noraproxy-subscription-identity.webp",
+      "sha": "2aa5dd6ee3911854959a100975d55e70396f5c71",
+      "title": "تبلیغات NoraProxy",
+      "enabled": true
+    },
+    {
+      "id": "github-noraproxy-smart-routing",
+      "file": "noraproxy-smart-routing.webp",
+      "sha": "806afda42a894211aa3f779755d526798789db9c",
+      "title": "تبلیغات NoraProxy",
+      "enabled": true
+    },
+    {
+      "id": "github-noraproxy-quick-settings",
+      "file": "noraproxy-quick-settings.webp",
+      "sha": "5c28c8b7be77bf7fbc0fd2a25b09b29b12178ef2",
+      "title": "تبلیغات NoraProxy",
+      "enabled": true
+    },
+    {
+      "id": "github-noraproxy-connection-widget",
+      "file": "noraproxy-connection-widget.webp",
+      "sha": "9280d75400122ddb7abcb664506169583e38024e",
+      "title": "تبلیغات NoraProxy",
+      "enabled": true
     }
   ]
 }
