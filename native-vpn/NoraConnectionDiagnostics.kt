@@ -65,19 +65,26 @@ internal object NoraConnectionDiagnostics {
      * No free text, identifiers, destination details or logs can enter this report.
      * An absent/zero sample is not interpreted as an unsuccessful measurement.
      */
-    fun report(issue: NoraConnectionIssue?, phase: NoraConnectionPhase, completedProbeMs: Long?): String {
+    fun report(
+        issue: NoraConnectionIssue?,
+        phase: NoraConnectionPhase,
+        completedProbeMs: Long?,
+        network: NoraNetworkSnapshot? = null
+    ): String {
         val probe = when {
             completedProbeMs == null || completedProbeMs == 0L -> "نتیجهٔ معتبر ثبت نشده"
             completedProbeMs in 1L..120_000L -> "${completedProbeMs} میلی‌ثانیه"
             completedProbeMs < 0L -> "سنجش موفق نبود؛ علت مشخص نشده"
             else -> "نتیجه خارج از بازهٔ گزارش"
         }
-        return listOf(
+        val lines = mutableListOf(
             "NoraProxy | گزارش اتصال",
             "وضعیت: ${phase.statusLabel}",
             "مشکل ثبت‌شده: ${issue?.title ?: "موردی ثبت نشده"}",
             "کد: ${issue?.code ?: "none"}",
             "آخرین سنجش مسیر: $probe"
-        ).joinToString("\n")
+        )
+        network?.let { lines += it.reportLines() }
+        return lines.joinToString("\n")
     }
 }
