@@ -638,6 +638,28 @@ fun MainScreen(
         if (appVisible) networkObserver.start()
         onDispose { networkObserver.stop() }
     }
+
+    var connectionHistoryInitialized by remember { mutableStateOf(false) }
+    var previousHistoryRunning by remember { mutableStateOf(appState.isRunning) }
+    var previousHistoryGuid by remember { mutableStateOf(appState.selectedGuid) }
+    var previousHistoryTransport by remember { mutableStateOf(networkTransport) }
+    LaunchedEffect(appState.isRunning, appState.selectedGuid, networkTransport) {
+        if (connectionHistoryInitialized) {
+            val event = when {
+                !previousHistoryRunning && appState.isRunning -> "connected"
+                previousHistoryRunning && !appState.isRunning -> "disconnected"
+                appState.isRunning && previousHistoryGuid != appState.selectedGuid -> "route_changed"
+                appState.isRunning && previousHistoryTransport != networkTransport &&
+                    networkTransport != "unknown" -> "network_changed"
+                else -> null
+            }
+            if (event != null) recordConnectionEvent(event)
+        }
+        connectionHistoryInitialized = true
+        previousHistoryRunning = appState.isRunning
+        previousHistoryGuid = appState.selectedGuid
+        previousHistoryTransport = networkTransport
+    }
     // Completed real Xray batches become local, transport-specific quality samples.
     LaunchedEffect(completedProbe, appState.selectedGroupId, networkTransport) {
         val probe = completedProbe ?: return@LaunchedEffect
