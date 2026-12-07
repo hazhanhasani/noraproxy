@@ -45,7 +45,7 @@ The native upstream Android source is compiled into the standalone NoraProxy APK
 
 ## Build and release gates
 
-1. **Generated-source checks:** verify the pinned SHA, protected native VPN files, Nora app ID, manifest entries, tile icon/label, four flavor-specific shortcut targets (`app.noraproxy` / `app.noraproxy.fdroid`), and the advanced-hub destinations.
+1. **Generated-source checks:** verify the pinned SHA, protected native VPN files, Nora app ID, manifest entries, tile icon/label, four flavor-specific shortcut targets (`app.noraproxy` / `app.noraproxy.fdroid`) and F-Droid launcher label, and the advanced-hub destinations.
 2. **Build and tests:** build the native Android APK and run routing, subscription, refresh, Nora policy and signing-overlay tests.
 3. **Physical-device matrix:** current Android phone plus an older supported API; Wi-Fi and mobile data; RTL and LTR; large font and TalkBack; VPN permission allow/deny; app process recreation; tile/widget/shortcut/Tasker/boot; root only on a rooted test device.
 4. **Traffic verification:** use controlled endpoints to verify DNS, IPv4/IPv6, per-app policy, direct/proxy/block rules, selected egress and network handoff.
