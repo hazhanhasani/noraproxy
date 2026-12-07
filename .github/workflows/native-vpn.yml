@@ -242,6 +242,12 @@ jobs:
           grep -Fq 'هدف انتخاب خودکار' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSelectionGoal.kt
           test -f upstream/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/NoraSelectionGoalTest.kt
+          IDENTITY_MANAGER="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/handler/AngConfigManager.kt"
+          grep -Fq 'NoraSubscriptionIdentity.requestHeaders(url, it.subscription.requestHeaders)' "$IDENTITY_MANAGER"
+          test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSubscriptionIdentity.kt
+          grep -Fq 'x-hwid' upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSubscriptionIdentity.kt
+          grep -Fq 'fromStored(group.subscription.usageInfo)' native-vpn/NoraMainScreen.kt
+          ! grep -Fq 'openConnection()' native-vpn/NoraSubscriptionUsage.kt
           grep -Fq 'محافظت در برابر نشت ترافیک' "$MAIN"
           grep -Fq 'ipleak.net' "$MAIN"
           grep -Fq 'Settings.ACTION_VPN_SETTINGS' "$MAIN"

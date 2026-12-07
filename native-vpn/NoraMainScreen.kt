@@ -122,14 +122,9 @@ import com.v2ray.ang.ui.mobile.main.component.MainDestination
 import com.v2ray.ang.util.QRCodeDecoder
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -241,6 +236,7 @@ fun MainScreen(
         context.getSharedPreferences("nora_smart_engine", android.content.Context.MODE_PRIVATE)
     }
     var smartMode by remember { mutableStateOf(smartPreferences.getBoolean("smart_mode", true)) }
+    var sendSubscriptionHwid by remember { mutableStateOf(NoraSubscriptionIdentity.isEnabled()) }
     var selectionGoal by remember {
         mutableStateOf(NoraSelectionGoal.fromStorage(smartPreferences.getString("selection_goal", null)))
     }
@@ -546,21 +542,17 @@ fun MainScreen(
     }
     var usageByGroup by remember { mutableStateOf<Map<String, NoraSubscriptionUsage>>(emptyMap()) }
     var usageRefresh by remember { mutableIntStateOf(0) }
-    // Load fresh quota/expiry for ALL enabled remote groups, not only the selected one.
+    // Quota/expiry comes from the same provider response used for subscription refresh.
+    // Never issue a separate direct request from the app process.
     LaunchedEffect(subscriptions, usageRefresh) {
-        val targets = subscriptions.filter { it.subscription.enabled && it.subscription.url.isNotBlank() }
-        coroutineScope {
-            val limiter = Semaphore(4)
-            val updates = targets.map { group ->
-                async(Dispatchers.IO) {
-                    group.guid to limiter.withPermit {
-                        NoraSubscriptionUsageReader.fetch(group.subscription.url)
-                    }
+        usageByGroup = withContext(Dispatchers.IO) {
+            MmkvManager.decodeSubscriptions()
+                .filter { it.subscription.enabled && it.subscription.url.isNotBlank() }
+                .mapNotNull { group ->
+                    NoraSubscriptionUsageReader.fromStored(group.subscription.usageInfo)
+                        ?.let { group.guid to it }
                 }
-            }.awaitAll().mapNotNull { (id, info) -> info?.let { id to it } }.toMap()
-            usageByGroup = usageByGroup.filterKeys { id ->
-                targets.any { it.guid == id }
-            } + updates
+                .toMap()
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1572,6 +1564,45 @@ fun MainScreen(
                                                 Toast.makeText(context, "مرورگری برای اجرای آزمون پیدا نشد", Toast.LENGTH_LONG).show()
                                             }
                                         }) { Text("اجرای آزمون در مرورگر", color = cyan) }
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                        NoraSettingsToggleRow(
+                                            "شناسهٔ اختصاصی اشتراک",
+                                            "شناسهٔ تصادفی و جداگانه برای هر دامنه؛ فقط هنگام به‌روزرسانی اشتراک HTTPS",
+                                            sendSubscriptionHwid,
+                                            onChange = { enabled ->
+                                                sendSubscriptionHwid = enabled
+                                                if (!NoraSubscriptionIdentity.setEnabled(enabled)) {
+                                                    sendSubscriptionHwid = !enabled
+                                                    Toast.makeText(context, "ذخیرهٔ تنظیم شناسه انجام نشد", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                        Text(
+                                            "IMEI، Android ID یا شناسهٔ سخت‌افزاری ارسال نمی‌شود. ارائه‌دهنده می‌تواند این شناسه را برای محدودیت تعداد دستگاه استفاده کند.",
+                                            color = muted, fontSize = 11.sp
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                val saved = NoraSubscriptionIdentity.reset()
+                                                Toast.makeText(
+                                                    context,
+                                                    if (saved) "شناسه‌های اشتراک بازنشانی شدند؛ از به‌روزرسانی بعدی اعمال می‌شوند"
+                                                    else "بازنشانی شناسه‌ها انجام نشد",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            },
+                                            enabled = sendSubscriptionHwid
+                                        ) { Text("بازنشانی شناسه‌ها", color = cyan) }
+                                        Text(
+                                            "User-Agent و سرآیندهای سفارشی هر اشتراک از مدیریت پیشرفتهٔ پروفایل‌ها قابل تنظیم‌اند.",
+                                            color = muted, fontSize = 11.sp
+                                        )
                                     }
                                 }
                             }
