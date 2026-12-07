@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 2dust/v2rayNG
-          ref: 376aaf6685cb5d301c234ab85049436cc8c2f372
+          ref: bf6e1161e705c58d18dbe2f68649691aeba95aba
           path: upstream
           submodules: recursive
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
         id: hev
         with:
           path: upstream/libs
-          key: noraproxy-hevtun-2.4.4-ndk30-v1
+          key: noraproxy-hevtun-2.4.5-bf6e116-ndk30-v1
 
       - name: Build native hev tunnel
         if: steps.hev.outputs.cache-hit != 'true'
@@ -208,6 +208,19 @@ jobs:
           grep -q 'detectHorizontalDragGestures' "$MAIN"
           grep -q 'nora_status' upstream/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
           test -s upstream/V2rayNG/app/src/main/res/drawable/nora_status.xml
+          # The inherited Quick Settings tile is Nora-branded, but still uses
+          # upstream's tested start/stop path and state broadcasts.
+          QSTILE="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/service/QSTileService.kt"
+          grep -Fq 'Icon.createWithResource(applicationContext, R.drawable.nora_status)' "$QSTILE"
+          grep -Fq 'qsTile?.label = getString(R.string.app_name)' "$QSTILE"
+          ! grep -Fq 'CoreServiceManager.getRunningServerName()' "$QSTILE"
+          grep -Fq 'LauncherManager.startServiceFromToggle(this)' "$QSTILE"
+          grep -Fq 'LauncherManager.stopService(this)' "$QSTILE"
+          grep -Fq 'android:name=".service.QSTileService"' "$MANIFEST"
+          grep -Fq 'android:icon="@drawable/nora_status"' "$MANIFEST"
+          grep -Fq 'android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"' "$MANIFEST"
+          grep -Fq '<string name="app_tile_name">NoraProxy</string>' upstream/V2rayNG/app/src/main/res/values/strings.xml
+          grep -Fq '<string name="app_tile_name">NoraProxy</string>' upstream/V2rayNG/app/src/main/res/values-fa/strings.xml
           grep -q 'tapsell.onVpnConnected()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraTapsellAds.kt
           grep -q NORA_TAPSELL_ENABLED upstream/V2rayNG/app/build.gradle.kts
