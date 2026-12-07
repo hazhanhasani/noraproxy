@@ -12,7 +12,26 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
 
-/** Nora-branded home-screen widget with live connection and active-profile status. */
+/** Publishes a privacy-minimal snapshot from Nora's foreground UI to the widget. */
+object NoraWidgetSnapshot {
+    const val ACTION_UPDATE = "app.noraproxy.action.WIDGET_SNAPSHOT"
+
+    fun publish(context: Context, connected: Boolean, serverName: String, pingMs: Long?) {
+        context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE).edit()
+            .putBoolean("connected", connected)
+            .putString("server_name", serverName.take(42))
+            .putLong("ping_ms", pingMs?.takeIf { it > 0L } ?: -1L)
+            .apply()
+        context.sendBroadcast(
+            Intent(context, WidgetProvider::class.java).apply {
+                action = ACTION_UPDATE
+                putExtra("connected", connected)
+            }
+        )
+    }
+}
+
+/** Nora-branded home-screen widget with live connection, profile and measured ping. */
 class WidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
@@ -40,12 +59,17 @@ class WidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         views.setOnClickPendingIntent(R.id.layout_switch, pending)
+        val snapshot = context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
+        val pingMs = snapshot.getLong("ping_ms", -1L)
         views.setTextViewText(
             R.id.widget_connection_state,
-            if (isRunning) "متصل" else "قطع"
+            if (isRunning) {
+                if (pingMs > 0L) "متصل · ${pingMs}ms" else "متصل"
+            } else "قطع"
         )
         val activeName = if (isRunning) {
             runCatching { CoreServiceManager.getRunningServerName() }.getOrDefault("").trim()
+                .ifBlank { snapshot.getString("server_name", "").orEmpty().trim() }
         } else ""
         views.setTextViewText(
             R.id.widget_server_name,
@@ -68,6 +92,15 @@ class WidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            NoraWidgetSnapshot.ACTION_UPDATE -> {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
+                updateWidget(
+                    context, manager, ids,
+                    intent.getBooleanExtra("connected", CoreServiceManager.isRunning())
+                )
+            }
+
             AppConfig.BROADCAST_ACTION_WIDGET_CLICK -> {
                 if (CoreServiceManager.isRunning()) {
                     LauncherManager.stopService(context)
