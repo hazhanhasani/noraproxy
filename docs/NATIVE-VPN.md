@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The version is reproducibly pinned at Git SHA 376aaf6685cb5d301c234ab85049436cc8c2f372.
+The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at v2rayNG master commit [bf6e1161e705c58d18dbe2f68649691aeba95aba](https://github.com/2dust/v2rayNG/commit/bf6e1161e705c58d18dbe2f68649691aeba95aba), on the 2.4.5 source line and including the upstream master fixes available on 2026-12-07.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 
@@ -31,6 +31,12 @@ The Gradle app namespace remains com.v2ray.ang for source compatibility, but pac
 NoraRouteSelector reads profile GUIDs and real delay values from upstream MMKV. Positive delay is measured, zero means unknown (not 0 ms), negative means test failure. Measured nodes rank first, then unknown nodes, then failed nodes. Per-country deduplication takes the best node in that country; all other same-country configs stay internally available. Pressing Connect activates the desired route, and the underlying MainActivity uses the original Android VPN permission flow.
 
 Current tests are initiated by the native runtime's RealPing test button; stale history has no TTL yet and is not a promise of fastest possible internet. Continuous automated failover is intentionally left for a tested next version because uncontrolled service restarts would harm customers.
+
+## NoraProxy Quick Settings tile (v0.2.37)
+
+The upstream Android `QSTileService` remains the toggle implementation. The build overlay changes only its system-facing identity: the tile uses NoraProxy's monochrome `nora_status` vector and the fixed `NoraProxy` label in every locale. Its click handler still calls upstream `LauncherManager.startServiceFromToggle` while inactive and `LauncherManager.stopService` while active; upstream service broadcasts continue to refresh the tile state. No second VPN engine, duplicate connection state, or separate profile store is introduced.
+
+**One-time setup:** open NoraProxy, add/select a usable profile, choose VPN mode, and approve Android's VPN permission request from the app. Then open Android Quick Settings, tap Edit, and drag **NoraProxy** into the active tiles. Android does not allow the tile to silently grant first-use VPN consent; after the one-time setup, tapping the tile starts or stops the existing connection without opening NoraProxy's main screen. The tile follows the app's currently selected profile and connection mode.
 
 ## Reseller safety
 
@@ -41,8 +47,8 @@ Do not log credentials; minimize HTTP redirects and secret propagation. Remote s
 ## Build prerequisites
 
 - Official v2rayNG and its git submodules checked out to upstream/
-- Android SDK 37 + NDK 29.0.14206865
-- JDK 17 and upstream Gradle 9.5.1 wrapper
+- Android SDK 37 + NDK 30.0.16248370
+- JDK 21 and the upstream Gradle wrapper
 - Upstream-matched libv2ray.aar from AndroidLibXrayLite tag
 
 Run scripts/prepare_native_vpn.py, then the upstream Gradle playstore debug build. CI executes these tasks and uploads the native APK after success.
