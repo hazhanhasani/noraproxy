@@ -28,19 +28,27 @@ The native upstream Android source is compiled into the standalone NoraProxy APK
 | Routing and assets | Advanced Hub → Routing and User Assets. | Proxy/direct/block rules, order, presets, QR/Clipboard Rule Set URL, GeoIP/GeoSite local/URL assets, failed download rollback, and behavior after restart. |
 | Per-app proxy | Advanced Hub → native Per-App Proxy and App Picker. | Test allow/bypass modes using two real apps; verify selection, search, import/export, persistence and restart. |
 | Balancing and measurement | Native policy group, RealPing service and Observatory settings; Nora smart selector. | Test leastPing, leastLoad, random, roundRobin, fallback, real delay, concurrency, cancel, auto-sort and auto-remove invalid. Nora failover must honor manual selection and cooldown. |
+| Nora Smart Core | Nora adaptive route history and active RealPing probe. | Verify per-network histories, median latency/jitter/loss score, confidence blending, current-failure override, visible-only 3-minute monitoring, configurable 2–4 failure threshold, 1–10 minute cooldown, country lock and manual pin priority. |
+| Subscription alerts | Nora Home and subscription group cards. | Verify 80%/90% quota and three-day/expired alerts using provider metadata; missing/unlimited fields must not trigger warnings. |
+| Local history and diagnostics | Nora Settings and connection diagnostics dialog. | Verify connect/disconnect/route/network/failover timeline, clear controls, default-route/DNS/IPv4/IPv6 flags, and that no IP, DNS address, SSID, GUID, URL or config is exported. |
 | Platform integrations | Quick Settings tile, widget, shortcuts, BootReceiver, Tasker, URL/share intents, VPN service. | Add Nora tile and test both states; launch all four shortcuts in both Play Store and F-Droid flavors; test widget, boot/package update, Tasker action, deep link, share intent and Always-on VPN. |
 | Backup and diagnostics | Advanced Hub → Backup/Restore and Logcat; Nora connection diagnostics. | Local and WebDAV backup/restore; corrupt archive and denied URI; log filter/clear/copy/share; inspect exports for secrets; confirm report consent is opt-in. |
 | About and update | Advanced Hub → About; Nora signed updater in Nora Settings. | Verify version, OSS licenses, attribution and privacy links; update download, hash/signature rejection, install return and same-certificate upgrade. Never launch upstream v2rayNG updater for Nora app updates. |
 | Android TV | Upstream `TvMainActivity`, TV Settings, TV subscription and asset screens. | D-pad/focus navigation, remote input, TV subscription/assets and connection behavior. Do not claim Nora-specific TV redesign. |
 
-## Nora-specific behavior and limitations
+## Nora-specific behavior and limitations (0.2.39)
 
-- Global native RealPing runs after eligible foreground subscription refresh and when the user explicitly requests a ping. It is not a permanent background polling loop.
-- Automatic failover requires two independent negative native full-test results, a tested positive alternative in the preferred country, no manual-selection priority window and a five-minute switch cooldown.
-- Network changes invalidate stale failure evidence; a network callback does not itself start a test or restart the VPN.
-- Usage/expiry remains unknown when the provider does not supply trustworthy data.
+- Route history is separated by Wi-Fi, cellular and Ethernet, with an all-network fallback. Only hashed group/transport/profile keys and numeric latency samples are persisted.
+- The adaptive score uses 50% reliability (success ratio), 35% median latency and 15% median absolute consecutive-latency variation (jitter). It uses the last 24 hours, keeps at most 12 samples per route and retains history for up to seven days.
+- A minimum of three samples gives full historical influence; before that, fresh measured latency retains influence. A current failed result overrides a previously good historical score.
+- Nora checks the active route every three minutes only while the app is visible and VPN is running. It does not create a hidden background polling loop or a second VPN service.
+- Failover threshold is configurable from two to four consecutive failures; cooldown is configurable from one to ten minutes. It requires a tested positive alternative, respects the chosen country and recent manual selection, and ignores results that belong to the previous physical network.
+- Connection history records connect/disconnect, route changes, automatic failover and network changes. It does not store raw profile GUIDs, names, subscription URLs or configs and can be cleared in Settings.
+- Subscription alerts are in-app only: 80%/90% traffic thresholds, expiry within three days and expired state. Missing provider metadata never produces a guessed alert.
+- Support diagnostics report Android network validation, DNS configuration presence, IPv4/IPv6 address presence, default-route presence and metered state. They deliberately omit IP/DNS addresses and do not claim that DNS resolution itself was tested.
 - Nora's custom Persian UI is not fully localized by changing the upstream app language; native upstream screens follow their own locale resources.
 - Speed and list-layout preferences affect the embedded native profile manager, not necessarily Nora's custom Home/Locations cards.
+- The native Routing, Per-App, Rule Set and Backup/Restore screens are exposed. Nora-specific routing preset preview/diff and automatic rollback are not implemented.
 - Root, Tasker, WebDAV, widget, shortcuts, Always-on VPN and TV require physical-device testing. Host unit tests do not establish these behaviors.
 
 ## Build and release gates
