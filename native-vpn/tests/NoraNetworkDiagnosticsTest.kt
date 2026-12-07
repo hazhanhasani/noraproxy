@@ -29,7 +29,7 @@ class NoraNetworkDiagnosticsTest {
 
     @Test fun unknownNetworkIsReportedAsUnknownRatherThanGuessed() {
         val report = NoraNetworkSnapshot(
-            "unknown", false, false, false, false, true
+            "unknown", null, null, null, null, null
         ).reportLines().joinToString("\n")
         assertTrue(report.contains("شبکهٔ فیزیکی: نامشخص"))
         assertTrue(report.contains("اعتبارسنجی اینترنت توسط Android: نامشخص"))
