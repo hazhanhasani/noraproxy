@@ -241,13 +241,14 @@ Smart Engine نورا علاوه بر امکانات بومی، انتخاب ک�
 - Quick Settings tile
 - home-screen/keyguard widget
 - Dynamic Shortcuts: switch، scan، start و stop؛ targetPackage مستقل برای Play Store و F-Droid
+- نام برنامه در source set مستقل F-Droid نیز NoraProxy می‌شود
 - Boot receiver برای boot، locked boot و package replaced
 - Tasker activity/receiver
 - share intent و URL scheme برای import
 - دوربین و فایل‌پیکر
 - Android TV launcher و UI بومی upstream
 
-در این نسخهٔ Nora، Quick Settings tile با آیکون و نام NoraProxy برند شده است. targetPackage چهار Shortcut در flavor فروشگاه به `app.noraproxy` و در flavor فدورا به `app.noraproxy.fdroid` تغییر می‌کند؛ در غیر این صورت shortcutهای upstream به package قبلی اشاره می‌کنند و ممکن است اجرا نشوند. CI این موضوع را کنترل می‌کند.
+در این نسخهٔ Nora، Quick Settings tile با آیکون و نام NoraProxy برند شده است. targetPackage چهار Shortcut در flavor فروشگاه به `app.noraproxy` و در flavor فدورا به `app.noraproxy.fdroid` تغییر می‌کند؛ نام برنامه در resource مستقل F-Droid نیز به NoraProxy بازنویسی می‌شود تا برچسب launcher و tile به نام upstream برنگردد. CI این موضوع را کنترل می‌کند.
 
 **مرز پلتفرم:** UI موبایل Nora است؛ Android TV همچنان UI بومی upstream را به ارث می‌برد و ادعای طراحی مجدد کامل TV برای Nora نداریم.
 
