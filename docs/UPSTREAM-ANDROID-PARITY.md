@@ -28,7 +28,7 @@ The native upstream Android source is compiled into the standalone NoraProxy APK
 | Routing and assets | Advanced Hub → Routing and User Assets. | Proxy/direct/block rules, order, presets, QR/Clipboard Rule Set URL, GeoIP/GeoSite local/URL assets, failed download rollback, and behavior after restart. |
 | Per-app proxy | Advanced Hub → native Per-App Proxy and App Picker. | Test allow/bypass modes using two real apps; verify selection, search, import/export, persistence and restart. |
 | Balancing and measurement | Native policy group, RealPing service and Observatory settings; Nora smart selector. | Test leastPing, leastLoad, random, roundRobin, fallback, real delay, concurrency, cancel, auto-sort and auto-remove invalid. Nora failover must honor manual selection and cooldown. |
-| Platform integrations | Quick Settings tile, widget, shortcuts, BootReceiver, Tasker, URL/share intents, VPN service. | Add Nora tile and test both states; launch all four shortcuts; test widget, boot/package update, Tasker action, deep link, share intent and Always-on VPN. |
+| Platform integrations | Quick Settings tile, widget, shortcuts, BootReceiver, Tasker, URL/share intents, VPN service. | Add Nora tile and test both states; launch all four shortcuts in both Play Store and F-Droid flavors; test widget, boot/package update, Tasker action, deep link, share intent and Always-on VPN. |
 | Backup and diagnostics | Advanced Hub → Backup/Restore and Logcat; Nora connection diagnostics. | Local and WebDAV backup/restore; corrupt archive and denied URI; log filter/clear/copy/share; inspect exports for secrets; confirm report consent is opt-in. |
 | About and update | Advanced Hub → About; Nora signed updater in Nora Settings. | Verify version, OSS licenses, attribution and privacy links; update download, hash/signature rejection, install return and same-certificate upgrade. Never launch upstream v2rayNG updater for Nora app updates. |
 | Android TV | Upstream `TvMainActivity`, TV Settings, TV subscription and asset screens. | D-pad/focus navigation, remote input, TV subscription/assets and connection behavior. Do not claim Nora-specific TV redesign. |
@@ -45,7 +45,7 @@ The native upstream Android source is compiled into the standalone NoraProxy APK
 
 ## Build and release gates
 
-1. **Generated-source checks:** verify the pinned SHA, protected native VPN files, Nora app ID, manifest entries, tile icon/label, four shortcut targets (`app.noraproxy`), and the advanced-hub destinations.
+1. **Generated-source checks:** verify the pinned SHA, protected native VPN files, Nora app ID, manifest entries, tile icon/label, four flavor-specific shortcut targets (`app.noraproxy` / `app.noraproxy.fdroid`), and the advanced-hub destinations.
 2. **Build and tests:** build the native Android APK and run routing, subscription, refresh, Nora policy and signing-overlay tests.
 3. **Physical-device matrix:** current Android phone plus an older supported API; Wi-Fi and mobile data; RTL and LTR; large font and TalkBack; VPN permission allow/deny; app process recreation; tile/widget/shortcut/Tasker/boot; root only on a rooted test device.
 4. **Traffic verification:** use controlled endpoints to verify DNS, IPv4/IPv6, per-app policy, direct/proxy/block rules, selected egress and network handoff.
