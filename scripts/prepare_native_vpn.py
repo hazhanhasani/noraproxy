@@ -455,9 +455,11 @@ dependencies {
             'MainDestination.CheckUpdate -> Intent(this, AboutActivity::class.java)')
     replace(main_activity,
             'MainDestination.Promotion -> {\n'
-            '                val url = Utils.decode(AppConfig.APP_PROMOTION_URL)\n'
-            '                val intent = Intent(Intent.ACTION_VIEW, url.toUri())\n'
-            '                startActivity(intent)\n'
+            '                Utils.openUri(\n'
+            '                    this,\n'
+            '                    "${Utils.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}"\n'
+            '                )\n'
+            '                return\n'
             '            }',
             'MainDestination.Promotion -> Intent(this, AboutActivity::class.java)')
 
