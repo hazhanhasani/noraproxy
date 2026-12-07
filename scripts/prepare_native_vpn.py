@@ -120,7 +120,7 @@ def preserve_nora_ping_results(view_model):
             '        testCurrentServerRealPingService("")\n',
             "        val state = uiState.value\n"
             "        val guid = state.selectedGuid ?: return\n"
-            "        if (!state.isRunning || testRequests.bulk != null) return\n"
+            "        if (!state.isRunning || testRequests.bulk != null || noraCurrentRequest != null) return\n"
             "        val requestId = java.util.UUID.randomUUID().toString()\n"
             "        noraCurrentRequest = requestId to guid\n"
             "        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }\n"
@@ -128,7 +128,12 @@ def preserve_nora_ping_results(view_model):
     replace(view_model,
             "                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }\n",
             "                val pending = noraCurrentRequest ?: return\n"
-            "                if (pending.first != event.requestId || pending.second != uiState.value.selectedGuid) return\n"
+            "                if (pending.first != event.requestId) return\n"
+            "                noraCurrentRequest = null\n"
+            "                if (pending.second != uiState.value.selectedGuid) {\n"
+            "                    if (testRequests.bulk == null) resetTestStatus()\n"
+            "                    return\n"
+            "                }\n"
             "                _noraConnectedPing.value = Triple(event.requestId, pending.second, event.result.delayMillis)\n"
             "                _uiState.update { state ->\n"
             "                    if (testRequests.bulk != null) state\n"
