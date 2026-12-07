@@ -1,9 +1,11 @@
 package com.v2ray.ang.ui.main
 
 import android.content.ClipData
+import android.content.Intent
 import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -237,6 +239,9 @@ fun MainScreen(
         context.getSharedPreferences("nora_smart_engine", android.content.Context.MODE_PRIVATE)
     }
     var smartMode by remember { mutableStateOf(smartPreferences.getBoolean("smart_mode", true)) }
+    var selectionGoal by remember {
+        mutableStateOf(NoraSelectionGoal.fromStorage(smartPreferences.getString("selection_goal", null)))
+    }
     var automaticRecovery by remember {
         mutableStateOf(smartPreferences.getBoolean("auto_recovery", true))
     }
@@ -449,15 +454,15 @@ fun MainScreen(
     }
     LaunchedEffect(
         refreshTick, appState.selectedGroupId, networkTransport,
-        networkAwareOptimization, smartMode, routeHealthRevision
+        networkAwareOptimization, smartMode, routeHealthRevision, selectionGoal
     ) {
         val groupId = appState.selectedGroupId
         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
         routeSnapshot = withContext(Dispatchers.IO) {
-            val base = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))
+            val base = NoraRouteSelector.load(groupId)
             val sorted = if (smartMode) routeHealthHistory.rank(
-                groupId, effectiveTransport, base, System.currentTimeMillis()
-            ) else base
+                groupId, effectiveTransport, base, System.currentTimeMillis(), selectionGoal
+            ) else NoraRouteSelector.rank(base)
             sorted to NoraRouteSelector.locationsInOrder(sorted)
         }
     }
@@ -722,7 +727,8 @@ fun MainScreen(
                 SystemClock.elapsedRealtime(),
                 failureThreshold = failoverThreshold,
                 cooldownMs = failoverCooldownMinutes * 60_000L,
-                qualityByGuid = quality
+                qualityByGuid = quality,
+                selectionGoal = selectionGoal
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
@@ -800,7 +806,8 @@ fun MainScreen(
                 SystemClock.elapsedRealtime(),
                 failureThreshold = failoverThreshold,
                 cooldownMs = failoverCooldownMinutes * 60_000L,
-                qualityByGuid = quality
+                qualityByGuid = quality,
+                selectionGoal = selectionGoal
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
@@ -908,12 +915,10 @@ fun MainScreen(
                         withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
                         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                         val routes = withContext(Dispatchers.IO) {
-                            val base = NoraRouteSelector.rank(
-                                NoraRouteSelector.load(groupId, launchableOnly = true)
-                            )
+                            val base = NoraRouteSelector.load(groupId, launchableOnly = true)
                             if (smartMode) routeHealthHistory.rank(
-                                groupId, effectiveTransport, base, System.currentTimeMillis()
-                            ) else base
+                                groupId, effectiveTransport, base, System.currentTimeMillis(), selectionGoal
+                            ) else NoraRouteSelector.rank(base)
                         }
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
@@ -1398,13 +1403,11 @@ fun MainScreen(
                                                         )
                                                         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                                                         val routes = withContext(Dispatchers.IO) {
-                                                            val base = NoraRouteSelector.rank(
-                                                                NoraRouteSelector.load(group.guid)
-                                                            )
+                                                            val base = NoraRouteSelector.load(group.guid)
                                                             if (smartMode) routeHealthHistory.rank(
                                                                 group.guid, effectiveTransport, base,
-                                                                System.currentTimeMillis()
-                                                            ) else base
+                                                                System.currentTimeMillis(), selectionGoal
+                                                            ) else NoraRouteSelector.rank(base)
                                                         }
                                                         if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
                                                             Toast.makeText(context,
@@ -1524,6 +1527,26 @@ fun MainScreen(
                             item {
                                 Card(shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text("محافظت در برابر نشت ترافیک", color = light,
+                                            fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "برای فعال‌کردن Kill Switch، در تنظیمات Android، NoraProxy را روی Always-on VPN بگذارید و گزینهٔ Block connections without VPN را روشن کنید. این قفل را خود Android اعمال می‌کند؛ با قطع تونل، اینترنت مسدود می‌شود.",
+                                            color = muted, fontSize = 12.sp
+                                        )
+                                        TextButton(onClick = {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                                                .onFailure {
+                                                    Toast.makeText(context, "تنظیمات VPN در این دستگاه در دسترس نیست", Toast.LENGTH_LONG).show()
+                                                }
+                                        }) { Text("باز کردن تنظیمات VPN اندروید", color = cyan) }
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                                         NoraSettingsToggleRow(
                                             "اتصال هوشمند", "انتخاب مسیر با توجه به پینگ و شبکه", smartMode,
@@ -1562,6 +1585,40 @@ fun MainScreen(
                                                 smartPreferences.edit().putBoolean("active_monitoring", it).apply()
                                             }
                                         )
+                                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Text("هدف انتخاب خودکار", color = muted, fontSize = 11.sp)
+                                            NoraSelectionGoal.entries.chunked(3).forEach { goals ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    goals.forEach { goal ->
+                                                        Box(
+                                                            Modifier.weight(1f)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(if (selectionGoal == goal) cyan.copy(alpha = .18f) else surface2)
+                                                                .selectable(
+                                                                    selected = selectionGoal == goal,
+                                                                    enabled = smartMode,
+                                                                    role = Role.RadioButton,
+                                                                    onClick = {
+                                                                        selectionGoal = goal
+                                                                        smartPreferences.edit().putString("selection_goal", goal.name).apply()
+                                                                        refreshTick++
+                                                                    }
+                                                                )
+                                                                .heightIn(min = 38.dp)
+                                                                .padding(horizontal = 5.dp, vertical = 8.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(goal.title,
+                                                                color = if (selectionGoal == goal) cyan else muted,
+                                                                fontSize = 11.sp, maxLines = 1,
+                                                                textAlign = TextAlign.Center)
+                                                        }
+                                                    }
+                                                    repeat(3 - goals.size) { Spacer(Modifier.weight(1f)) }
+                                                }
+                                            }
+                                            Text(selectionGoal.description, color = muted, fontSize = 10.sp)
+                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                             Text(
                                                 "تعداد شکست لازم: ${persianNumber(failoverThreshold.toString())}",
