@@ -107,6 +107,10 @@ internal class NoraSmartEngine {
 internal object NoraTransportSelection {
     fun preferred(transports: Collection<String>): String? =
         listOf("ethernet", "wifi", "cellular").firstOrNull { it in transports }
+
+    /** Prefer an Android-validated route; fall back to deterministic transport priority. */
+    fun preferred(transports: Collection<String>, validated: Collection<String>): String? =
+        preferred(validated.takeIf { it.isNotEmpty() } ?: transports)
 }
 
 internal class NoraNetworkObserver(
@@ -120,10 +124,12 @@ internal class NoraNetworkObserver(
     private var epoch = 0
     // Updated exclusively on the main Handler. Android may report several
     // physical networks, even when the app has only one effective route.
-    private val networkTransports = mutableMapOf<Network, String>()
+    private val networkTransports = mutableMapOf<Network, Pair<String, Boolean>>()
 
     private fun dispatchIfEffectiveNetworkChanged() {
-        val next = NoraTransportSelection.preferred(networkTransports.values)
+        val available = networkTransports.values.map { it.first }
+        val validated = networkTransports.values.filter { it.second }.map { it.first }
+        val next = NoraTransportSelection.preferred(available, validated)
         val previous = previousTransport
         previousTransport = next
         if (previous != next) onTransportChanged(previous, next)
@@ -137,11 +143,12 @@ internal class NoraNetworkObserver(
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
                 else -> null
             }
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val capturedEpoch = epoch
             main.post {
                 if (!registered || capturedEpoch != epoch) return@post
                 if (transport == null) networkTransports.remove(network)
-                else networkTransports[network] = transport
+                else networkTransports[network] = transport to validated
                 dispatchIfEffectiveNetworkChanged()
             }
         }
