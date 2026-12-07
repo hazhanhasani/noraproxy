@@ -387,6 +387,12 @@ dependencies {
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
 
+    # F-Droid overrides the main app label in its own source set.
+    fdroid_strings = APP / "src/fdroid/res/values/strings.xml"
+    replace(fdroid_strings,
+            '<string name="app_name" translatable="false">v2rayNG (F-Droid)</string>',
+            '<string name="app_name" translatable="false">NoraProxy</string>')
+
     # Dynamic shortcuts are shipped inside the APK, but upstream hard-codes
     # its original applicationId. Retarget each distribution to Nora's real ID.
     shortcut_sources = (
