@@ -23,14 +23,25 @@ internal object NoraSubscriptionIdentity {
     private val validBase = Regex("^[A-Za-z0-9]{24}$")
 
     fun isEnabled(): Boolean = MmkvManager.decodeSettingsBool(ENABLED_KEY, false)
-    fun setEnabled(enabled: Boolean): Boolean = MmkvManager.encodeSettings(ENABLED_KEY, enabled)
+
+    fun setEnabled(enabled: Boolean): Boolean {
+        // Persist the random secret before enabling requests so the first refresh is stable.
+        if (enabled && ensureBase() == null) return false
+        return MmkvManager.encodeSettings(ENABLED_KEY, enabled)
+    }
+
     fun reset(): Boolean = MmkvManager.encodeSettings(BASE_KEY, newHwid())
 
     fun requestHeaders(url: String, currentHeaders: String?): String? {
         if (!isEnabled()) return currentHeaders
-        val base = MmkvManager.decodeSettingsString(BASE_KEY)?.takeIf(::isValidBase)
-            ?: newHwid().also { MmkvManager.encodeSettings(BASE_KEY, it) }
+        val base = ensureBase() ?: return currentHeaders
         return headersFor(url, currentHeaders, enabled = true, base = base)
+    }
+
+    private fun ensureBase(): String? {
+        MmkvManager.decodeSettingsString(BASE_KEY)?.takeIf(::isValidBase)?.let { return it }
+        val generated = newHwid()
+        return generated.takeIf { MmkvManager.encodeSettings(BASE_KEY, it) }
     }
 
     internal fun headersFor(url: String, currentHeaders: String?, enabled: Boolean, base: String): String? {

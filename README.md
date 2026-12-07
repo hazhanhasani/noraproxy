@@ -12,7 +12,7 @@
 
 [**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۹](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk.sha256)  
+> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۴۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk.sha256)  
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
 ## شروع سریع
@@ -31,7 +31,7 @@
 | **مدیریت پیشرفته** | پروتکل‌های VMess، VLESS، Shadowsocks، Trojan، WireGuard، Hysteria2 و MASQUE؛ کانفیگ JSON، زنجیره/گروه پروکسی، DNS، Routing، Per-App، فایل‌های Geo، Backup و Logcat |
 | **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک، ویجت وضعیت/سرور/ping، راهنمای Android Lockdown، لینک اختیاری آزمون ipleak.net و گزارش خصوصی شبکه |
 
-در APK منتشرشدهٔ **۰٫۲٫۳۹** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. قابلیت‌های Hiddify که در این شاخه اضافه شده‌اند هنوز در APK عمومی نیستند و پس از عبور از CI، آزمون گوشی واقعی و انتشار نسخهٔ بعدی در دسترس قرار می‌گیرند.
+در نسخهٔ **۰٫۲٫۴۰** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. قابلیت‌های Hiddify که در این شاخه اضافه شده‌اند هنوز در APK عمومی نیستند و پس از عبور از CI، آزمون گوشی واقعی و انتشار نسخهٔ بعدی در دسترس قرار می‌گیرند.
 
 ## سؤال‌های رایج
 
