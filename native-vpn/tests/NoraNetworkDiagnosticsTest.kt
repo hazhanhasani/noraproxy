@@ -18,7 +18,7 @@ class NoraNetworkDiagnosticsTest {
         )
         assertTrue(report.contains("Wi-Fi"))
         assertTrue(report.contains("تأیید شده"))
-        assertTrue(report.contains("DNS: سرور DNS پیکربندی شده"))
+        assertTrue(report.contains("پیکربندی DNS: وجود دارد؛ عملکرد DNS جداگانه تست نشده"))
         assertTrue(report.contains("IPv4: آدرس رابط موجود است"))
         assertTrue(report.contains("IPv6: آدرس رابط شناسایی نشد"))
         assertFalse(report.contains("192.168."))
