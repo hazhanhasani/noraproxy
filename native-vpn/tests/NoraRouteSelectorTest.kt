@@ -112,6 +112,19 @@ class NoraRouteSelectorTest {
             "DE", shown.guid))
     }
 
+    @Test fun adaptiveOrderSurvivesCountryDeduplicationAndSearch() {
+        val stable = NoraNode("stable", "DE", "آلمان", "🇩🇪", 72L)
+        val fast = NoraNode("fast", "DE", "آلمان", "🇩🇪", 20L)
+        val france = NoraNode("fr", "FR", "فرانسه", "🇫🇷", 30L)
+        val ranked = listOf(stable, fast, france)
+        assertEquals(listOf(stable, france), NoraRouteSelector.locationsInOrder(ranked))
+        assertEquals("stable", NoraRouteSelector.bestInOrder(ranked, "DE")?.guid)
+        assertEquals("stable", NoraRouteSelector.forConnectionInOrder(ranked, "DE", null)?.guid)
+        assertEquals("fast", NoraRouteSelector.forConnectionInOrder(ranked, "DE", "fast")?.guid)
+        assertEquals(listOf(stable, fast),
+            NoraRouteSelector.searchLocations(ranked, "Germany", emptySet(), preserveOrder = true))
+    }
+
     @Test fun unknownLocationsRemainDistinct() {
         assertEquals("UNKNOWN:first", NoraRouteSelector.identify("server alpha", "first").code)
         assertEquals("UNKNOWN:second", NoraRouteSelector.identify("server beta", "second").code)
