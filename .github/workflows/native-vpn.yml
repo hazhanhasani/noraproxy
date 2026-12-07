@@ -299,26 +299,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
 
-      - name: Run NoraProxy routing, subscription and refresh unit tests
+      - name: Run full upstream and Nora Android unit tests
         working-directory: upstream/V2rayNG
-        run: |
-          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest \
-            --tests com.v2ray.ang.ui.main.NoraSubscriptionUsageTest \
-            --tests com.v2ray.ang.ui.main.NoraImportRouterTest \
-            --tests com.v2ray.ang.ui.main.NoraSmartEngineTest \
-            --tests com.v2ray.ang.ui.main.NoraSelectionPolicyTest \
-            --tests com.v2ray.ang.ui.main.NoraConnectionPhaseTest \
-            --tests com.v2ray.ang.ui.main.NoraBugReportPolicyTest \
-            --tests com.v2ray.ang.ui.main.NoraConnectionDiagnosticsTest \
-            --tests com.v2ray.ang.ui.main.NoraSessionClockTest \
-            --tests com.v2ray.ang.ui.main.NoraRouteSelectorTest \
-            --tests com.v2ray.ang.ui.main.NoraForegroundRefreshTest \
-            --tests com.v2ray.ang.ui.settings.SettingsViewModelTest \
-            --tests com.v2ray.ang.ui.apppicker.AppPickerViewModelTest \
-            --tests com.v2ray.ang.ui.userasset.UserAssetViewModelTest \
-            --tests com.v2ray.ang.ui.main.MainImportMenuTest \
-            --tests com.v2ray.ang.ui.main.MainTestRequestsTest \
-            --tests com.v2ray.ang.ui.server.ProxyChainMembersTest
+        run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest
 
       - name: Verify trusted debug APK uses permanent production certificate
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
