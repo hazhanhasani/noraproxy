@@ -23,13 +23,13 @@ class NoraRouteHealthTest {
     }
 
     @Test fun staleAndFutureSamplesAreExcludedFromQuality() {
-        val now = 10L * NoraRouteHealthHistory.STORAGE_WINDOW_MS
-        val quality = NoraRouteQualityScorer.summarize(listOf(
-            NoraRouteSample(now - 2 * NoraRouteHealthHistory.SCORING_WINDOW_MS, 20),
-            NoraRouteSample(now + 60 * 60 * 1000, 30)
-        ))
-        // The scorer is a pure sample reducer; the history store owns freshness filtering.
-        assertNotNull(quality)
+        val history = NoraRouteHealthHistory.empty()
+        history.recordBatch("group", "wifi", mapOf("old" to 20L), 1_000L)
+        assertNull(history.quality("group", "wifi", "old",
+            1_000L + 2 * NoraRouteHealthHistory.SCORING_WINDOW_MS))
+
+        history.recordBatch("group", "wifi", mapOf("future" to 30L), 20_000L)
+        assertNull(history.quality("group", "wifi", "future", 1_000L))
     }
 
     @Test fun historyIsSeparatedByPhysicalNetwork() {
