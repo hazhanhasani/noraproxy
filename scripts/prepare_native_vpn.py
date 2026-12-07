@@ -223,6 +223,12 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"),
         ("native-vpn/NoraAdvancedProfiles.kt",
          "java/com/v2ray/ang/ui/main/NoraAdvancedProfiles.kt"),
+        ("native-vpn/NoraSelectionGoal.kt",
+         "java/com/v2ray/ang/ui/main/NoraSelectionGoal.kt"),
+        ("native-vpn/NoraWidgetProvider.kt",
+         "java/com/v2ray/ang/receiver/WidgetProvider.kt"),
+        ("native-vpn/res/layout/widget_switch.xml", "res/layout/widget_switch.xml"),
+        ("native-vpn/res/xml/app_widget_provider.xml", "res/xml/app_widget_provider.xml"),
         ("native-vpn/NoraRemoteAds.kt",
          "java/com/v2ray/ang/ui/main/NoraRemoteAds.kt"),
         ("native-vpn/NoraRouteSelector.kt",
@@ -287,7 +293,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
