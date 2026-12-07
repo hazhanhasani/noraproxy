@@ -91,8 +91,9 @@ internal class NoraRouteHealthHistory private constructor(
             val confidence = history?.let {
                 (it.sampleCount.toDouble() / MIN_RANKING_SAMPLES).coerceIn(0.0, 1.0)
             } ?: 0.0
-            node.guid to (history?.score?.toDouble()?.times(confidence)
-                ?.plus(currentScore * (1.0 - confidence)) ?: currentScore)
+            val blended = history?.score?.toDouble()?.times(confidence)
+                ?.plus(currentScore * (1.0 - confidence)) ?: currentScore
+            node.guid to if (node.latencyMs < 0L) minOf(blended, -10.0) else blended
         }
         return nodes.sortedWith(
             compareByDescending<NoraNode> { scores[it.guid] ?: instantaneousScore(it.latencyMs) }
@@ -195,8 +196,8 @@ internal class NoraRouteHealthHistory private constructor(
         }
 
         private fun instantaneousScore(latencyMs: Long): Double = when {
-            latencyMs < 0L -> 0.0
-            latencyMs == 0L -> 45.0
+            latencyMs < 0L -> -10.0
+            latencyMs == 0L -> -5.0
             else -> (100.0 - latencyMs.coerceAtMost(500L) * 0.2).coerceIn(0.0, 100.0)
         }
     }
