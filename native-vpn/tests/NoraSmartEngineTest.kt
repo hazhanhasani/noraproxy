@@ -145,6 +145,30 @@ class NoraSmartEngineTest {
         assertEquals("stable", selected?.guid)
     }
 
+    @Test fun failoverRespectsGamingSelectionGoal() {
+        val smart = NoraSmartEngine()
+        val current = node("current", "DE", -1)
+        smart.recordActiveProbe(current)
+        smart.recordActiveProbe(current)
+        val candidates = listOf(
+            current,
+            node("low-ping", "DE", 22),
+            node("low-jitter", "DE", 65)
+        )
+        val quality = mapOf(
+            "low-ping" to NoraRouteQuality(4, 4, 0, 22, 32, 70, 100, 10_000),
+            "low-jitter" to NoraRouteQuality(4, 4, 0, 65, 3, 92, 100, 10_000)
+        )
+        assertEquals(
+            "low-jitter",
+            smart.failoverCandidate(
+                candidates, "current", "DE", 900_000,
+                qualityByGuid = quality,
+                selectionGoal = NoraSelectionGoal.GAMING
+            )?.guid
+        )
+    }
+
     @Test fun freshLowestPingWinsEvenWhenHistoryFavoredAnotherRoute() {
         val smart = NoraSmartEngine()
         smart.recordCompletedProbe(listOf(node("old-fast", "DE", 35), node("fresh-fast", "DE", 110)))
