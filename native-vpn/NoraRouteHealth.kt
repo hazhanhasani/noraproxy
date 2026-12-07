@@ -82,8 +82,12 @@ internal class NoraRouteHealthHistory private constructor(
         groupId: String,
         transport: String,
         nodes: List<NoraNode>,
-        nowMillis: Long
+        nowMillis: Long,
+        goal: NoraSelectionGoal = NoraSelectionGoal.FASTEST
     ): List<NoraNode> {
+        if (goal != NoraSelectionGoal.FASTEST) {
+            return NoraSelectionGoalPolicy.rank(nodes, qualityMap(groupId, transport, nodes, nowMillis), goal)
+        }
         if (nodes.size < 2 || groupId.isBlank()) return NoraRouteSelector.rank(nodes)
         val scores = nodes.associate { node ->
             val currentScore = instantaneousScore(node.latencyMs)
