@@ -1065,6 +1065,7 @@ fun MainScreen(
                         locationServerName = displayedRoute?.displayName.orEmpty(),
                         locationPing = displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
+                        usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]),
                         testing = appState.isTesting,
                         hasUpdate = updateState.available,
                         onToggle = startOrStop,
@@ -1756,6 +1757,7 @@ private fun NoraHomeContent(
     locationServerName: String,
     locationPing: Long?,
     usage: NoraSubscriptionUsage?,
+    usageAlert: NoraSubscriptionAlert?,
     testing: Boolean,
     hasUpdate: Boolean,
     onToggle: () -> Unit,
@@ -1930,6 +1932,22 @@ private fun NoraHomeContent(
                 NoraInfoTile("زمان باقی‌مانده",
                     usage?.remainingTimeLabel() ?: "نامشخص",
                     Modifier.weight(1f))
+            }
+            usageAlert?.let { alert ->
+                val alertColor = if (alert.level == NoraSubscriptionAlertLevel.Critical)
+                    noraTone(0xFFFF8585, 0xFFB42318) else amber
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = alertColor.copy(alpha = .12f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(alert.title, color = alertColor, fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold)
+                        Text(alert.message, color = light, fontSize = 11.sp)
+                    }
+                }
             }
             if (!compact) {
                 Text("حجم و اعتبار از اطلاعات واقعی اشتراک دریافت می‌شود",
