@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p 'test_telegram_release.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
-          python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py
+          python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
           bash -n scripts/post_telegram_release.sh
 
