@@ -396,6 +396,10 @@ dependencies {
             current = re.sub(tile_pattern, tile_label, current, count=1, flags=re.DOTALL)
         else:
             current = current.replace("</resources>", f"    {tile_label}\n</resources>")
+        channel_pattern = r'(<string name="notification_channel_service"[^>]*>).*?(</string>)'
+        channel_label = "سرویس نورا" if strings.parent.name == "values-fa" else "NoraProxy service"
+        current = re.sub(channel_pattern, lambda match: match.group(1) + channel_label + match.group(2),
+                         current, count=1, flags=re.DOTALL)
         strings.write_text(current, encoding="utf-8")
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
