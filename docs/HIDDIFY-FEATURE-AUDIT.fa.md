@@ -22,6 +22,12 @@ Hiddify فقط یک رابط کاربری برای V2Ray نیست. معماری 
 |---|---|---|
 | VLESS، VMess، Trojan، Shadowsocks | پشتیبانی بومی Xray | حفظ و آزمون رگرسیون |
 | WireGuard، Hysteria2، MASQUE | در خط upstream فعلی وجود دارد | حفظ؛ بررسی جداگانهٔ هر transport |
+| TUIC، SSH، AnyTLS، AmneziaWG، WARP، Mieru و VLESS Encryption | پشتیبانی کامل در Xray فعلی تأیید نشده | بررسی پروتکل به پروتکل؛ احتمال نیاز به hiddify-sing-box |
+| پروفایل رایگان WARP/Psiphon | سرویس داخلی متناظر در Nora وجود ندارد | فقط پس از بررسی provider، پایداری، مجوز و حریم خصوصی |
+| قواعد آمادهٔ ضدسانسور منطقه‌ای | Routing و GeoIP/GeoSite موجود است، اما مجموعه‌قواعد Hiddify نیست | ممیزی منبع، نسخه‌بندی و rollback |
+| VPN/Proxy mode و LAN sharing | تنظیمات native upstream موجود است | آزمون واقعی root، LAN و OEM |
+| Chrome trusted roots | رفتار trust store با Hiddify همسان‌سازی نشده | بررسی امنیت TLS پیش از هر تغییر |
+| ۳۰ زبان | UI اختصاصی Nora فارسی است و صفحات native منابع ترجمه دارند | parity کامل چندزبانه هنوز وجود ندارد |
 | SOCKS، HTTP، Reality، TLS و transportهای پیشرفته | پشتیبانی upstream | حفظ و آزمون واقعی |
 | اشتراک V2Ray و مدیریت گروه‌ها | موجود | حفظ |
 | sing-box و Clash/Clash Meta subscription | برابری کامل با Hiddify تأیید نشده | نیازمند parser/adapter و تست تبدیل |
