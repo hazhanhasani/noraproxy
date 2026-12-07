@@ -1534,7 +1534,8 @@ fun MainScreen(
                                     Text("عیب‌یابی اتصال", color = light)
                                 }
                             }
-
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1554,7 +1555,6 @@ fun MainScreen(
                                 }
                             }
                             item {
-                                Card(shape = RoundedCornerShape(16.dp),                            item {
                                 Card(shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp),
