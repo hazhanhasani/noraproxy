@@ -149,7 +149,8 @@ class NoraDesignContractTest(unittest.TestCase):
             self.assertIn(needle, self.ui)
 
     def test_diagnostics_and_real_status_are_in_user_reachable_surfaces(self):
-        for needle in ("NoraConnectionDiagnostics.report(",\n                        "NoraNetworkDiagnostics.capture(context)",
+        for needle in ("NoraConnectionDiagnostics.report(",
+                        "NoraNetworkDiagnostics.capture(context)",
                        'ClipData.newPlainText("NoraProxy", report)', "کپی گزارش",
                        "NoraForegroundSubscriptions.groupStatuses.collectAsStateWithLifecycle()",
                        "refreshStatus.lastSuccessAtMillis", "noraGlobalPingProgress",
