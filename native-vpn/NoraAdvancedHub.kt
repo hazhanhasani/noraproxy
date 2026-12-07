@@ -43,6 +43,11 @@ private data class AdvancedDestination(
     val subtitle: String
 )
 
+private val subscriptionDestinations = listOf(
+    AdvancedDestination(MainDestination.Subscriptions, "تنظیمات پیشرفته اشتراک‌ها",
+        "User-Agent، سرآیندهای HTTP، فیلتر، به‌روزرسانی خودکار و پروکسی ورودی/خروجی")
+)
+
 private val networkDestinations = listOf(
     AdvancedDestination(MainDestination.Settings, "تنظیمات موتور اتصال",
         "DNS، تونل VPN، پراکسی محلی و تنظیمات برنامه"),
@@ -58,7 +63,9 @@ private val maintenanceDestinations = listOf(
     AdvancedDestination(MainDestination.BackupRestore, "پشتیبان‌گیری و بازیابی",
         "ذخیره یا بازیابی تنظیمات و پروفایل‌ها؛ فایل پشتیبان را خصوصی نگه دارید"),
     AdvancedDestination(MainDestination.Logcat, "گزارش فنی",
-        "مشاهدهٔ رویدادهای اتصال؛ پیش از ارسال، اطلاعات حساس را بررسی کنید")
+        "مشاهدهٔ رویدادهای اتصال؛ پیش از ارسال، اطلاعات حساس را بررسی کنید"),
+    AdvancedDestination(MainDestination.About, "درباره نورا و مجوزها",
+        "نسخه برنامه، مجوزهای متن‌باز و قدردانی از پروژه‌های بالادستی")
 )
 
 /** Keeps settings with their native owners so changes use the same stores and result handling. */
@@ -99,6 +106,9 @@ internal fun NoraAdvancedHub(
                 subtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال",
                 onClick = onOpenProfiles
             )
+        }
+        HubSection("اشتراک‌ها") {
+            HubNativeRows(subscriptionDestinations, onNavigate)
         }
         HubSection("شبکه و مسیریابی") {
             HubNativeRows(networkDestinations, onNavigate)
