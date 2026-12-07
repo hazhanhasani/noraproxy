@@ -3,7 +3,6 @@ package com.v2ray.ang.ui.main
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Network
 import android.net.LinkProperties
 import java.net.Inet4Address
 import java.net.Inet6Address
