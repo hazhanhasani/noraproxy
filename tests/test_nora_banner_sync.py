@@ -89,6 +89,45 @@ class NoraBannerSyncTest(unittest.TestCase):
         synchronize(self.root)
         self.assertNotIn("target", self.current()["banners"][0])
 
+    def test_preserves_native_promos_while_syncing_images(self):
+        (self.ads / "feature.webp").write_bytes(b"image")
+        doc = self.current()
+        doc["nativePromos"] = [{
+            "id": "quick-tile", "kind": "feature",
+            "title": "اتصال سریع", "subtitle": "از تنظیمات سریع",
+            "symbol": "⚡", "enabled": True
+        }]
+        self.manifest.write_text(json.dumps(doc), encoding="utf-8")
+        synchronize(self.root)
+        self.assertEqual(self.current()["nativePromos"][0]["id"], "quick-tile")
+        self.assertEqual(self.current()["banners"][0]["kind"], "feature")
+
+    def test_preserves_sponsored_identity_and_https_destination(self):
+        (self.ads / "partner.webp").write_bytes(b"image")
+        doc = self.current()
+        doc["banners"] = [{
+            "id": "partner", "file": "partner.webp", "title": "پیشنهاد ویژه",
+            "kind": "sponsored", "advertiser": "فروشگاه نمونه",
+            "target": "https://example.com/offer", "enabled": True
+        }]
+        self.manifest.write_text(json.dumps(doc), encoding="utf-8")
+        synchronize(self.root)
+        item = self.current()["banners"][0]
+        self.assertEqual(item["kind"], "sponsored")
+        self.assertEqual(item["advertiser"], "فروشگاه نمونه")
+        self.assertEqual(item["target"], "https://example.com/offer")
+
+    def test_drops_sponsored_banner_without_valid_advertiser_or_target(self):
+        (self.ads / "partner.webp").write_bytes(b"image")
+        doc = self.current()
+        doc["banners"] = [{
+            "id": "partner", "file": "partner.webp", "kind": "sponsored",
+            "advertiser": "فروشگاه نمونه", "target": "javascript:alert(1)"
+        }]
+        self.manifest.write_text(json.dumps(doc), encoding="utf-8")
+        synchronize(self.root)
+        self.assertEqual(self.current()["banners"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
