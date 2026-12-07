@@ -57,9 +57,9 @@ internal class NoraSmartEngine {
         NoraRouteSelector.bestForCountry(nodes, countryCode)
 
     /**
-     * Never hand off solely for improved ping. Requires two independent negative
-     * native full-test results, a positive tested alternative, and 5-minute
-     * post-manual/auto switch protection. Restrict to the manually chosen country.
+     * Never hand off solely for a faster ping. Requires the configured number of
+     * independent negative native probes, a positive tested alternative, and
+     * post-manual/automatic-switch protection. Restrict to the chosen country.
      */
     fun failoverCandidate(
         nodes: List<NoraNode>,
