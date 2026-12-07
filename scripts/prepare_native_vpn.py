@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-# v2rayNG 2.4.5 source line, latest upstream master including the 2026-12-07 AGP/Gradle migration.
-PIN = "115f35f0889bedaf710c8498dd6e5ae373ccf192"
+# v2rayNG 2.4.5 source line, latest upstream master including the 2026-12-07 parser tests and AGP 9.5.3 update.
+PIN = "37f3b51615675294e1f7e76a0f2a2fd53f9a53fb"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
