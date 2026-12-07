@@ -224,6 +224,20 @@ class NoraDesignContractTest(unittest.TestCase):
             self.assertIn(token, self.ui)
         self.assertNotIn("importExpanded", self.ui)
 
+    def test_mixed_home_promotions_are_disclosed_and_balanced(self):
+        for expected in (
+            'optJSONArray("nativePromos")',
+            'Kind.SPONSORED',
+            '"تبلیغ • "',
+            '"ویژه نورا"',
+            "repeat(2)",
+            "NoraNativePromotionCard(selected.first)",
+        ):
+            self.assertIn(expected, self.ads)
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest.get("nativePromos", [])), 4)
+        self.assertTrue(all(x.get("kind") == "feature" for x in manifest["nativePromos"]))
+
     def test_banner_network_failures_are_guarded_and_images_refresh(self):
         self.assertIn("val connection = try {", self.ads)
         self.assertIn("} catch (_: Exception) {\n            return null", self.ads)
