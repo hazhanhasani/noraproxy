@@ -86,7 +86,7 @@ def preserve_nora_ping_results(view_model):
             "    private val _noraCompletedProbe = MutableStateFlow<Triple<String, String, Map<String, Long>>?>(null)\n"
             "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
             "    private var noraCurrentRequest: Pair<String, String>? = null\n"
-            "    private val _noraConnectedPing = MutableStateFlow<Pair<String, Long>?>(null)\n"
+            "    private val _noraConnectedPing = MutableStateFlow<Triple<String, String, Long>?>(null)\n"
             "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n"
             "    private var noraGlobalPingRequestId: String? = null\n"
             "    private val _noraGlobalPingProgress = MutableStateFlow<Int?>(null)\n"
@@ -123,13 +123,13 @@ def preserve_nora_ping_results(view_model):
             "        if (!state.isRunning || testRequests.bulk != null) return\n"
             "        val requestId = java.util.UUID.randomUUID().toString()\n"
             "        noraCurrentRequest = requestId to guid\n"
-            "        _uiState.update { it.copy(status = MainStatus.Testing) }\n"
+            "        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }\n"
             "        testCurrentServerRealPingService(requestId)\n")
     replace(view_model,
             "                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }\n",
             "                val pending = noraCurrentRequest ?: return\n"
             "                if (pending.first != event.requestId || pending.second != uiState.value.selectedGuid) return\n"
-            "                _noraConnectedPing.value = pending.second to event.result.delayMillis\n"
+            "                _noraConnectedPing.value = Triple(event.requestId, pending.second, event.result.delayMillis)\n"
             "                _uiState.update { state ->\n"
             "                    if (testRequests.bulk != null) state\n"
             "                    else state.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result))\n"
