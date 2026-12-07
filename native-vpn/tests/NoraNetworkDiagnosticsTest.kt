@@ -11,7 +11,8 @@ class NoraNetworkDiagnosticsTest {
             dnsConfigured = true,
             ipv4Configured = true,
             ipv6Configured = false,
-            metered = false
+            metered = false,
+            defaultRouteConfigured = true
         )
         val report = NoraConnectionDiagnostics.report(
             null, NoraConnectionPhase.READY, null, snapshot
@@ -21,6 +22,7 @@ class NoraNetworkDiagnosticsTest {
         assertTrue(report.contains("پیکربندی DNS: وجود دارد؛ عملکرد DNS جداگانه تست نشده"))
         assertTrue(report.contains("IPv4: آدرس رابط موجود است"))
         assertTrue(report.contains("IPv6: آدرس رابط شناسایی نشد"))
+        assertTrue(report.contains("مسیر پیش‌فرض شبکه: پیکربندی شده"))
         assertFalse(report.contains("192.168."))
         assertFalse(report.contains("2001:"))
     }
