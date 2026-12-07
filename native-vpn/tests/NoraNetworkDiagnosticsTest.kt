@@ -30,7 +30,7 @@ class NoraNetworkDiagnosticsTest {
             "unknown", false, false, false, false, true
         ).reportLines().joinToString("\n")
         assertTrue(report.contains("شبکهٔ فیزیکی: نامشخص"))
-        assertTrue(report.contains("تأیید نشده/نامشخص"))
-        assertTrue(report.contains("سرور DNS شناسایی نشد"))
+        assertTrue(report.contains("اعتبارسنجی اینترنت توسط Android: نامشخص"))
+        assertTrue(report.contains("پیکربندی DNS: نامشخص"))
     }
 }
