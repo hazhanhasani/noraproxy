@@ -172,7 +172,10 @@ internal class NoraRouteHealthHistory private constructor(
 
         fun empty() = NoraRouteHealthHistory(mutableMapOf())
 
-        fun restore(serialized: String?): NoraRouteHealthHistory {
+        fun restore(
+            serialized: String?,
+            nowMillis: Long = System.currentTimeMillis()
+        ): NoraRouteHealthHistory {
             val result = empty()
             if (serialized.isNullOrBlank() || serialized.length > 500_000) return result
             val body = serialized.substringAfter("v1|", missingDelimiterValue = "")
@@ -187,6 +190,7 @@ internal class NoraRouteHealthHistory private constructor(
                 }.takeLast(MAX_SAMPLES)
                 if (samples.isNotEmpty()) result.histories[key] = samples.toMutableList()
             }
+            result.prune(nowMillis)
             return result
         }
 
