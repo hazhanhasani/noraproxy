@@ -47,7 +47,10 @@ internal object NoraSubscriptionIdentity {
     internal fun headersFor(url: String, currentHeaders: String?, enabled: Boolean, base: String): String? {
         if (!enabled || !isValidBase(base)) return currentHeaders
         val host = publicHttpsHost(url) ?: return currentHeaders
-        if (!currentHeaders.isNullOrBlank() && JsonUtil.parseString(currentHeaders) == null) return currentHeaders
+        if (!currentHeaders.isNullOrBlank()) {
+            val parsed = runCatching { JsonUtil.parseString(currentHeaders) }.getOrNull()
+            if (parsed == null) return currentHeaders
+        }
         val headers = JsonUtil.parseHeadersToMap(currentHeaders).toMutableMap()
         if (headers.keys.any { it.equals("x-hwid", ignoreCase = true) }) return currentHeaders
         headers["x-hwid"] = hwidForHost(base, host)
