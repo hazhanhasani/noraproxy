@@ -439,11 +439,18 @@ fun MainScreen(
     var routeSnapshot by remember(appState.selectedGroupId) {
         mutableStateOf(Pair(emptyList<NoraNode>(), emptyList<NoraNode>()))
     }
-    LaunchedEffect(refreshTick, appState.selectedGroupId) {
+    LaunchedEffect(
+        refreshTick, appState.selectedGroupId, networkTransport,
+        networkAwareOptimization, smartMode, routeHealthRevision
+    ) {
         val groupId = appState.selectedGroupId
+        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
         routeSnapshot = withContext(Dispatchers.IO) {
-            val sorted = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))
-            sorted to NoraRouteSelector.locations(sorted)
+            val base = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))
+            val sorted = if (smartMode) routeHealthHistory.rank(
+                groupId, effectiveTransport, base, System.currentTimeMillis()
+            ) else base
+            sorted to NoraRouteSelector.locationsInOrder(sorted)
         }
     }
     val nodes = routeSnapshot.first
@@ -483,7 +490,8 @@ fun MainScreen(
         locations, locationQuery, favoriteCountries, locationTab, qualityFilter, recentCountries
     ) {
         NoraRouteSelector.searchLocations(
-            locations, locationQuery, favoriteCountries, locationTab == NoraLocationTab.Favorites
+            locations, locationQuery, favoriteCountries,
+            locationTab == NoraLocationTab.Favorites, preserveOrder = true
         ).filter { route ->
             val matchesTab = locationTab != NoraLocationTab.Recent ||
                 route.countryCode in recentCountries
@@ -499,7 +507,7 @@ fun MainScreen(
         }
     }
     val prioritizedLocations = remember(locations, favoriteCountries) {
-        NoraRouteSelector.searchLocations(locations, "", favoriteCountries)
+        NoraRouteSelector.searchLocations(locations, "", favoriteCountries, preserveOrder = true)
     }
     val identity = remember(nodes) { nodes.joinToString("|") { it.guid } }
     val subscriptions = remember(appState.groups) { mainViewModel.getSubscriptions() }
