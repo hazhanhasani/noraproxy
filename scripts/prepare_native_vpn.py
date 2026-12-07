@@ -349,8 +349,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 765', 'versionCode = 238')
-    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.38"')
+    replace(gradle, 'versionCode = 765', 'versionCode = 239')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.39"')
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
@@ -720,7 +720,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.38 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.39 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
