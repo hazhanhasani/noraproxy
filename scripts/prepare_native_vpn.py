@@ -427,6 +427,67 @@ dependencies {
             encoding="utf-8"
         )
 
+    # Keep About/help destinations inside NoraProxy and prevent upstream
+    # v2rayNG update/promotion links from appearing in the standalone app.
+    app_config = SRC / "java/com/v2ray/ang/AppConfig.kt"
+    replace(app_config, 'const val APP_URL = "$GITHUB_URL/2dust/v2rayNG"',
+            'const val APP_URL = "$GITHUB_URL/hazhanhasani/noraproxy"')
+    replace(app_config, 'const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"',
+            'const val APP_WIKI_MODE = "$APP_URL/blob/main/docs/NATIVE-VPN.md"')
+    replace(app_config, 'const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"',
+            'const val APP_PRIVACY_POLICY = "$APP_URL/blob/main/docs/PRIVACY.md"')
+
+    main_drawer = SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt"
+    replace(main_drawer,
+            '        MainDestination.Promotion,\n'
+            '        MainDestination.Logcat,\n'
+            '        MainDestination.CheckUpdate,\n'
+            '        MainDestination.BackupRestore,\n'
+            '        MainDestination.About',
+            '        MainDestination.Logcat,\n'
+            '        MainDestination.BackupRestore,\n'
+            '        MainDestination.About')
+
+    main_activity = SRC / "java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
+    replace(main_activity, 'import com.v2ray.ang.ui.mobile.CheckUpdateActivity\n', '')
+    replace(main_activity,
+            'MainDestination.CheckUpdate -> Intent(this, CheckUpdateActivity::class.java)',
+            'MainDestination.CheckUpdate -> Intent(this, AboutActivity::class.java)')
+    replace(main_activity,
+            'MainDestination.Promotion -> {\n'
+            '                val url = Utils.decode(AppConfig.APP_PROMOTION_URL)\n'
+            '                val intent = Intent(Intent.ACTION_VIEW, url.toUri())\n'
+            '                startActivity(intent)\n'
+            '            }',
+            'MainDestination.Promotion -> Intent(this, AboutActivity::class.java)')
+
+    about_activity = SRC / "java/com/v2ray/ang/ui/mobile/AboutActivity.kt"
+    replace(about_activity, 'import android.content.Intent\n', '')
+    replace(about_activity, 'import com.v2ray.ang.ui.TranslatorsActivity\n', '')
+    replace(about_activity,
+            '            onTranslatorsClick = {\n'
+            '                startActivity(Intent(this, TranslatorsActivity::class.java))\n'
+            '            }\n',
+            '')
+    replace(about_activity,
+            '    onBackClick: () -> Unit,\n'
+            '    onTranslatorsClick: () -> Unit\n',
+            '    onBackClick: () -> Unit\n')
+    replace(about_activity,
+            '            SettingsMenuItem(\n'
+            '                icon = painterResource(R.drawable.ic_translate_24dp),\n'
+            '                title = stringResource(R.string.title_translators),\n'
+            '                onClick = onTranslatorsClick\n'
+            '            )\n',
+            '')
+    replace(about_activity,
+            '            SettingsMenuItem(\n'
+            '                icon = painterResource(R.drawable.ic_telegram_24dp),\n'
+            '                title = stringResource(R.string.title_tg_channel),\n'
+            '                onClick = { viewModel.openTelegramChannelUrl(context) }\n'
+            '            )\n',
+            '')
+
     manifest = SRC / "AndroidManifest.xml"
 
     # Brand the inherited v2rayNG Quick Settings tile while retaining its
