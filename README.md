@@ -12,7 +12,7 @@
 
 [**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk.sha256)  
+> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۹](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk.sha256)  
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
 ## شروع سریع
@@ -31,7 +31,7 @@
 | **مدیریت پیشرفته** | پروتکل‌های VMess، VLESS، Shadowsocks، Trojan، WireGuard، Hysteria2 و MASQUE؛ کانفیگ JSON، زنجیره/گروه پروکسی، DNS، Routing، Per-App، فایل‌های Geo، Backup و Logcat |
 | **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک، تاریخچهٔ محلی اتصال و گزارش شبکه/DNS/IPv4/IPv6 بدون افشای IP، لینک اشتراک یا کانفیگ |
 
-در نسخهٔ توسعهٔ **۰٫۲٫۳۹** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. ابزارهای بومی روی همان تنظیمات و پروفایل‌های برنامه کار می‌کنن؛ انتشار عمومی و OTA فقط پس از امضای دائمی و آزمون دستگاه انجام می‌شه.
+در نسخهٔ **۰٫۲٫۳۹** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. ابزارهای بومی روی همان تنظیمات و پروفایل‌های برنامه کار می‌کنن؛ انتشار عمومی و OTA فقط پس از امضای دائمی و آزمون دستگاه انجام می‌شه.
 
 ## سؤال‌های رایج
 
@@ -65,7 +65,7 @@
 
 ## برای توسعه‌دهندگان
 
-نوراپروکسی بر پایهٔ آخرین snapshot شاخهٔ master در خط نسخهٔ [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/commit/115f35f0889bedaf710c8498dd6e5ae373ccf192) ساخته می‌شه؛ این snapshot قابلیت‌های Beta، اصلاحات بعد از انتشار و نوسازی زنجیرهٔ ساخت در ۷ دسامبر ۲۰۲۶ را در بر می‌گیره. موتور Xray و سرویس VPN بومی حفظ شدن و نوراپروکسی رابط، امکانات و بسته‌بندی خودش رو اضافه می‌کنه. شناسهٔ برنامه: `app.noraproxy`.
+نوراپروکسی بر پایهٔ آخرین snapshot شاخهٔ master در خط نسخهٔ [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/commit/37f3b51615675294e1f7e76a0f2a2fd53f9a53fb) ساخته می‌شه؛ این snapshot قابلیت‌های Beta، اصلاحات بعد از انتشار و نوسازی زنجیرهٔ ساخت در ۷ دسامبر ۲۰۲۶ را در بر می‌گیره. موتور Xray و سرویس VPN بومی حفظ شدن و نوراپروکسی رابط، امکانات و بسته‌بندی خودش رو اضافه می‌کنه. شناسهٔ برنامه: `app.noraproxy`.
 
 | مسیر | کاربرد |
 | --- | --- |
