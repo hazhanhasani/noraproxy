@@ -231,6 +231,16 @@ jobs:
           test "$(grep -c 'android:targetPackage="app.noraproxy.fdroid"' "$FDROID_SHORTCUTS")" -eq 4
           ! grep -Fq 'android:targetPackage="com.v2ray.ang.fdroid"' "$FDROID_SHORTCUTS"
           grep -Fq 'android:name=".receiver.WidgetProvider"' "$MANIFEST"
+          WIDGET="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/receiver/WidgetProvider.kt"
+          grep -Fq 'widget_connection_state' "$WIDGET"
+          grep -Fq 'CoreServiceManager.getRunningServerName()' "$WIDGET"
+          grep -Fq 'widget_server_name' upstream/V2rayNG/app/src/main/res/layout/widget_switch.xml
+          grep -Fq 'android:minWidth="160dp"' upstream/V2rayNG/app/src/main/res/xml/app_widget_provider.xml
+          grep -Fq 'NoraSelectionGoal' "$MAIN"
+          grep -Fq 'هدف انتخاب خودکار' "$MAIN"
+          test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSelectionGoal.kt
+          test -f upstream/V2rayNG/app/src/test/java/com/v2ray/ang/ui/main/NoraSelectionGoalTest.kt
+          grep -Fq 'محافظت در برابر نشت ترافیک' "$MAIN"
           grep -Fq 'android:name=".receiver.BootReceiver"' "$MANIFEST"
           grep -Fq 'android:name=".receiver.TaskerReceiver"' "$MANIFEST"
           HUB="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"
