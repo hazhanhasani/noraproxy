@@ -700,7 +700,10 @@ fun MainScreen(
 
     // The active route is checked every three minutes only while Nora is visible.
     // Android background execution is not bypassed and no hidden polling service is started.
-    LaunchedEffect(appVisible, appState.isRunning, smartMode, activeMonitoring, advancedProfilesVisible) {
+    LaunchedEffect(
+        appVisible, appState.isRunning, smartMode, activeMonitoring,
+        advancedProfilesVisible, networkTransport
+    ) {
         if (!appVisible || !appState.isRunning || !smartMode || !activeMonitoring ||
             advancedProfilesVisible) return@LaunchedEffect
         while (true) {
