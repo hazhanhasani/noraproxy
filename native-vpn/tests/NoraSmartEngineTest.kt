@@ -115,6 +115,7 @@ class NoraSmartEngineTest {
         smart.recordActiveProbe(node("bad", "DE", -1))
         assertNull(smart.failoverCandidate(failed, "bad", "DE", 900_000, failureThreshold = 2))
         smart.recordActiveProbe(node("bad", "DE", -1))
+        smart.recordManualChoice(900_000)
         assertNull(smart.failoverCandidate(failed, "bad", "DE", 900_000,
             failureThreshold = 2, cooldownMs = 600_000))
         assertEquals("backup", smart.failoverCandidate(failed, "bad", "DE", 1_500_001,
