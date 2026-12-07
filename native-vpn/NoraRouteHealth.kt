@@ -164,7 +164,7 @@ internal class NoraRouteHealthHistory private constructor(
     companion object {
         const val MIN_RANKING_SAMPLES = 3
         const val MAX_SAMPLES = 12
-        const val MAX_ROUTES = 300
+        const val MAX_ROUTES = 1_200
         const val SCORING_WINDOW_MS = 24L * 60 * 60 * 1000
         const val STORAGE_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
         private const val FUTURE_CLOCK_TOLERANCE_MS = 5L * 60 * 1000
@@ -174,7 +174,7 @@ internal class NoraRouteHealthHistory private constructor(
 
         fun restore(serialized: String?): NoraRouteHealthHistory {
             val result = empty()
-            if (serialized.isNullOrBlank() || serialized.length > 250_000) return result
+            if (serialized.isNullOrBlank() || serialized.length > 500_000) return result
             val body = serialized.substringAfter("v1|", missingDelimiterValue = "")
             if (body.isBlank()) return result
             body.split('|').take(MAX_ROUTES).forEach { entry ->
