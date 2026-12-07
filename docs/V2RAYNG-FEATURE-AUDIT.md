@@ -1,0 +1,314 @@
+# ممیزی ذره‌بینی قابلیت‌های v2rayNG و پوشش آن‌ها در NoraProxy
+
+## مبنای ممیزی
+
+- نسخهٔ انتشار: [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/releases/tag/2.4.5)، منتشرشده در ۵ دسامبر ۲۰۲۶ و با وضعیت Pre-release.
+- سورس مبنا: [آخرین master در ۷ دسامبر ۲۰۲۶](https://github.com/2dust/v2rayNG/commit/115f35f0889bedaf710c8498dd6e5ae373ccf192).
+- این master شامل تغییرات قابلیت‌های بعد از تگ 2.4.5 و یک commit جدیدتر برای نوسازی زنجیرهٔ ساخت (AGP/Gradle) است. commit جدیدتر، تغییر رفتاری تازه‌ای به اپلیکیشن اضافه نمی‌کند.
+- مقصد: بستهٔ مستقل Android با شناسهٔ `app.noraproxy`، رابط اصلی Nora و موتور/سرویس بومی Xray.
+- این سند ممیزی سورس و مسیر دسترسی است؛ «وجود در سورس» یا «Build سبز» به‌تنهایی تأیید عملکرد روی گوشی واقعی نیست.
+
+## جمع‌بندی معماری
+
+Nora نباید یک VPN engine دوم یا یک دیتابیس موازی بسازد. سورس upstream در زمان Build داخل APK نورا کامپایل می‌شود؛ بنابراین مالکیت این بخش‌ها همچنان با کد اصلی v2rayNG است:
+
+- Xray/libv2ray، سرویس Android VPN، حالت proxy-only و root
+- مدل پروفایل، MMKV، واردکردن و تبدیل کانفیگ‌ها
+- سازندهٔ outbound/config و parserهای پروتکل
+- subscription updater، routing، DNS، per-app proxy و user assets
+- Activityها، ViewModelها، shortcutها، widget، Tasker، Quick Settings و backup
+
+لایهٔ Nora، صفحهٔ خانه، انتخاب کشور/سرور، گروه اشتراک، تشخیص خطا، تجربهٔ اتصال و برند را روی همان موتور قرار می‌دهد. صفحهٔ «مدیریت پیشرفتهٔ پروفایل‌ها» نیز MainScreen بومی upstream را با همان MainViewModel و همان handler اکشن‌ها نمایش می‌دهد؛ بنابراین قابلیت‌های فهرست پروفایل‌ها نباید دوباره از صفر پیاده‌سازی شوند.
+
+## ۱. پروتکل‌ها و مدل پروفایل
+
+| قابلیت | وضعیت در سورس upstream | مسیر دسترسی در Nora |
+| --- | --- | --- |
+| VMess و VLESS | parser، URI و فرم دستی | مدیریت پیشرفتهٔ پروفایل‌ها ← افزودن/ویرایش |
+| Shadowsocks | SIP002 و فرمت قدیمی | مدیریت پیشرفتهٔ پروفایل‌ها |
+| SOCKS و HTTP | parser و فرم دستی | مدیریت پیشرفتهٔ پروفایل‌ها |
+| Trojan | parser و فرم دستی | مدیریت پیشرفتهٔ پروفایل‌ها |
+| WireGuard | URI و فایل پیکربندی WireGuard | مدیریت پیشرفتهٔ پروفایل‌ها |
+| Hysteria2 | URI، فرم دستی، obfuscation و port hopping | مدیریت پیشرفتهٔ پروفایل‌ها |
+| Hysteria قدیمی | شناسه و parser سازگاری در مدل import | واردکردن لینک/فایل؛ فرم دستی مستقل آن در فهرست editorهای فعلی نیست |
+| MASQUE و WARP | پشتیبانی پروتکل MASQUE و تنظیمات stream آن | مدیریت پیشرفتهٔ پروفایل‌ها |
+| Custom config | ویرایش JSON کامل | ویرایش پروفایل سفارشی |
+| Custom outbound JSON | واردکردن outbound سفارشی از JSON | ویرایشگر Custom Config |
+| Policy group / Balancer | leastPing، leastLoad، random و roundRobin؛ امکان test outbounds و fallback | افزودن نوع Policy Group |
+| Proxy chain | ساخت زنجیره از پروفایل‌ها | افزودن/ویرایش Proxy Chain |
+
+**نکتهٔ سازگاری:** پشتیبانی parser، پشتیبانی فرم دستی و پشتیبانی Xray سه موضوع جدا هستند. در تست پذیرش باید هر سه جداگانه بررسی شوند؛ وجود یک URI parser به معنی وجود فرم دستی برای همان پروتکل نیست.
+
+## ۲. انتقال، رمزنگاری و پارامترهای اتصال
+
+### Transportهای موجود در مدل upstream
+
+- TCP
+- mKCP
+- WebSocket
+- HTTP Upgrade
+- XHTTP
+- HTTP و H2
+- gRPC
+- Hysteria
+- MASQUE
+- XDrive
+
+### Stream security و فیلدهای پروفایل
+
+- TLS و Reality
+- SNI، ALPN و fingerprint/uTLS
+- ECH config
+- verify peer certificate by name
+- pinned CA SHA-256 و certificate pin
+- Reality public key، short ID، spiderX و پارامترهای تکمیلی Reality
+- ML-DSA-65 verification field
+- Flow و تنظیمات مخصوص پروتکل
+- header، path، serviceName، authority و حالت XHTTP
+- XDrive service، secrets و extra
+
+### قابلیت‌های انتقال پیشرفته
+
+- Mux و concurrency
+- XUDP concurrency و سیاست QUIC
+- Fragmentation با نوع بسته، طول، فاصله و max split
+- Hysteria port hopping و فاصلهٔ سراسری آن
+- XDrive transport
+- MASQUE/WARP
+
+**امنیت:** نسخهٔ 2.4.5 تغییر مربوط به حذف پارامتر قدیمی `allowInsecure` را در یادداشت انتشار دارد. نورا نباید برای سازگاری ظاهری، bypass ناامن اعتبارسنجی TLS را دوباره اضافه کند. گواهی pinning و تنظیمات امن جایگزین باید حفظ شوند.
+
+## ۳. مدیریت پروفایل و عملیات گروهی
+
+در صفحهٔ مدیریت بومی پروفایل‌ها این قابلیت‌ها وجود دارند:
+
+- چند گروه/تب و انتخاب گروه فعال
+- فهرست تک‌ستونه یا دو‌ستونه
+- جست‌وجوی نام و فیلتر فهرست
+- انتخاب پروفایل و نمایش پروتکل/توضیحات/نتیجهٔ سنجش
+- drag-and-drop برای مرتب‌سازی دستی
+- locate کردن پروفایل انتخاب‌شده
+- ویرایش، حذف و اشتراک‌گذاری پروفایل
+- اشتراک‌گذاری به‌صورت QR، Clipboard و full content
+- افزودن دستی پروفایل و افزودن Policy Group یا Proxy Chain
+- حذف همه، حذف تکراری‌ها و حذف نامعتبرها با تأیید
+- مرتب‌سازی بر اساس نتیجهٔ سنجش و اسکرول به بالای فهرست
+- تست پروفایل فعلی، تست گروه و تست واقعی همهٔ پروفایل‌ها
+- لغو تست و ردکردن callbackهای دیررس
+- به‌روزرسانی اشتراک‌ها، restart سرویس و خروج
+- Export همهٔ پروفایل‌ها
+
+این‌ها از طریق `NoraAdvancedProfiles` و MainScreen بومی در دسترس‌اند؛ UI سادهٔ کارت‌های لوکیشن جایگزین مدیریت کامل پروفایل نیست.
+
+## ۴. واردکردن، تبدیل و اشتراک‌گذاری
+
+- لینک‌های VMess، VLESS، Shadowsocks، SOCKS، HTTP، Trojan، WireGuard، Hysteria/Hysteria2 و MASQUE
+- فرمت‌های share سازگار با v2rayN
+- JSON کامل و custom outbound JSON
+- فایل WireGuard
+- QR دوربین
+- QR از تصویر گالری
+- Clipboard
+- فایل متنی/JSON از Storage Access Framework
+- واردکردن گروهی چند لینک
+- export و share به QR، Clipboard و full content
+- deep link نصب کانفیگ/اشتراک و Android share intent
+
+Nora برای واردکردن اشتراک، مسیر اختصاصی خودش را دارد تا URL اشتراک به گروه درست هدایت شود. همهٔ ورودی‌ها باید خطای قابل‌فهم بدهند و نباید لینک خصوصی یا credential را در log یا گزارش خطا بنویسند.
+
+## ۵. اشتراک‌ها و به‌روزرسانی
+
+### مدیریت گروه
+
+- افزودن، ویرایش، حذف، فعال/غیرفعال‌کردن و مرتب‌سازی گروه‌ها
+- به‌روزرسانی یک گروه یا همهٔ گروه‌های انتخاب‌شده
+- به‌روزرسانی بیشتر با انتخاب گروه‌ها
+- به‌روزرسانی تکی هر اشتراک
+- auto-update و فاصلهٔ زمانی؛ حداقل فاصلهٔ مجاز در upstream برابر ۱۵ دقیقه است
+- User-Agent سفارشی
+- Request Headers به‌صورت JSON
+- فیلتر نام‌ها با Regular Expression
+- انتخاب proxy ورودی و خروجی برای پروفایل‌های گروه
+- نمایش زمان آخرین به‌روزرسانی
+- دریافت usage/traffic/expiry از اطلاعاتی که provider ارسال می‌کند
+
+### پوشش Nora
+
+- تب اشتراک مستقل با افزودن لینک، Clipboard، QR دوربین، QR گالری و فایل
+- مدیریت گروه‌ها و کانفیگ‌های هر گروه
+- foreground refresh برای گروه‌های فعال و دارای URL
+- ping گروه‌های فعال و کانفیگ‌های محلی
+- نگه‌داشتن نتیجهٔ پینگ قبلی هنگام refresh و تطبیق GUID جدید فقط با پروفایل واقعاً یکسان
+- نمایش حجم و زمان باقی‌مانده فقط در صورت دریافت دادهٔ معتبر
+
+**مسیر تکمیلی:** ویرایشگر بومی اشتراک از بخش «مدیریت پیشرفته ← تنظیمات پیشرفته اشتراک‌ها» قابل دسترسی است؛ این مسیر برای User-Agent، Request Headers، فیلتر، auto-update، فاصلهٔ به‌روزرسانی و proxy ورودی/خروجی است. کارت سادهٔ اشتراک در Nora جایگزین این فیلدهای پیشرفته نیست.
+
+## ۶. سنجش کیفیت، Observatory و Balancer
+
+- TCP/URL delay test با آدرس قابل تنظیم
+- Real Xray config test برای سنجش قابل‌استفاده‌بودن مسیر
+- concurrency سنجش واقعی
+- تست گروه و تست همهٔ گروه‌های فعال
+- auto-remove invalid پس از تست
+- auto-sort پس از تست
+- Observatory برای leastPing
+- burst Observatory برای leastLoad
+- interval، method، sampling و timeout قابل تنظیم
+- Policy Group با fallback و گزینهٔ test outbounds
+- مرتب‌سازی خودکار بر اساس نتایج و حفظ وضعیت هنگام refresh
+
+### تفاوت با Smart Engine نورا
+
+Smart Engine نورا علاوه بر امکانات بومی، انتخاب کشور، علاقه‌مندی/اخیر، فیلتر کیفیت و failover را دارد. failover فعلی فقط بر اساس دو نتیجهٔ منفی مستقل از تست واقعی، وجود جایگزین موفق در کشور ترجیحی و cooldown پنج‌دقیقه‌ای انجام می‌شود؛ انتخاب دستی کاربر اولویت دارد. این سیستم **مانیتورینگ دائمی پس‌زمینه** نیست: تست‌ها با ورود به foreground پس از refresh و با درخواست صریح کاربر شروع می‌شوند.
+
+## ۷. Routing، Rule Set و Per-App
+
+### Routing
+
+- ترتیب قوانین و فعال/غیرفعال‌کردن هر قانون
+- Domain و IP rule
+- انتخاب outboundهای proxy، direct و block
+- Domain strategy
+- presetهای آماده
+- import/export از Clipboard
+- import URL مربوط به Rule Set از QR و Clipboard
+- قوانین مبتنی بر GeoIP و GeoSite
+- مدیریت fallback و سیاست‌های routing
+
+### User Assets
+
+- فایل‌های GeoIP و GeoSite
+- منابع پیش‌فرض و منابع جایگزین
+- افزودن از URL یا فایل محلی
+- به‌روزرسانی و حذف asset
+- استفاده از asset در Rule Set
+
+### Per-App Proxy
+
+- انتخاب برنامه‌ها
+- allowlist/bypass mode
+- انتخاب همه، معکوس‌کردن انتخاب و انتخاب برنامه‌های proxy
+- جست‌وجو، import/export انتخاب برنامه‌ها
+
+این صفحات از Advanced Hub نورا باز می‌شوند و از همان تنظیمات native استفاده می‌کنند.
+
+## ۸. DNS، IPv6 و VPN
+
+- IPv6 و ترجیح IPv6
+- Local DNS و Fake DNS
+- VPN DNS
+- Remote DNS و Domestic DNS
+- DNS parallel query
+- DNS serve stale
+- DNS region validation
+- DNS hosts
+- outbound domain resolve method
+- LAN bypass
+- interface address و MTU
+- HEV tunnel، log level و read/write timeout
+- Android HTTP proxy integration
+- local SOCKS inbound
+- dynamic SOCKS port
+- SOCKS username/password و UDP
+- proxy sharing
+- VPN mode و proxy-only mode
+- root mode و root LAN/tethering sharing
+- IPv4/IPv6 routing و DNS handling در root runtime
+
+گزینه‌های وابسته به root، VPN mode یا نسخهٔ اندروید باید فقط در شرایط پشتیبانی‌شده فعال باشند. وجود toggle در UI به‌تنهایی اثبات عبور صحیح ترافیک نیست.
+
+## ۹. یکپارچه‌سازی با Android
+
+- Always-on VPN capability
+- foreground service و notification
+- Quick Settings tile
+- home-screen/keyguard widget
+- Dynamic Shortcuts: switch، scan، start و stop
+- Boot receiver برای boot، locked boot و package replaced
+- Tasker activity/receiver
+- share intent و URL scheme برای import
+- دوربین و فایل‌پیکر
+- Android TV launcher و UI بومی upstream
+
+در این نسخهٔ Nora، Quick Settings tile با آیکون و نام NoraProxy برند شده است. همچنین targetPackage چهار Shortcut باید به `app.noraproxy` تغییر کند؛ در غیر این صورت shortcutهای upstream به package قبلی اشاره می‌کنند و ممکن است اجرا نشوند. CI این موضوع را کنترل می‌کند.
+
+**مرز پلتفرم:** UI موبایل Nora است؛ Android TV همچنان UI بومی upstream را به ارث می‌برد و ادعای طراحی مجدد کامل TV برای Nora نداریم.
+
+## ۱۰. تنظیمات UI، نگهداری و پشتیبانی
+
+- زبان، light/dark، dynamic color
+- نمایش speed، تأیید حذف، دو‌ستونه و group-all display
+- Logcat: مشاهده، فیلتر، پاک‌کردن، کپی و share
+- Backup/Restore محلی
+- WebDAV backup/restore
+- پاک‌سازی storage پروفایل‌ها
+- About، مجوزهای متن‌باز، مترجمان و Privacy Policy
+- بررسی نسخه و pre-release در updater بومی upstream
+
+برای انتشار Nora، مسیر update باید از updater امضاشدهٔ خود Nora استفاده کند؛ updater رسمی v2rayNG نباید جایگزین آن شود.
+
+## ۱۱. قابلیت‌های اختصاصی Nora که از upstream فراتر می‌روند
+
+### پیاده‌سازی‌شده در سورس فعلی
+
+- رابط Home با کنترل اتصال یک‌مرحله‌ای
+- تب Locations با جست‌وجو، پرچم کشور، علاقه‌مندی‌ها و اخیر
+- فیلتر کیفیت بر اساس پینگ واقعی
+- انتخاب بهترین مسیر در کشور ترجیحی
+- Smart failover با اولویت انتخاب دستی و cooldown
+- حفظ زمان جلسه در handoff خودکار
+- تشخیص مرحلهٔ اتصال و timeout بدون نمایش اتصال کاذب
+- تشخیص خطا با پیام قابل‌اقدام
+- refresh گروه‌ها با قفل هم‌زمانی و حفظ نتیجهٔ سنجش پروفایل‌های یکسان
+- نمایش حجم/انقضا بدون حدس‌زدن اطلاعات ناموجود
+- گزارش خطای opt-in با حداقل داده و بدون URL/کانفیگ/credential
+- updater امضاشدهٔ اختصاصی Nora
+- کاشی Quick Settings با هویت Nora
+
+### ارتقاهای پیشنهادی برای قوی‌ترشدن از upstream
+
+این موارد هنوز نباید به‌عنوان قابلیت تکمیل‌شده معرفی شوند:
+
+1. امتیازدهی مسیر با latency، jitter، packet loss، پایداری چندساعته و موفقیت handshake؛ نه فقط آخرین ping.
+2. پروفایل انتخاب مسیر جداگانه برای Wi-Fi، دیتای موبایل و Ethernet.
+3. سیاست failover قابل تنظیم: حساسیت، حد خطا، کشورهای مجاز، زمان برگشت و جلوگیری از flap.
+4. پایش پس‌زمینهٔ سازگار با محدودیت‌های Android و فقط با foreground service/مجوزهای مناسب؛ بدون تست‌های پنهانی و مصرف بی‌رویهٔ باتری.
+5. هشدار انقضا و نزدیک‌شدن به سقف مصرف اشتراک، با دادهٔ واقعی provider.
+6. تاریخچهٔ محلی اتصال، تغییر مسیر و کیفیت شبکه با قابلیت پاک‌کردن.
+7. ابزار تشخیص DNS/IPv6/routing و بستهٔ گزارش پشتیبانی با redaction قبل از export.
+8. presetهای آمادهٔ Routing و Per-App با امکان preview و بازگشت.
+
+## ۱۲. شکاف‌ها و محدودیت‌های فعلی
+
+- بعضی گزینه‌های UI بومی مثل speed و double-column فقط روی صفحهٔ مدیریت پروفایل بومی اثر دارند، نه لزوماً کارت‌های اختصاصی Nora.
+- بخش‌های اختصاصی Nora فعلاً متن فارسی ثابت دارند؛ تغییر زبان upstream تمام متن‌های hard-coded نورا را خودکار ترجمه نمی‌کند.
+- Smart failover نورا هنوز health monitoring دائمی پس‌زمینه یا scoring مبتنی بر jitter/loss نیست.
+- Android TV هنوز رابط upstream دارد.
+- backup/restore، root mode، Tasker، widget، shortcut و VPN Always-on باید روی دستگاه واقعی تست شوند.
+- Build و unit test سبز، جایگزین تست گوشی واقعی، تأیید ترافیک، DNS، امضا و ارتقای نسخه نیست.
+
+## ۱۳. ماتریس پذیرش پیش از انتشار
+
+| حوزه | تست الزامی |
+| --- | --- |
+| پروتکل‌ها | ساخت/ویرایش/اتصال VMess، VLESS Reality، SS، Trojan، SOCKS، HTTP، WireGuard، Hysteria2، MASQUE، Custom JSON |
+| Transport | TCP، WS، gRPC، XHTTP، HTTP Upgrade، XDrive و TLS/Reality |
+| Subscription | یک گروه، چند گروه، custom headers، user-agent، filter، pre/post proxy، per-group update و bulk update |
+| Routing | proxy/direct/block، Rule Set، GeoIP/GeoSite و ترتیب قوانین |
+| DNS | remote/domestic/local/fake DNS، IPv6، LAN bypass، MTU |
+| VPN | VPN، proxy-only، HEV، root mode روی دستگاه rooted |
+| Android | QS tile، چهار shortcut، widget، boot، Tasker، deep link، share intent، Always-on |
+| نگهداری | backup محلی، WebDAV، restore خراب، logcat و About |
+| Nora | انتخاب دستی، Smart route، failover، network handoff، session timer، subscription quota |
+| انتشار | upgrade با امضای قبلی، SHA-256، رد امضای نامعتبر، OTA و نسخهٔ release |
+
+## تعریف تکمیل
+
+- [x] سورس رسمی 2.4.5 و master پس از آن بررسی و pin شده است.
+- [x] صفحهٔ پروفایل بومی و engine مشترک در معماری Nora حفظ شده‌اند.
+- [x] دسترسی مستقیم به تنظیمات پیشرفتهٔ اشتراک و About در Advanced Hub اضافه شده است.
+- [x] targetPackage میانبرهای اندروید برای شناسهٔ `app.noraproxy` اصلاح و در CI کنترل شده است.
+- [ ] تست دستی تمام پروتکل‌ها و تنظیمات روی دستگاه واقعی
+- [ ] تست Android TV، root و Tasker
+- [ ] تست upgrade با گواهی انتشار اصلی و تأیید OTA
+- [ ] پیاده‌سازی و تست ارتقاهای اختصاصی بخش ۱۱
