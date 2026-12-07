@@ -28,7 +28,7 @@ class NoraRouteHealthTest {
         assertNull(history.quality("group", "wifi", "old",
             1_000L + 2 * NoraRouteHealthHistory.SCORING_WINDOW_MS))
 
-        history.recordBatch("group", "wifi", mapOf("future" to 30L), 20_000L)
+        history.recordBatch("group", "wifi", mapOf("future" to 30L), 1_000_000L)
         assertNull(history.quality("group", "wifi", "future", 1_000L))
     }
 
