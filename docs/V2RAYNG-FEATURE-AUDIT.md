@@ -324,7 +324,7 @@ Smart Engine نورا علاوه بر امکانات بومی، انتخاب ک�
 | VPN | VPN، proxy-only، HEV، root mode روی دستگاه rooted |
 | Android | QS tile، چهار shortcut، widget، boot، Tasker، deep link، share intent، Always-on |
 | نگهداری | backup محلی، WebDAV، restore خراب، logcat و About |
-| Nora | انتخاب دستی، Smart route، failover، network handoff، session timer، subscription quota |
+| Nora | انتخاب دستی، امتیاز تطبیقی latency/jitter/loss، پروفایل شبکه، پایش فعال foreground، failover قابل تنظیم، تاریخچهٔ محلی، هشدار سهمیه/انقضا و diagnostics شبکه |
 | انتشار | upgrade با امضای قبلی، SHA-256، رد امضای نامعتبر، OTA و نسخهٔ release |
 
 ## تعریف تکمیل
@@ -333,7 +333,9 @@ Smart Engine نورا علاوه بر امکانات بومی، انتخاب ک�
 - [x] صفحهٔ پروفایل بومی و engine مشترک در معماری Nora حفظ شده‌اند.
 - [x] دسترسی مستقیم به تنظیمات پیشرفتهٔ اشتراک و About در Advanced Hub اضافه شده است.
 - [x] targetPackage میانبرهای Android برای Play Store (`app.noraproxy`) و F-Droid (`app.noraproxy.fdroid`) اصلاح و در CI کنترل شده است.
+- [x] پیاده‌سازی کد امتیاز تطبیقی، تاریخچهٔ per-network، پایش foreground، failover قابل تنظیم، هشدار اشتراک و diagnostics خصوصی
+- [x] افزودن unit test برای امتیازدهی، history، failover، هشدارها و diagnostics
 - [ ] تست دستی تمام پروتکل‌ها و تنظیمات روی دستگاه واقعی
-- [ ] تست Android TV، root و Tasker
+- [ ] تست Android TV، root، Tasker، widget، shortcut و Always-on VPN
 - [ ] تست upgrade با گواهی انتشار اصلی و تأیید OTA
-- [ ] پیاده‌سازی و تست ارتقاهای اختصاصی بخش ۱۱
+- [ ] پیاده‌سازی preview/diff و rollback اختصاصی برای presetهای Routing
