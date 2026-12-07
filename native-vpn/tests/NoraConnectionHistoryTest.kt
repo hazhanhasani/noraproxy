@@ -39,7 +39,7 @@ class NoraConnectionHistoryTest {
             history.record("network_changed", "GB", "wifi", 10_000L + index * 6_000L)
         }
         assertEquals(NoraConnectionHistory.MAX_EVENTS, history.size())
-        assertEquals(10_000L + 10 * 6_000L,
+        assertEquals(10_000L + (NoraConnectionHistory.MAX_EVENTS + 9) * 6_000L,
             history.latest(1).single().atMillis)
     }
 
