@@ -100,14 +100,14 @@ class NoraDesignContractTest(unittest.TestCase):
             "onOpenSettings = { tab = NoraTab.Settings }",
             "onOpenSubscription = { tab = NoraTab.Subscription }",
             "onOpenUpdate = { tab = NoraTab.Settings }",
-            "chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)",
+            "chooseRoute(\n                                            if (smartMode) NoraRouteSelector.bestInOrder(ranked, null)",
         ):
             self.assertIn(expected, self.ui)
 
     def test_faster_lists_and_quality_filters(self):
         for expected in (
-            "withContext(Dispatchers.IO) {\n            val sorted",
-            "NoraRouteSelector.rank(NoraRouteSelector.load(groupId))",
+            "withContext(Dispatchers.IO) {\n            val base = NoraRouteSelector.rank",
+            "val base = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))",
             'contentType = { "location" }',
             'contentType = { "subscription" }',
             "NoraLocationTab.entries.forEach",
@@ -149,7 +149,7 @@ class NoraDesignContractTest(unittest.TestCase):
             self.assertIn(needle, self.ui)
 
     def test_diagnostics_and_real_status_are_in_user_reachable_surfaces(self):
-        for needle in ("NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing)",
+        for needle in ("NoraConnectionDiagnostics.report(",\n                        "NoraNetworkDiagnostics.capture(context)",
                        'ClipData.newPlainText("NoraProxy", report)', "کپی گزارش",
                        "NoraForegroundSubscriptions.groupStatuses.collectAsStateWithLifecycle()",
                        "refreshStatus.lastSuccessAtMillis", "noraGlobalPingProgress",
@@ -207,7 +207,7 @@ class NoraDesignContractTest(unittest.TestCase):
         )
         self.assertIn("var groupSwitchBusy by remember", self.ui)
         self.assertIn("catch (cancelled: kotlinx.coroutines.CancellationException)", self.ui)
-        self.assertRegex(self.ui, r"withContext\(Dispatchers.IO\) \{\s+NoraRouteSelector\.rank\(")
+        self.assertRegex(self.ui, r"withContext\(Dispatchers.IO\) \{\s+val base = NoraRouteSelector\.rank\(")
 
     def test_compact_subscription_workflow_preserves_import_and_management(self):
         for token in (
