@@ -726,6 +726,7 @@ fun MainScreen(
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                recordConnectionEvent("failover")
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
                 onAction(MainAction.SelectServer(replacement.guid))
                 Toast.makeText(context, "مسیر ناموفق بود؛ پایدارترین سرور جایگزین انتخاب شد",
