@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p 'test_telegram_release.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
-          python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py
+          python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
           bash -n scripts/post_telegram_release.sh
 
@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 2dust/v2rayNG
-          ref: 376aaf6685cb5d301c234ab85049436cc8c2f372
+          ref: 37f3b51615675294e1f7e76a0f2a2fd53f9a53fb
           path: upstream
           submodules: recursive
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
         id: hev
         with:
           path: upstream/libs
-          key: noraproxy-hevtun-2.4.4-ndk30-v1
+          key: noraproxy-hevtun-2.4.5-37f3b51-ndk30-v1
 
       - name: Build native hev tunnel
         if: steps.hev.outputs.cache-hit != 'true'
@@ -208,6 +208,50 @@ jobs:
           grep -q 'detectHorizontalDragGestures' "$MAIN"
           grep -q 'nora_status' upstream/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
           test -s upstream/V2rayNG/app/src/main/res/drawable/nora_status.xml
+          # The inherited Quick Settings tile is Nora-branded, but still uses
+          # upstream's tested start/stop path and state broadcasts.
+          QSTILE="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/service/QSTileService.kt"
+          grep -Fq 'Icon.createWithResource(applicationContext, R.drawable.nora_status)' "$QSTILE"
+          grep -Fq 'qsTile?.label = getString(R.string.app_name)' "$QSTILE"
+          ! grep -Fq 'CoreServiceManager.getRunningServerName()' "$QSTILE"
+          grep -Fq 'LauncherManager.startServiceFromToggle(this)' "$QSTILE"
+          grep -Fq 'LauncherManager.stopService(this)' "$QSTILE"
+          grep -Fq 'android:name=".service.QSTileService"' "$MANIFEST"
+          grep -Fq 'android:icon="@drawable/nora_status"' "$MANIFEST"
+          grep -Fq 'android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"' "$MANIFEST"
+          grep -Fq '<string name="app_tile_name">NoraProxy</string>' upstream/V2rayNG/app/src/main/res/values/strings.xml
+          grep -Fq '<string name="app_tile_name">NoraProxy</string>' upstream/V2rayNG/app/src/main/res/values-fa/strings.xml
+          grep -Fq '<string name="notification_channel_service">NoraProxy service</string>' upstream/V2rayNG/app/src/main/res/values/strings.xml
+          grep -Fq '<string name="notification_channel_service">سرویس نورا</string>' upstream/V2rayNG/app/src/main/res/values-fa/strings.xml
+          grep -Fq '<string name="app_name" translatable="false">NoraProxy</string>' upstream/V2rayNG/app/src/fdroid/res/values/strings.xml
+          SHORTCUTS="upstream/V2rayNG/app/src/main/res/xml/shortcuts.xml"
+          test "$(grep -c 'android:targetPackage="app.noraproxy"' "$SHORTCUTS")" -eq 4
+          ! grep -Fq 'android:targetPackage="com.v2ray.ang"' "$SHORTCUTS"
+          FDROID_SHORTCUTS="upstream/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml"
+          test "$(grep -c 'android:targetPackage="app.noraproxy.fdroid"' "$FDROID_SHORTCUTS")" -eq 4
+          ! grep -Fq 'android:targetPackage="com.v2ray.ang.fdroid"' "$FDROID_SHORTCUTS"
+          grep -Fq 'android:name=".receiver.WidgetProvider"' "$MANIFEST"
+          grep -Fq 'android:name=".receiver.BootReceiver"' "$MANIFEST"
+          grep -Fq 'android:name=".receiver.TaskerReceiver"' "$MANIFEST"
+          HUB="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"
+          grep -Fq 'MainDestination.Subscriptions' "$HUB"
+          grep -Fq 'MainDestination.About' "$HUB"
+          grep -Fq 'تنظیمات پیشرفته اشتراک‌ها' "$HUB"
+          APP_CONFIG="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt"
+          grep -Fq 'const val APP_URL = "$GITHUB_URL/hazhanhasani/noraproxy"' "$APP_CONFIG"
+          grep -Fq 'const val APP_PRIVACY_POLICY = "$APP_URL/blob/main/docs/PRIVACY.md"' "$APP_CONFIG"
+          grep -Fq 'const val APP_WIKI_MODE = "$APP_URL/blob/main/docs/NATIVE-VPN.md"' "$APP_CONFIG"
+          test -f docs/PRIVACY.md
+          MAIN_DRAWER="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt"
+          ! grep -Fq 'MainDestination.CheckUpdate,' "$MAIN_DRAWER"
+          ! grep -Fq 'MainDestination.Promotion,' "$MAIN_DRAWER"
+          MAIN_ACTIVITY="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
+          grep -Fq 'MainDestination.CheckUpdate -> Intent(this, AboutActivity::class.java)' "$MAIN_ACTIVITY"
+          grep -Fq 'MainDestination.Promotion -> Intent(this, AboutActivity::class.java)' "$MAIN_ACTIVITY"
+          ! grep -Fq 'CheckUpdateActivity' "$MAIN_ACTIVITY"
+          ABOUT="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/AboutActivity.kt"
+          ! grep -Fq 'title_tg_channel' "$ABOUT"
+          ! grep -Fq 'title_translators' "$ABOUT"
           grep -q 'tapsell.onVpnConnected()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraTapsellAds.kt
           grep -q NORA_TAPSELL_ENABLED upstream/V2rayNG/app/build.gradle.kts
@@ -273,26 +317,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
 
-      - name: Run NoraProxy routing, subscription and refresh unit tests
+      - name: Run full upstream and Nora Android unit tests
         working-directory: upstream/V2rayNG
-        run: |
-          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest \
-            --tests com.v2ray.ang.ui.main.NoraSubscriptionUsageTest \
-            --tests com.v2ray.ang.ui.main.NoraImportRouterTest \
-            --tests com.v2ray.ang.ui.main.NoraSmartEngineTest \
-            --tests com.v2ray.ang.ui.main.NoraSelectionPolicyTest \
-            --tests com.v2ray.ang.ui.main.NoraConnectionPhaseTest \
-            --tests com.v2ray.ang.ui.main.NoraBugReportPolicyTest \
-            --tests com.v2ray.ang.ui.main.NoraConnectionDiagnosticsTest \
-            --tests com.v2ray.ang.ui.main.NoraSessionClockTest \
-            --tests com.v2ray.ang.ui.main.NoraRouteSelectorTest \
-            --tests com.v2ray.ang.ui.main.NoraForegroundRefreshTest \
-            --tests com.v2ray.ang.ui.settings.SettingsViewModelTest \
-            --tests com.v2ray.ang.ui.apppicker.AppPickerViewModelTest \
-            --tests com.v2ray.ang.ui.userasset.UserAssetViewModelTest \
-            --tests com.v2ray.ang.ui.main.MainImportMenuTest \
-            --tests com.v2ray.ang.ui.main.MainTestRequestsTest \
-            --tests com.v2ray.ang.ui.server.ProxyChainMembersTest
+        run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest
 
       - name: Verify trusted debug APK uses permanent production certificate
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

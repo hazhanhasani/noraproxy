@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -240,6 +241,35 @@ fun MainScreen(
         mutableStateOf(smartPreferences.getBoolean("auto_recovery", true))
     }
     val smartEngine = remember { NoraSmartEngine() }
+    val routeHealthPreferences = remember(context) {
+        context.getSharedPreferences("nora_route_health", android.content.Context.MODE_PRIVATE)
+    }
+    val routeHealthHistory = remember(routeHealthPreferences) {
+        NoraRouteHealthHistory.restore(routeHealthPreferences.getString("history", null))
+    }
+    val connectionHistoryPreferences = remember(context) {
+        context.getSharedPreferences("nora_connection_history", android.content.Context.MODE_PRIVATE)
+    }
+    val connectionHistory = remember(connectionHistoryPreferences) {
+        NoraConnectionHistory.restore(connectionHistoryPreferences.getString("history", null))
+    }
+    var connectionHistoryRevision by remember { mutableIntStateOf(0) }
+    var routeHealthRevision by remember { mutableIntStateOf(0) }
+    var networkAwareOptimization by remember {
+        mutableStateOf(smartPreferences.getBoolean("network_aware", true))
+    }
+    var activeMonitoring by remember {
+        mutableStateOf(smartPreferences.getBoolean("active_monitoring", true))
+    }
+    var failoverThreshold by remember {
+        mutableIntStateOf(smartPreferences.getInt("failure_threshold", 2).coerceIn(2, 4))
+    }
+    var failoverCooldownMinutes by remember {
+        mutableIntStateOf(smartPreferences.getInt("cooldown_minutes", 5).coerceIn(1, 10))
+    }
+    var networkTransport by remember { mutableStateOf("unknown") }
+    var pingTransportAtStart by remember { mutableStateOf("unknown") }
+    var activeProbeTransportAtStart by remember { mutableStateOf("unknown") }
     var appVisible by remember { mutableStateOf(false) }
     var foregroundWork by remember { mutableStateOf(false) }
     var foregroundScanPending by remember { mutableStateOf(false) }
@@ -355,10 +385,14 @@ fun MainScreen(
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
+    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
     val globalPingProgress by mainViewModel.noraGlobalPingProgress.collectAsStateWithLifecycle()
     val globalPingCompletedAt by mainViewModel.noraGlobalPingCompletedAtMs.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
+    }
+    var handledConnectedPing by remember(mainViewModel) {
+        mutableStateOf(mainViewModel.noraConnectedPing.value?.first)
     }
     var observedStartFailures by remember { mutableStateOf(mainViewModel.noraStartFailures.value) }
     LaunchedEffect(startFailures) {
@@ -413,11 +447,18 @@ fun MainScreen(
     var routeSnapshot by remember(appState.selectedGroupId) {
         mutableStateOf(Pair(emptyList<NoraNode>(), emptyList<NoraNode>()))
     }
-    LaunchedEffect(refreshTick, appState.selectedGroupId) {
+    LaunchedEffect(
+        refreshTick, appState.selectedGroupId, networkTransport,
+        networkAwareOptimization, smartMode, routeHealthRevision
+    ) {
         val groupId = appState.selectedGroupId
+        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
         routeSnapshot = withContext(Dispatchers.IO) {
-            val sorted = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))
-            sorted to NoraRouteSelector.locations(sorted)
+            val base = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))
+            val sorted = if (smartMode) routeHealthHistory.rank(
+                groupId, effectiveTransport, base, System.currentTimeMillis()
+            ) else base
+            sorted to NoraRouteSelector.locationsInOrder(sorted)
         }
     }
     val nodes = routeSnapshot.first
@@ -435,6 +476,13 @@ fun MainScreen(
     }
     val ranked = routeSnapshot.first
     val locations = routeSnapshot.second
+    fun recordConnectionEvent(type: String) {
+        val selectedGuid = mainViewModel.uiState.value.selectedGuid
+        val country = ranked.firstOrNull { it.guid == selectedGuid }?.countryCode ?: selectedCountry
+        connectionHistory.record(type, country, networkTransport, System.currentTimeMillis())
+        connectionHistoryPreferences.edit().putString("history", connectionHistory.serialize()).apply()
+        connectionHistoryRevision++
+    }
     val routesByCountry = remember(ranked) { ranked.filter { it.launchable }.groupBy { it.countryCode } }
     val favoritePrefs = remember(context) {
         context.getSharedPreferences("nora_location_favorites", android.content.Context.MODE_PRIVATE)
@@ -457,7 +505,8 @@ fun MainScreen(
         locations, locationQuery, favoriteCountries, locationTab, qualityFilter, recentCountries
     ) {
         NoraRouteSelector.searchLocations(
-            locations, locationQuery, favoriteCountries, locationTab == NoraLocationTab.Favorites
+            locations, locationQuery, favoriteCountries,
+            locationTab == NoraLocationTab.Favorites, preserveOrder = true
         ).filter { route ->
             val matchesTab = locationTab != NoraLocationTab.Recent ||
                 route.countryCode in recentCountries
@@ -473,7 +522,7 @@ fun MainScreen(
         }
     }
     val prioritizedLocations = remember(locations, favoriteCountries) {
-        NoraRouteSelector.searchLocations(locations, "", favoriteCountries)
+        NoraRouteSelector.searchLocations(locations, "", favoriteCountries, preserveOrder = true)
     }
     val identity = remember(nodes) { nodes.joinToString("|") { it.guid } }
     val subscriptions = remember(appState.groups) { mainViewModel.getSubscriptions() }
@@ -520,6 +569,7 @@ fun MainScreen(
             if (!hasProfiles) {
                 if (showEmpty) Toast.makeText(context, "کانفیگی برای سنجش وجود ندارد", Toast.LENGTH_SHORT).show()
             } else {
+                pingTransportAtStart = networkTransport
                 mainViewModel.startNoraGlobalPing()
             }
         } finally {
@@ -577,6 +627,7 @@ fun MainScreen(
     // operation is counted as a diagnostic event.
     val networkObserver = remember(context.applicationContext, smartEngine) {
         NoraNetworkObserver(context.applicationContext) { previous, next ->
+            networkTransport = next ?: "unknown"
             smartEngine.networkChanged()
             if (previous != null && next == null && mainViewModel.uiState.value.isRunning) {
                 recordBug(NoraConnectionIssue.UNDERLYING_NETWORK_LOST)
@@ -587,41 +638,175 @@ fun MainScreen(
         if (appVisible) networkObserver.start()
         onDispose { networkObserver.stop() }
     }
-    // Only new results from a completed Xray batch count as health evidence.
-    LaunchedEffect(completedProbe, appState.selectedGroupId) {
+
+    var connectionHistoryInitialized by remember { mutableStateOf(false) }
+    var previousHistoryRunning by remember { mutableStateOf(appState.isRunning) }
+    var previousHistoryGuid by remember { mutableStateOf(appState.selectedGuid) }
+    var previousHistoryTransport by remember { mutableStateOf(networkTransport) }
+    LaunchedEffect(appState.isRunning, appState.selectedGuid, networkTransport) {
+        if (connectionHistoryInitialized) {
+            val event = when {
+                !previousHistoryRunning && appState.isRunning -> "connected"
+                previousHistoryRunning && !appState.isRunning -> "disconnected"
+                appState.isRunning && previousHistoryGuid != appState.selectedGuid -> "route_changed"
+                appState.isRunning && previousHistoryTransport != networkTransport &&
+                    networkTransport != "unknown" -> "network_changed"
+                else -> null
+            }
+            if (event != null) recordConnectionEvent(event)
+        }
+        connectionHistoryInitialized = true
+        previousHistoryRunning = appState.isRunning
+        previousHistoryGuid = appState.selectedGuid
+        previousHistoryTransport = networkTransport
+    }
+    // Completed real Xray batches become local, transport-specific quality samples.
+    LaunchedEffect(completedProbe, appState.selectedGroupId, networkTransport) {
         val probe = completedProbe ?: return@LaunchedEffect
         if (probe.first == handledProbe) return@LaunchedEffect
         handledProbe = probe.first
         val selectedGroup = appState.selectedGroupId
-        if (probe.second.isNotEmpty() && probe.second != selectedGroup) return@LaunchedEffect
-        val testedNodes = withContext(Dispatchers.IO) {
-            NoraRouteSelector.load(selectedGroup).mapNotNull { node ->
-                probe.third[node.guid]?.let { node.copy(latencyMs = it) }
+        val transport = pingTransportAtStart
+        val validProbeContext = !advancedProfilesVisible &&
+            transport != "unknown" && transport == networkTransport
+        if (!validProbeContext) {
+            pingTransportAtStart = "unknown"
+            refreshTick++
+            return@LaunchedEffect
+        }
+        val groupNodes = withContext(Dispatchers.IO) {
+            val groupIds = if (probe.second.isNotEmpty()) listOf(probe.second)
+                else NoraForegroundSubscriptions.pingGroupIds(MmkvManager.decodeSubscriptions())
+            groupIds.distinct().mapNotNull { groupId ->
+                val loaded = NoraRouteSelector.load(groupId)
+                val measured = loaded.mapNotNull { node ->
+                    probe.third[node.guid]?.let { node.copy(latencyMs = it) }
+                }
+                if (measured.isEmpty()) null else groupId to measured
             }
         }
-        smartEngine.recordCompletedProbe(testedNodes)
+        groupNodes.forEach { (groupId, measured) ->
+            routeHealthHistory.recordBatch(
+                groupId, transport, measured.associate { it.guid to it.latencyMs },
+                System.currentTimeMillis()
+            )
+        }
+        routeHealthPreferences.edit().putString("history", routeHealthHistory.serialize()).apply()
+        routeHealthRevision++
+        if (probe.second.isNotEmpty() && probe.second != selectedGroup) {
+            pingTransportAtStart = "unknown"
+            refreshTick++
+            return@LaunchedEffect
+        }
+        val testedNodes = groupNodes.firstOrNull { it.first == selectedGroup }?.second.orEmpty()
+        if (testedNodes.isNotEmpty()) smartEngine.recordCompletedProbe(testedNodes)
         val liveState = mainViewModel.uiState.value
         val activeGuid = liveState.selectedGuid
         if (liveState.isRunning && activeGuid != null &&
             testedNodes.any { it.guid == activeGuid && it.latencyMs < 0L } &&
-            smartEngine.shouldReportRepeatedFailure(activeGuid)) {
+            smartEngine.shouldReportRepeatedFailure(activeGuid, failoverThreshold)) {
             recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
         }
         refreshTick++
         if (smartMode && automaticRecovery && appVisible && !manualRoutePinned && !advancedProfilesVisible &&
-            mainViewModel.uiState.value.isRunning && !powerPending &&
-            !adShowing && !NoraForegroundSubscriptions.running.value) {
+            liveState.isRunning && !powerPending && !adShowing &&
+            !NoraForegroundSubscriptions.running.value) {
+            val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+            val quality = routeHealthHistory.qualityMap(
+                selectedGroup, effectiveTransport, testedNodes, System.currentTimeMillis()
+            )
             val replacement = smartEngine.failoverCandidate(
                 testedNodes,
-                mainViewModel.uiState.value.selectedGuid,
+                liveState.selectedGuid,
                 routePreferences.getString("preferred_country:" + selectedGroup, null),
-                SystemClock.elapsedRealtime()
+                SystemClock.elapsedRealtime(),
+                failureThreshold = failoverThreshold,
+                cooldownMs = failoverCooldownMinutes * 60_000L,
+                qualityByGuid = quality
+            )
+            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+                smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                recordConnectionEvent("failover")
+                if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
+                onAction(MainAction.SelectServer(replacement.guid))
+                Toast.makeText(context, "مسیر ناموفق بود؛ پایدارترین سرور جایگزین انتخاب شد",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        pingTransportAtStart = "unknown"
+    }
+
+    // The active route is checked every three minutes only while Nora is visible.
+    // Android background execution is not bypassed and no hidden polling service is started.
+    LaunchedEffect(
+        appVisible, appState.isRunning, smartMode, activeMonitoring,
+        advancedProfilesVisible, networkTransport
+    ) {
+        if (!appVisible || !appState.isRunning || !smartMode || !activeMonitoring ||
+            advancedProfilesVisible) return@LaunchedEffect
+        while (true) {
+            delay(180_000L)
+            val live = mainViewModel.uiState.value
+            if (appVisible && live.isRunning && !live.isTesting && !powerPending &&
+                !advancedProfilesVisible && !foregroundWork && !foregroundScanPending &&
+                !pingPreparing && !NoraForegroundSubscriptions.running.value &&
+                !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
+                networkTransport != "unknown") {
+                activeProbeTransportAtStart = networkTransport
+                mainViewModel.testCurrentServerRealPing()
+            }
+        }
+    }
+
+    // Unique request IDs ensure two identical failed measurements count as two probes.
+    LaunchedEffect(connectedPing, appState.selectedGroupId, networkTransport) {
+        val probe = connectedPing ?: return@LaunchedEffect
+        if (probe.first == handledConnectedPing) return@LaunchedEffect
+        handledConnectedPing = probe.first
+        val live = mainViewModel.uiState.value
+        val activeGuid = probe.second
+        val transport = activeProbeTransportAtStart
+        if (!live.isRunning || live.selectedGuid != activeGuid || transport == "unknown" ||
+            transport != networkTransport || advancedProfilesVisible) return@LaunchedEffect
+        val groupId = live.selectedGroupId
+        val activeNode = withContext(Dispatchers.IO) {
+            NoraRouteSelector.load(groupId).firstOrNull { it.guid == activeGuid }
+        } ?: return@LaunchedEffect
+        val measured = activeNode.copy(latencyMs = probe.third)
+        smartEngine.recordActiveProbe(measured)
+        routeHealthHistory.recordBatch(
+            groupId, transport, mapOf(activeGuid to probe.third), System.currentTimeMillis()
+        )
+        routeHealthPreferences.edit().putString("history", routeHealthHistory.serialize()).apply()
+        routeHealthRevision++
+        refreshTick++
+        if (probe.third < 0L &&
+            smartEngine.shouldReportRepeatedFailure(activeGuid, failoverThreshold)) {
+            recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
+        }
+        if (probe.third < 0L && smartMode && automaticRecovery && appVisible &&
+            !manualRoutePinned && !powerPending && !advancedProfilesVisible &&
+            !NoraForegroundSubscriptions.running.value) {
+            val candidates = ranked.map { node ->
+                if (node.guid == activeGuid) measured else node
+            }
+            val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+            val quality = routeHealthHistory.qualityMap(
+                groupId, effectiveTransport, candidates, System.currentTimeMillis()
+            )
+            val replacement = smartEngine.failoverCandidate(
+                candidates, activeGuid,
+                routePreferences.getString("preferred_country:" + groupId, null),
+                SystemClock.elapsedRealtime(),
+                failureThreshold = failoverThreshold,
+                cooldownMs = failoverCooldownMinutes * 60_000L,
+                qualityByGuid = quality
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
                 onAction(MainAction.SelectServer(replacement.guid))
-                Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
+                Toast.makeText(context, "مسیر فعال پاسخ نداد؛ اتصال به مسیر پایدار منتقل شد",
                     Toast.LENGTH_SHORT).show()
             }
         }
@@ -633,10 +818,13 @@ fun MainScreen(
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
             )
-            smartEngine.bestRoute(ranked, country)?.let { selectActualServer(it.guid) }
+            (if (smartMode) NoraRouteSelector.bestInOrder(ranked, country)
+                else smartEngine.bestRoute(ranked, country))?.let { selectActualServer(it.guid) }
         }
     }
-    val preferredRoute = NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
+    val preferredRoute = if (smartMode) {
+        NoraRouteSelector.forConnectionInOrder(ranked, selectedCountry, pinnedRouteGuid)
+    } else NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
     val connectionPhase = if (sessionClock.isSwitching) {
         NoraConnectionPhase.SWITCHING
     } else if (powerPending && expectedPowerState == null && !appState.isRunning) {
@@ -718,15 +906,26 @@ fun MainScreen(
                         // A foreground refresh may replace server GUIDs. Wait briefly, then
                         // re-read the real profile index rather than starting a cached row.
                         withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
+                        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                         val routes = withContext(Dispatchers.IO) {
-                            NoraRouteSelector.rank(NoraRouteSelector.load(groupId, launchableOnly = true))
+                            val base = NoraRouteSelector.rank(
+                                NoraRouteSelector.load(groupId, launchableOnly = true)
+                            )
+                            if (smartMode) routeHealthHistory.rank(
+                                groupId, effectiveTransport, base, System.currentTimeMillis()
+                            ) else base
                         }
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
-                        val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
+                        val route = (if (smartMode)
+                            NoraRouteSelector.forConnectionInOrder(routes, country, pinnedGuid)
+                        else NoraRouteSelector.forConnection(routes, country, pinnedGuid))
                             ?: pinnedGuid?.let { old ->
                                 NoraForegroundSubscriptions.routeReplacements.value[groupId]
-                                    ?.get(old)?.let { NoraRouteSelector.forConnection(routes, country, it) }
+                                    ?.get(old)?.let { replacement ->
+                                        if (smartMode) NoraRouteSelector.forConnectionInOrder(routes, country, replacement)
+                                        else NoraRouteSelector.forConnection(routes, country, replacement)
+                                    }
                             }
                         if (route == null) {
                             refreshTick++
@@ -853,7 +1052,10 @@ fun MainScreen(
             }
             if (showDiagnostics) {
                 NoraDiagnosticsDialog(
-                    report = NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing),
+                    report = NoraConnectionDiagnostics.report(
+                        diagnosticCause, connectionPhase, diagnosticPing,
+                        NoraNetworkDiagnostics.capture(context)
+                    ),
                     guidance = diagnosticCause?.guidance,
                     onDismiss = { showDiagnostics = false }
                 )
@@ -903,6 +1105,7 @@ fun MainScreen(
                         locationServerName = displayedRoute?.displayName.orEmpty(),
                         locationPing = displayedRoute?.latencyMs,
                         usage = usageByGroup[appState.selectedGroupId],
+                        usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]),
                         testing = appState.isTesting,
                         hasUpdate = updateState.available,
                         onToggle = startOrStop,
@@ -1048,7 +1251,10 @@ fun MainScreen(
                                     locationQuery.isBlank()) {
                                     NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
                                         null, selectedCountry == null && pinnedRouteGuid == null && ranked.isNotEmpty(), compact = true) {
-                                        chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)
+                                        chooseRoute(
+                                            if (smartMode) NoraRouteSelector.bestInOrder(ranked, null)
+                                            else NoraRouteSelector.bestForCountry(ranked, null), null
+                                        )
                                     }
                                 }
                             }
@@ -1067,7 +1273,17 @@ fun MainScreen(
                                 contentType = { "location" }) { country ->
                                 val alternatives = routesByCountry[country.countryCode].orEmpty()
                                 val label = country.displayName.ifBlank { "سرور بدون نام" }
-                                val measuredLabel = when {
+                                val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+                                val quality = routeHealthHistory.quality(
+                                    appState.selectedGroupId, effectiveTransport, country.guid,
+                                    System.currentTimeMillis()
+                                )
+                                val measuredLabel = if (quality?.isReliable == true) {
+                                    "کیفیت ${persianNumber(quality.score.toString())}/۱۰۰ · میانه " +
+                                        (quality.medianLatencyMs?.let { persianNumber(it.toString()) + "ms" } ?: "—") +
+                                        " · افت ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
+                                        (quality.jitterMs?.let { persianNumber(it.toString()) + "ms" } ?: "نامشخص")
+                                } else when {
                                     country.latencyMs > 0L -> "کمترین پینگ"
                                     country.latencyMs < 0L -> "بی‌پاسخ"
                                     appState.isTesting -> "در انتظار سنجش"
@@ -1180,10 +1396,15 @@ fun MainScreen(
                                                         val savedCountry = routePreferences.getString(
                                                             "preferred_country:" + group.guid, null
                                                         )
+                                                        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                                                         val routes = withContext(Dispatchers.IO) {
-                                                            NoraRouteSelector.rank(
+                                                            val base = NoraRouteSelector.rank(
                                                                 NoraRouteSelector.load(group.guid)
                                                             )
+                                                            if (smartMode) routeHealthHistory.rank(
+                                                                group.guid, effectiveTransport, base,
+                                                                System.currentTimeMillis()
+                                                            ) else base
                                                         }
                                                         if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
                                                             Toast.makeText(context,
@@ -1194,7 +1415,7 @@ fun MainScreen(
                                                             selectedCountry = savedCountry
                                                             onAction(MainAction.SelectGroup(group.guid))
                                                             val selected = (if (smartMode)
-                                                                smartEngine.bestRoute(routes, savedCountry)
+                                                                NoraRouteSelector.bestInOrder(routes, savedCountry)
                                                                 else NoraRouteSelector.locations(routes).firstOrNull {
                                                                     it.countryCode == savedCountry
                                                                 }) ?: routes.firstOrNull { it.latencyMs > 0 } ?: routes.firstOrNull()
@@ -1313,13 +1534,119 @@ fun MainScreen(
                                         )
                                         Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
                                         NoraSettingsToggleRow(
-                                            "بازیابی خودکار", "جابه‌جایی پس از دو سنجش ناموفق",
+                                            "بازیابی خودکار", "جابه‌جایی پس از ${persianNumber(failoverThreshold.toString())} سنجش ناموفق",
                                             automaticRecovery, enabled = smartMode,
                                             onChange = {
                                                 automaticRecovery = it
                                                 smartPreferences.edit().putBoolean("auto_recovery", it).apply()
                                             }
                                         )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "پروفایل مستقل برای شبکه",
+                                            "سابقهٔ جداگانه برای Wi-Fi، دیتای موبایل و Ethernet",
+                                            networkAwareOptimization, enabled = smartMode,
+                                            onChange = {
+                                                networkAwareOptimization = it
+                                                smartPreferences.edit().putBoolean("network_aware", it).apply()
+                                                refreshTick++
+                                            }
+                                        )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "پایش فعال مسیر",
+                                            "هر ۳ دقیقه فقط هنگام باز بودن نورا و اتصال، یک سنجش واقعی انجام می‌شود",
+                                            activeMonitoring, enabled = smartMode,
+                                            onChange = {
+                                                activeMonitoring = it
+                                                smartPreferences.edit().putBoolean("active_monitoring", it).apply()
+                                            }
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                "تعداد شکست لازم: ${persianNumber(failoverThreshold.toString())}",
+                                                color = muted, fontSize = 11.sp
+                                            )
+                                            Slider(
+                                                value = failoverThreshold.toFloat(),
+                                                onValueChange = {
+                                                    failoverThreshold = it.roundToInt().coerceIn(2, 4)
+                                                    smartPreferences.edit().putInt("failure_threshold", failoverThreshold).apply()
+                                                },
+                                                valueRange = 2f..4f, steps = 1,
+                                                enabled = smartMode && automaticRecovery
+                                            )
+                                            Text(
+                                                "فاصلهٔ محافظت پس از تغییر مسیر: ${persianNumber(failoverCooldownMinutes.toString())} دقیقه",
+                                                color = muted, fontSize = 11.sp
+                                            )
+                                            Slider(
+                                                value = failoverCooldownMinutes.toFloat(),
+                                                onValueChange = {
+                                                    failoverCooldownMinutes = it.roundToInt().coerceIn(1, 10)
+                                                    smartPreferences.edit().putInt("cooldown_minutes", failoverCooldownMinutes).apply()
+                                                },
+                                                valueRange = 1f..10f, steps = 8,
+                                                enabled = smartMode && automaticRecovery
+                                            )
+                                        }
+                                        Text(
+                                            "شبکهٔ فعال: " + when (networkTransport) {
+                                                "wifi" -> "Wi-Fi"
+                                                "cellular" -> "دیتای موبایل"
+                                                "ethernet" -> "Ethernet"
+                                                else -> "در حال شناسایی"
+                                            } + " · ${persianNumber(routeHealthHistory.sampledRouteCount().toString())} مسیر در تاریخچه",
+                                            color = muted, fontSize = 10.sp
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                routeHealthHistory.clear()
+                                                routeHealthPreferences.edit().remove("history").apply()
+                                                routeHealthRevision++
+                                                refreshTick++
+                                                Toast.makeText(context, "تاریخچهٔ کیفیت پاک شد", Toast.LENGTH_SHORT).show()
+                                            },
+                                            enabled = routeHealthHistory.sampledRouteCount() > 0
+                                        ) {
+                                            Text("پاک‌کردن تاریخچهٔ کیفیت", color = muted, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                val recentConnectionEvents = remember(connectionHistoryRevision) {
+                                    connectionHistory.latest(6)
+                                }
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("تاریخچهٔ اتصال و کیفیت شبکه", color = light,
+                                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        if (recentConnectionEvents.isEmpty()) {
+                                            Text("هنوز رویدادی ثبت نشده است.", color = muted, fontSize = 11.sp)
+                                        } else {
+                                            recentConnectionEvents.forEach { event ->
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(NoraConnectionHistory.displayLabel(event),
+                                                        color = light, fontSize = 11.sp)
+                                                    Text(noraLocalDateTime(event.atMillis),
+                                                        color = muted, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                connectionHistory.clear()
+                                                connectionHistoryPreferences.edit().remove("history").apply()
+                                                connectionHistoryRevision++
+                                                Toast.makeText(context, "تاریخچهٔ اتصال پاک شد", Toast.LENGTH_SHORT).show()
+                                            },
+                                            enabled = connectionHistory.size() > 0
+                                        ) {
+                                            Text("پاک‌کردن تاریخچهٔ اتصال", color = muted, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                             }
@@ -1508,6 +1835,7 @@ private fun NoraHomeContent(
     locationServerName: String,
     locationPing: Long?,
     usage: NoraSubscriptionUsage?,
+    usageAlert: NoraSubscriptionAlert?,
     testing: Boolean,
     hasUpdate: Boolean,
     onToggle: () -> Unit,
@@ -1682,6 +2010,22 @@ private fun NoraHomeContent(
                 NoraInfoTile("زمان باقی‌مانده",
                     usage?.remainingTimeLabel() ?: "نامشخص",
                     Modifier.weight(1f))
+            }
+            usageAlert?.let { alert ->
+                val alertColor = if (alert.level == NoraSubscriptionAlertLevel.Critical)
+                    noraTone(0xFFFF8585, 0xFFB42318) else amber
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = alertColor.copy(alpha = .12f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(alert.title, color = alertColor, fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold)
+                        Text(alert.message, color = light, fontSize = 11.sp)
+                    }
+                }
             }
             if (!compact) {
                 Text("حجم و اعتبار از اطلاعات واقعی اشتراک دریافت می‌شود",
@@ -2188,6 +2532,14 @@ private fun NoraSubscriptionGroupCard(
             }
         }
         if (remote) {
+            NoraSubscriptionAlerts.highest(usage)?.let { alert ->
+                val alertColor = if (alert.level == NoraSubscriptionAlertLevel.Critical)
+                    noraTone(0xFFFF8585, 0xFFB42318) else amber
+                Text(alert.title + " · " + alert.message,
+                    modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                    color = alertColor, fontSize = 10.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+            }
             val statusLabel = when {
                 !subscriptionEnabled -> "اشتراک غیرفعال"
                 refreshStatus.phase == NoraGroupRefreshPhase.Refreshing -> "در حال به‌روزرسانی"

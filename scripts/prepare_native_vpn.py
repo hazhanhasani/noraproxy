@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-PIN = "376aaf6685cb5d301c234ab85049436cc8c2f372"
+# v2rayNG 2.4.5 source line, latest upstream master including the 2026-12-07 parser tests and AGP 9.5.3 update.
+PIN = "37f3b51615675294e1f7e76a0f2a2fd53f9a53fb"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -85,7 +86,7 @@ def preserve_nora_ping_results(view_model):
             "    private val _noraCompletedProbe = MutableStateFlow<Triple<String, String, Map<String, Long>>?>(null)\n"
             "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
             "    private var noraCurrentRequest: Pair<String, String>? = null\n"
-            "    private val _noraConnectedPing = MutableStateFlow<Pair<String, Long>?>(null)\n"
+            "    private val _noraConnectedPing = MutableStateFlow<Triple<String, String, Long>?>(null)\n"
             "    internal val noraConnectedPing = _noraConnectedPing.asStateFlow()\n"
             "    private var noraGlobalPingRequestId: String? = null\n"
             "    private val _noraGlobalPingProgress = MutableStateFlow<Int?>(null)\n"
@@ -119,16 +120,21 @@ def preserve_nora_ping_results(view_model):
             '        testCurrentServerRealPingService("")\n',
             "        val state = uiState.value\n"
             "        val guid = state.selectedGuid ?: return\n"
-            "        if (!state.isRunning || testRequests.bulk != null) return\n"
+            "        if (!state.isRunning || testRequests.bulk != null || noraCurrentRequest != null) return\n"
             "        val requestId = java.util.UUID.randomUUID().toString()\n"
             "        noraCurrentRequest = requestId to guid\n"
-            "        _uiState.update { it.copy(status = MainStatus.Testing) }\n"
+            "        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }\n"
             "        testCurrentServerRealPingService(requestId)\n")
     replace(view_model,
             "                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }\n",
             "                val pending = noraCurrentRequest ?: return\n"
-            "                if (pending.first != event.requestId || pending.second != uiState.value.selectedGuid) return\n"
-            "                _noraConnectedPing.value = pending.second to event.result.delayMillis\n"
+            "                if (pending.first != event.requestId) return\n"
+            "                noraCurrentRequest = null\n"
+            "                if (pending.second != uiState.value.selectedGuid) {\n"
+            "                    if (testRequests.bulk == null) resetTestStatus()\n"
+            "                    return\n"
+            "                }\n"
+            "                _noraConnectedPing.value = Triple(event.requestId, pending.second, event.result.delayMillis)\n"
             "                _uiState.update { state ->\n"
             "                    if (testRequests.bulk != null) state\n"
             "                    else state.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result))\n"
@@ -223,6 +229,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraRouteSelector.kt"),
         ("native-vpn/NoraSubscriptionUsage.kt",
          "java/com/v2ray/ang/ui/main/NoraSubscriptionUsage.kt"),
+        ("native-vpn/NoraSubscriptionAlerts.kt",
+         "java/com/v2ray/ang/ui/main/NoraSubscriptionAlerts.kt"),
         ("native-vpn/NoraSubscriptionGroups.kt",
          "java/com/v2ray/ang/ui/main/NoraSubscriptionGroups.kt"),
         ("native-vpn/NoraSubscriptionImport.kt",
@@ -233,16 +241,22 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraForegroundRefresh.kt"),
         ("native-vpn/NoraSmartEngine.kt",
          "java/com/v2ray/ang/ui/main/NoraSmartEngine.kt"),
+        ("native-vpn/NoraRouteHealth.kt",
+         "java/com/v2ray/ang/ui/main/NoraRouteHealth.kt"),
         ("native-vpn/NoraSelectionPolicy.kt",
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionPhase.kt"),
         ("native-vpn/NoraConnectionDiagnostics.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionDiagnostics.kt"),
+        ("native-vpn/NoraNetworkDiagnostics.kt",
+         "java/com/v2ray/ang/ui/main/NoraNetworkDiagnostics.kt"),
         ("native-vpn/NoraBugReportPolicy.kt", "java/com/v2ray/ang/ui/main/NoraBugReportPolicy.kt"),
         ("native-vpn/NoraBugReports.kt", "java/com/v2ray/ang/ui/main/NoraBugReports.kt"),
         ("native-vpn/NoraSessionClock.kt",
          "java/com/v2ray/ang/ui/main/NoraSessionClock.kt"),
+        ("native-vpn/NoraConnectionHistory.kt",
+         "java/com/v2ray/ang/ui/main/NoraConnectionHistory.kt"),
         ("native-vpn/NoraUpdater.kt",
          "java/com/v2ray/ang/ui/main/NoraUpdater.kt"),
         ("native-vpn/NoraTapsellAds.kt",
@@ -273,7 +287,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -303,7 +317,9 @@ def prepare():
     safe_app_id = app_id if enabled else "00000000-0000-0000-0000-000000000000"
     safe_zone = zone if enabled else ""
     gradle = APP / "build.gradle.kts"
-    replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
+    # Newer upstream snapshots already pin NDK_VERSION in Gradle; older ones need the explicit pin.
+    if "ndkVersion =" not in gradle.read_text(encoding="utf-8"):
+        replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
     replace(gradle, 'applicationId = "com.v2ray.ang"', 'applicationId = "app.noraproxy"')
     import json
     report_url = os.getenv("NORA_BUG_REPORT_ENDPOINT", "").strip()
@@ -333,13 +349,25 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 236')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.36"')
-    # A test-debug install has lower versionCode than the stable APK.
-    replace(gradle,
-            '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
-            '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)' +
-            '.plus(if (variant.buildType.name == "release") 1 else 0)')
+    replace(gradle, 'versionCode = 765', 'versionCode = 239')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.39"')
+    # Keep debug installs below release installs on both upstream Gradle DSLs.
+    legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
+    if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
+        replace(gradle, legacy_version_code_anchor,
+                legacy_version_code_anchor +
+                '.plus(if (variant.buildType.name == "release") 1 else 0)')
+    else:
+        replace(gradle,
+                '            output.versionCode.set(\n'
+                '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode\n'
+                '                else 4_000_000 + baseVersionCode\n'
+                '            )',
+                '            val releaseVersionOffset = if (variant.buildType == "release") 1 else 0\n'
+                '            output.versionCode.set(\n'
+                '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode + releaseVersionOffset\n'
+                '                else 4_000_000 + baseVersionCode + releaseVersionOffset\n'
+                '            )')
     replace(gradle, '    buildTypes {\n        release {',
             '    buildTypes {\n        debug {\n'
             '            versionNameSuffix = "-dev"\n'
@@ -357,14 +385,132 @@ dependencies {
         current = strings.read_text(encoding="utf-8")
         old_name = '<string name="app_name" translatable="false">v2rayNG</string>'
         if old_name in current:
-            strings.write_text(current.replace(old_name,
-                '<string name="app_name" translatable="false">NoraProxy</string>'),
-                encoding="utf-8")
+            current = current.replace(old_name,
+                '<string name="app_name" translatable="false">NoraProxy</string>')
             found_app_names += 1
+
+        # Keep the Quick Settings entry recognizable in every Android locale.
+        tile_pattern = r'<string name="app_tile_name"[^>]*>.*?</string>'
+        tile_label = '<string name="app_tile_name">NoraProxy</string>'
+        if re.search(tile_pattern, current, flags=re.DOTALL):
+            current = re.sub(tile_pattern, tile_label, current, count=1, flags=re.DOTALL)
+        else:
+            current = current.replace("</resources>", f"    {tile_label}\n</resources>")
+        channel_pattern = r'(<string name="notification_channel_service"[^>]*>).*?(</string>)'
+        channel_label = "سرویس نورا" if strings.parent.name == "values-fa" else "NoraProxy service"
+        current = re.sub(channel_pattern, lambda match: match.group(1) + channel_label + match.group(2),
+                         current, count=1, flags=re.DOTALL)
+        strings.write_text(current, encoding="utf-8")
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
 
+    # F-Droid overrides the main app label in its own source set.
+    fdroid_strings = APP / "src/fdroid/res/values/strings.xml"
+    replace(fdroid_strings,
+            '<string name="app_name" translatable="false">v2rayNG (F-Droid)</string>',
+            '<string name="app_name" translatable="false">NoraProxy</string>')
+
+    # Dynamic shortcuts are shipped inside the APK, but upstream hard-codes
+    # its original applicationId. Retarget each distribution to Nora's real ID.
+    shortcut_sources = (
+        (SRC / "res/xml/shortcuts.xml", 'android:targetPackage="com.v2ray.ang"',
+         'android:targetPackage="app.noraproxy"'),
+        (APP / "src/fdroid/res/xml/shortcuts.xml", 'android:targetPackage="com.v2ray.ang.fdroid"',
+         'android:targetPackage="app.noraproxy.fdroid"'),
+    )
+    for shortcuts, old_shortcut_target, nora_shortcut_target in shortcut_sources:
+        shortcut_text = shortcuts.read_text(encoding="utf-8")
+        if shortcut_text.count(old_shortcut_target) != 4:
+            raise SystemExit("Expected four upstream shortcut targets in " + str(shortcuts))
+        shortcuts.write_text(
+            shortcut_text.replace(old_shortcut_target, nora_shortcut_target),
+            encoding="utf-8"
+        )
+
+    # Keep About/help destinations inside NoraProxy and prevent upstream
+    # v2rayNG update/promotion links from appearing in the standalone app.
+    app_config = SRC / "java/com/v2ray/ang/AppConfig.kt"
+    replace(app_config, 'const val APP_URL = "$GITHUB_URL/2dust/v2rayNG"',
+            'const val APP_URL = "$GITHUB_URL/hazhanhasani/noraproxy"')
+    replace(app_config, 'const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"',
+            'const val APP_WIKI_MODE = "$APP_URL/blob/main/docs/NATIVE-VPN.md"')
+    replace(app_config, 'const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"',
+            'const val APP_PRIVACY_POLICY = "$APP_URL/blob/main/docs/PRIVACY.md"')
+
+    main_drawer = SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt"
+    replace(main_drawer,
+            '    MainDestination.Logcat,\n'
+            '    MainDestination.CheckUpdate,\n'
+            '    MainDestination.BackupRestore,\n'
+            '    MainDestination.About',
+            '    MainDestination.Logcat,\n'
+            '    MainDestination.BackupRestore,\n'
+            '    MainDestination.About')
+
+    main_activity = SRC / "java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
+    replace(main_activity, 'import com.v2ray.ang.ui.mobile.CheckUpdateActivity\n', '')
+    replace(main_activity,
+            'MainDestination.CheckUpdate -> Intent(this, CheckUpdateActivity::class.java)',
+            'MainDestination.CheckUpdate -> Intent(this, AboutActivity::class.java)')
+    replace(main_activity,
+            'MainDestination.Promotion -> {\n'
+            '                Utils.openUri(\n'
+            '                    this,\n'
+            '                    "${Utils.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}"\n'
+            '                )\n'
+            '                return\n'
+            '            }',
+            'MainDestination.Promotion -> Intent(this, AboutActivity::class.java)')
+
+    about_activity = SRC / "java/com/v2ray/ang/ui/mobile/AboutActivity.kt"
+    replace(about_activity, 'import android.content.Intent\n', '')
+    replace(about_activity, 'import com.v2ray.ang.ui.TranslatorsActivity\n', '')
+    replace(about_activity,
+            '            onTranslatorsClick = {\n'
+            '                startActivity(Intent(this, TranslatorsActivity::class.java))\n'
+            '            }\n',
+            '')
+    replace(about_activity,
+            '    onBackClick: () -> Unit,\n'
+            '    onTranslatorsClick: () -> Unit\n',
+            '    onBackClick: () -> Unit\n')
+    replace(about_activity,
+            '            SettingsMenuItem(\n'
+            '                icon = painterResource(R.drawable.ic_translate_24dp),\n'
+            '                title = stringResource(R.string.title_translators),\n'
+            '                onClick = onTranslatorsClick\n'
+            '            )\n',
+            '')
+    replace(about_activity,
+            '            SettingsMenuItem(\n'
+            '                icon = painterResource(R.drawable.ic_telegram_24dp),\n'
+            '                title = stringResource(R.string.title_tg_channel),\n'
+            '                onClick = { viewModel.openTelegramChannelUrl(context) }\n'
+            '            )\n',
+            '')
+
     manifest = SRC / "AndroidManifest.xml"
+
+    # Brand the inherited v2rayNG Quick Settings tile while retaining its
+    # original LauncherManager toggle path and VPN service implementation.
+    tile_service = SRC / "java/com/v2ray/ang/service/QSTileService.kt"
+    replace(tile_service,
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)\n'
+            '        if (state == Tile.STATE_INACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\n'
+            '            qsTile?.label = getString(R.string.app_name)\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\n'
+            '            qsTile?.label = CoreServiceManager.getRunningServerName()\n'
+            '        }\n',
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.nora_status)\n'
+            '        qsTile?.label = getString(R.string.app_name)\n'
+            '        if (state == Tile.STATE_INACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\n'
+            '        }\n')
+
     # Customize only notification UI, without modifying VpnService/Xray.
     notification = SRC / "java/com/v2ray/ang/handler/NotificationManager.kt"
     helper = SRC / "java/com/v2ray/ang/helper/NotificationHelper.kt"
@@ -394,6 +540,9 @@ dependencies {
     replace(manifest,
             'android:label="@string/app_name"',
             'android:label="NoraProxy"')
+    replace(manifest,
+            'android:icon="@drawable/ic_stat_name"',
+            'android:icon="@drawable/nora_status"')
     replace(manifest, '    </application>',
             '        <meta-data android:name="ir.tapsell.mediation.AUTO_INIT" '
             'android:value="false" />\\n'.replace('\\n', '\n') + '    </application>')
@@ -633,7 +782,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.33 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.39 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

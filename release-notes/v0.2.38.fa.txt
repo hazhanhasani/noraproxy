@@ -1,0 +1,6 @@
+• موتور پایه به آخرین snapshot شاخهٔ master در خط v2rayNG 2.4.5 ارتقا یافت؛ شامل اصلاحات بعد از Beta و نوسازی زنجیرهٔ ساخت.
+• تنظیمات پیشرفتهٔ اشتراک‌ها مستقیماً از Advanced Hub قابل دسترسی شد: User-Agent، Request Headers، فیلتر، auto-update و proxy ورودی/خروجی.
+• صفحهٔ درباره و مجوزهای متن‌باز به Advanced Hub اضافه شد.
+• مقصد چهار Dynamic Shortcut اندروید برای Play Store و F-Droid به شناسهٔ واقعی هر flavor از NoraProxy تغییر کرد؛ برچسب اختصاصی F-Droid هم اصلاح شد تا نام v2rayNG نمایش داده نشود.
+• ممیزی کامل قابلیت‌های upstream، مسیر دسترسی در Nora و شکاف‌های باقیمانده مستند شد.
+• Quick Settings tile اختصاصی NoraProxy حفظ شد؛ موتور VPN، Xray و مدیریت پروفایل بومی بدون fork باقی ماند.

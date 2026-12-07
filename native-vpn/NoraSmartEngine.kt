@@ -18,18 +18,21 @@ internal class NoraSmartEngine {
     private var lastAutomaticSwitchMs = Long.MIN_VALUE
     private var lastManualSelectionMs = Long.MIN_VALUE
 
+    /** Record one completed real Xray probe without pruning other routes' failure evidence. */
+    fun recordActiveProbe(node: NoraNode) {
+        when {
+            node.latencyMs > 0L -> {
+                consecutiveFailures.remove(node.guid)
+                reportedFailureGuids.remove(node.guid)
+            }
+            node.latencyMs < 0L -> consecutiveFailures[node.guid] =
+                ((consecutiveFailures[node.guid] ?: 0) + 1).coerceAtMost(10)
+        }
+    }
+
     /** Called only after a completed real all-server test batch. A 0 means not tested. */
     fun recordCompletedProbe(nodes: List<NoraNode>) {
-        for (node in nodes) {
-            when {
-                node.latencyMs > 0L -> {
-                    consecutiveFailures.remove(node.guid)
-                    reportedFailureGuids.remove(node.guid)
-                }
-                node.latencyMs < 0L -> consecutiveFailures[node.guid] =
-                    ((consecutiveFailures[node.guid] ?: 0) + 1).coerceAtMost(10)
-            }
-        }
+        nodes.forEach(::recordActiveProbe)
         // Do not retain obsolete outcomes after the set of tested routes changes.
         val available = nodes.mapTo(hashSetOf()) { it.guid }
         consecutiveFailures.keys.retainAll(available)
@@ -54,28 +57,40 @@ internal class NoraSmartEngine {
         NoraRouteSelector.bestForCountry(nodes, countryCode)
 
     /**
-     * Never hand off solely for improved ping. Requires two independent negative
-     * native full-test results, a positive tested alternative, and 5-minute
-     * post-manual/auto switch protection. Restrict to the manually chosen country.
+     * Never hand off solely for a faster ping. Requires the configured number of
+     * independent negative native probes, a positive tested alternative, and
+     * post-manual/automatic-switch protection. Restrict to the chosen country.
      */
     fun failoverCandidate(
         nodes: List<NoraNode>,
         currentGuid: String?,
         preferredCountry: String?,
-        nowMs: Long
+        nowMs: Long,
+        failureThreshold: Int = 2,
+        cooldownMs: Long = 300_000L,
+        qualityByGuid: Map<String, NoraRouteQuality> = emptyMap()
     ): NoraNode? {
         val current = nodes.firstOrNull { it.guid == currentGuid } ?: return null
         if (current.latencyMs >= 0L) return null
-        if ((consecutiveFailures[current.guid] ?: 0) < 2) return null
+        if (failureThreshold < 1 || (consecutiveFailures[current.guid] ?: 0) < failureThreshold) return null
+        if (cooldownMs < 0L) return null
         if (lastManualSelectionMs != Long.MIN_VALUE &&
-            nowMs >= lastManualSelectionMs && nowMs - lastManualSelectionMs < 300_000L) return null
+            nowMs >= lastManualSelectionMs && nowMs - lastManualSelectionMs < cooldownMs) return null
         if (lastAutomaticSwitchMs != Long.MIN_VALUE &&
-            nowMs >= lastAutomaticSwitchMs && nowMs - lastAutomaticSwitchMs < 300_000L) return null
+            nowMs >= lastAutomaticSwitchMs && nowMs - lastAutomaticSwitchMs < cooldownMs) return null
         val alternatives = nodes.filter {
             it.guid != current.guid && it.latencyMs > 0L &&
                 (preferredCountry == null || it.countryCode == preferredCountry)
         }
-        return bestRoute(alternatives, preferredCountry)
+        val historical = alternatives.mapNotNull { node ->
+            qualityByGuid[node.guid]?.takeIf { it.isReliable }?.let { node to it }
+        }.maxWithOrNull(
+            compareBy<Pair<NoraNode, NoraRouteQuality>> { it.second.score }
+                .thenByDescending { it.second.medianLatencyMs ?: Long.MAX_VALUE }
+        )
+        // Prefer a route with enough real history only when its quality is not critically poor.
+        return historical?.takeIf { it.second.score >= 35 }?.first
+            ?: bestRoute(alternatives, preferredCountry)
     }
 
     fun recordAutomaticSwitch(nowMs: Long) { lastAutomaticSwitchMs = nowMs }
@@ -92,6 +107,10 @@ internal class NoraSmartEngine {
 internal object NoraTransportSelection {
     fun preferred(transports: Collection<String>): String? =
         listOf("ethernet", "wifi", "cellular").firstOrNull { it in transports }
+
+    /** Prefer an Android-validated route; fall back to deterministic transport priority. */
+    fun preferred(transports: Collection<String>, validated: Collection<String>): String? =
+        preferred(validated.takeIf { it.isNotEmpty() } ?: transports)
 }
 
 internal class NoraNetworkObserver(
@@ -105,10 +124,12 @@ internal class NoraNetworkObserver(
     private var epoch = 0
     // Updated exclusively on the main Handler. Android may report several
     // physical networks, even when the app has only one effective route.
-    private val networkTransports = mutableMapOf<Network, String>()
+    private val networkTransports = mutableMapOf<Network, Pair<String, Boolean>>()
 
     private fun dispatchIfEffectiveNetworkChanged() {
-        val next = NoraTransportSelection.preferred(networkTransports.values)
+        val available = networkTransports.values.map { it.first }
+        val validated = networkTransports.values.filter { it.second }.map { it.first }
+        val next = NoraTransportSelection.preferred(available, validated)
         val previous = previousTransport
         previousTransport = next
         if (previous != next) onTransportChanged(previous, next)
@@ -122,11 +143,12 @@ internal class NoraNetworkObserver(
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
                 else -> null
             }
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val capturedEpoch = epoch
             main.post {
                 if (!registered || capturedEpoch != epoch) return@post
                 if (transport == null) networkTransports.remove(network)
-                else networkTransports[network] = transport
+                else networkTransports[network] = transport to validated
                 dispatchIfEffectiveNetworkChanged()
             }
         }
