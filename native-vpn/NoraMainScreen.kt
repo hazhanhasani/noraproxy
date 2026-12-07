@@ -1613,6 +1613,42 @@ fun MainScreen(
                                 }
                             }
                             item {
+                                val recentConnectionEvents = remember(connectionHistoryRevision) {
+                                    connectionHistory.latest(6)
+                                }
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("تاریخچهٔ اتصال و کیفیت شبکه", color = light,
+                                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        if (recentConnectionEvents.isEmpty()) {
+                                            Text("هنوز رویدادی ثبت نشده است.", color = muted, fontSize = 11.sp)
+                                        } else {
+                                            recentConnectionEvents.forEach { event ->
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(NoraConnectionHistory.displayLabel(event),
+                                                        color = light, fontSize = 11.sp)
+                                                    Text(noraLocalDateTime(event.atMillis),
+                                                        color = muted, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                connectionHistory.clear()
+                                                connectionHistoryPreferences.edit().remove("history").apply()
+                                                connectionHistoryRevision++
+                                                Toast.makeText(context, "تاریخچهٔ اتصال پاک شد", Toast.LENGTH_SHORT).show()
+                                            },
+                                            enabled = connectionHistory.size() > 0
+                                        ) {
+                                            Text("پاک‌کردن تاریخچهٔ اتصال", color = muted, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
                                 Card(shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp),
