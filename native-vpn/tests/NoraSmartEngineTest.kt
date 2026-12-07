@@ -92,6 +92,15 @@ class NoraSmartEngineTest {
         assertNull(NoraTransportSelection.preferred(emptyList()))
     }
 
+    @Test fun validatedNetworkOutranksAnUnvalidatedHigherPriorityTransport() {
+        assertEquals("cellular", NoraTransportSelection.preferred(
+            listOf("wifi", "cellular"), listOf("cellular")
+        ))
+        assertEquals("wifi", NoraTransportSelection.preferred(
+            listOf("cellular", "wifi"), emptyList()
+        ))
+    }
+
     @Test fun networkChangeRequiresFreshFailureEvidence() {
         val smart = NoraSmartEngine()
         val tested = listOf(node("bad", "DE", -1), node("backup", "DE", 42))
