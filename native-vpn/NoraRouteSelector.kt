@@ -140,7 +140,8 @@ internal object NoraRouteSelector {
         locations: List<NoraNode>,
         query: String,
         favorites: Set<String>,
-        favoritesOnly: Boolean = false
+        favoritesOnly: Boolean = false,
+        preserveOrder: Boolean = false
     ): List<NoraNode> {
         val term = normalize(query.take(80))
         // Resolve matching aliases once per query instead of re-running every
@@ -150,12 +151,13 @@ internal object NoraRouteSelector {
             .filter { pattern ->
                 pattern.key == term || (term.length >= 3 && pattern.key.contains(term))
             }.map { it.country.code }.toSet()
-        return rank(locations.filter { node ->
-                (!favoritesOnly || node.countryCode in favorites) &&
-                    (term.isEmpty() || node.countryCode.lowercase(Locale.ROOT) == term ||
-                        normalize(node.countryName).contains(term) ||
-                        node.countryCode in matchingCountries)
-            })
+        val filtered = locations.filter { node ->
+            (!favoritesOnly || node.countryCode in favorites) &&
+                (term.isEmpty() || node.countryCode.lowercase(Locale.ROOT) == term ||
+                    normalize(node.countryName).contains(term) ||
+                    node.countryCode in matchingCountries)
+        }
+        return if (preserveOrder) filtered else rank(filtered)
     }
 
     fun load(groupId: String, launchableOnly: Boolean = false): List<NoraNode> =
@@ -194,6 +196,22 @@ internal object NoraRouteSelector {
         else nodes.firstOrNull {
             it.launchable && it.guid == pinnedGuid && (countryCode == null || it.countryCode == countryCode)
         }
+
+    /** First item per country when the caller already supplied an adaptive ranking. */
+    fun locationsInOrder(nodes: List<NoraNode>): List<NoraNode> =
+        nodes.filter { it.launchable }.distinctBy { it.countryCode }
+
+    fun bestInOrder(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
+        nodes.firstOrNull { it.launchable && (countryCode == null || it.countryCode == countryCode) }
+
+    fun forConnectionInOrder(
+        nodes: List<NoraNode>,
+        countryCode: String?,
+        pinnedGuid: String?
+    ): NoraNode? = if (pinnedGuid == null) bestInOrder(nodes, countryCode)
+    else nodes.firstOrNull {
+        it.launchable && it.guid == pinnedGuid && (countryCode == null || it.countryCode == countryCode)
+    }
 
     fun locations(nodes: List<NoraNode>): List<NoraNode> =
         rank(nodes.filter { it.launchable }).distinctBy { it.countryCode }
