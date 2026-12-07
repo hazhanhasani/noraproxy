@@ -30,6 +30,7 @@ internal data class NoraRouteQuality(
 internal class NoraRouteHealthHistory private constructor(
     private val histories: MutableMap<String, MutableList<NoraRouteSample>>
 ) {
+    @Synchronized
     fun recordBatch(
         groupId: String,
         transport: String,
@@ -49,6 +50,7 @@ internal class NoraRouteHealthHistory private constructor(
         prune(nowMillis)
     }
 
+    @Synchronized
     fun quality(
         groupId: String,
         transport: String,
@@ -64,6 +66,7 @@ internal class NoraRouteHealthHistory private constructor(
         return NoraRouteQualityScorer.summarize(recent)
     }
 
+    @Synchronized
     fun qualityMap(
         groupId: String,
         transport: String,
@@ -74,6 +77,7 @@ internal class NoraRouteHealthHistory private constructor(
     }.toMap()
 
     /** History influences ranking gradually; a new server can still win on fresh measurements. */
+    @Synchronized
     fun rank(
         groupId: String,
         transport: String,
@@ -97,6 +101,7 @@ internal class NoraRouteHealthHistory private constructor(
         )
     }
 
+    @Synchronized
     fun bestRoute(
         groupId: String,
         transport: String,
@@ -107,11 +112,14 @@ internal class NoraRouteHealthHistory private constructor(
         it.launchable && (countryCode == null || it.countryCode == countryCode)
     }
 
+    @Synchronized
     fun sampledRouteCount(): Int = histories.size
 
+    @Synchronized
     fun clear() = histories.clear()
 
     /** Compact, versioned preference value. Only opaque route keys and numeric samples are serialized. */
+    @Synchronized
     fun serialize(): String = buildString {
         append("v1|")
         histories.entries.sortedBy { it.key }.forEachIndexed { index, (key, samples) ->
