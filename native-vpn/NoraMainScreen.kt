@@ -240,6 +240,28 @@ fun MainScreen(
         mutableStateOf(smartPreferences.getBoolean("auto_recovery", true))
     }
     val smartEngine = remember { NoraSmartEngine() }
+    val routeHealthPreferences = remember(context) {
+        context.getSharedPreferences("nora_route_health", android.content.Context.MODE_PRIVATE)
+    }
+    val routeHealthHistory = remember(routeHealthPreferences) {
+        NoraRouteHealthHistory.restore(routeHealthPreferences.getString("history", null))
+    }
+    var routeHealthRevision by remember { mutableIntStateOf(0) }
+    var networkAwareOptimization by remember {
+        mutableStateOf(smartPreferences.getBoolean("network_aware", true))
+    }
+    var activeMonitoring by remember {
+        mutableStateOf(smartPreferences.getBoolean("active_monitoring", true))
+    }
+    var failoverThreshold by remember {
+        mutableIntStateOf(smartPreferences.getInt("failure_threshold", 2).coerceIn(2, 4))
+    }
+    var failoverCooldownMinutes by remember {
+        mutableIntStateOf(smartPreferences.getInt("cooldown_minutes", 5).coerceIn(1, 10))
+    }
+    var networkTransport by remember { mutableStateOf("unknown") }
+    var pingTransportAtStart by remember { mutableStateOf("unknown") }
+    var activeProbeTransportAtStart by remember { mutableStateOf("unknown") }
     var appVisible by remember { mutableStateOf(false) }
     var foregroundWork by remember { mutableStateOf(false) }
     var foregroundScanPending by remember { mutableStateOf(false) }
@@ -355,10 +377,14 @@ fun MainScreen(
     val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
+    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
     val globalPingProgress by mainViewModel.noraGlobalPingProgress.collectAsStateWithLifecycle()
     val globalPingCompletedAt by mainViewModel.noraGlobalPingCompletedAtMs.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
+    }
+    var handledConnectedPing by remember(mainViewModel) {
+        mutableStateOf(mainViewModel.noraConnectedPing.value?.first)
     }
     var observedStartFailures by remember { mutableStateOf(mainViewModel.noraStartFailures.value) }
     LaunchedEffect(startFailures) {
