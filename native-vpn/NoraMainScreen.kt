@@ -780,10 +780,13 @@ fun MainScreen(
             val country = routePreferences.getString(
                 "preferred_country:" + appState.selectedGroupId, null
             )
-            smartEngine.bestRoute(ranked, country)?.let { selectActualServer(it.guid) }
+            (if (smartMode) NoraRouteSelector.bestInOrder(ranked, country)
+                else smartEngine.bestRoute(ranked, country))?.let { selectActualServer(it.guid) }
         }
     }
-    val preferredRoute = NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
+    val preferredRoute = if (smartMode) {
+        NoraRouteSelector.forConnectionInOrder(ranked, selectedCountry, pinnedRouteGuid)
+    } else NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
     val connectionPhase = if (sessionClock.isSwitching) {
         NoraConnectionPhase.SWITCHING
     } else if (powerPending && expectedPowerState == null && !appState.isRunning) {
@@ -865,15 +868,26 @@ fun MainScreen(
                         // A foreground refresh may replace server GUIDs. Wait briefly, then
                         // re-read the real profile index rather than starting a cached row.
                         withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
+                        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                         val routes = withContext(Dispatchers.IO) {
-                            NoraRouteSelector.rank(NoraRouteSelector.load(groupId, launchableOnly = true))
+                            val base = NoraRouteSelector.rank(
+                                NoraRouteSelector.load(groupId, launchableOnly = true)
+                            )
+                            if (smartMode) routeHealthHistory.rank(
+                                groupId, effectiveTransport, base, System.currentTimeMillis()
+                            ) else base
                         }
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
-                        val route = NoraRouteSelector.forConnection(routes, country, pinnedGuid)
+                        val route = (if (smartMode)
+                            NoraRouteSelector.forConnectionInOrder(routes, country, pinnedGuid)
+                        else NoraRouteSelector.forConnection(routes, country, pinnedGuid))
                             ?: pinnedGuid?.let { old ->
                                 NoraForegroundSubscriptions.routeReplacements.value[groupId]
-                                    ?.get(old)?.let { NoraRouteSelector.forConnection(routes, country, it) }
+                                    ?.get(old)?.let { replacement ->
+                                        if (smartMode) NoraRouteSelector.forConnectionInOrder(routes, country, replacement)
+                                        else NoraRouteSelector.forConnection(routes, country, replacement)
+                                    }
                             }
                         if (route == null) {
                             refreshTick++
@@ -1195,7 +1209,10 @@ fun MainScreen(
                                     locationQuery.isBlank()) {
                                     NoraLocationCard("🌐", "انتخاب خودکار", "اولویت با سرورهایی است که پینگ موفق دارند",
                                         null, selectedCountry == null && pinnedRouteGuid == null && ranked.isNotEmpty(), compact = true) {
-                                        chooseRoute(NoraRouteSelector.bestForCountry(ranked, null), null)
+                                        chooseRoute(
+                                            if (smartMode) NoraRouteSelector.bestInOrder(ranked, null)
+                                            else NoraRouteSelector.bestForCountry(ranked, null), null
+                                        )
                                     }
                                 }
                             }
@@ -1327,10 +1344,15 @@ fun MainScreen(
                                                         val savedCountry = routePreferences.getString(
                                                             "preferred_country:" + group.guid, null
                                                         )
+                                                        val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                                                         val routes = withContext(Dispatchers.IO) {
-                                                            NoraRouteSelector.rank(
+                                                            val base = NoraRouteSelector.rank(
                                                                 NoraRouteSelector.load(group.guid)
                                                             )
+                                                            if (smartMode) routeHealthHistory.rank(
+                                                                group.guid, effectiveTransport, base,
+                                                                System.currentTimeMillis()
+                                                            ) else base
                                                         }
                                                         if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
                                                             Toast.makeText(context,
@@ -1341,7 +1363,7 @@ fun MainScreen(
                                                             selectedCountry = savedCountry
                                                             onAction(MainAction.SelectGroup(group.guid))
                                                             val selected = (if (smartMode)
-                                                                smartEngine.bestRoute(routes, savedCountry)
+                                                                NoraRouteSelector.bestInOrder(routes, savedCountry)
                                                                 else NoraRouteSelector.locations(routes).firstOrNull {
                                                                     it.countryCode == savedCountry
                                                                 }) ?: routes.firstOrNull { it.latencyMs > 0 } ?: routes.firstOrNull()
