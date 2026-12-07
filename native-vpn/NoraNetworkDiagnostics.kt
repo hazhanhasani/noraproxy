@@ -15,7 +15,8 @@ internal data class NoraNetworkSnapshot(
     val dnsConfigured: Boolean?,
     val ipv4Configured: Boolean?,
     val ipv6Configured: Boolean?,
-    val metered: Boolean?
+    val metered: Boolean?,
+    val defaultRouteConfigured: Boolean? = null
 ) {
     fun reportLines(): List<String> = listOf(
         "شبکهٔ فیزیکی: " + when (transport) {
@@ -42,6 +43,11 @@ internal data class NoraNetworkSnapshot(
         "IPv6: " + when (ipv6Configured) {
             true -> "آدرس رابط موجود است"
             false -> "آدرس رابط شناسایی نشد"
+            null -> "نامشخص"
+        },
+        "مسیر پیش‌فرض شبکه: " + when (defaultRouteConfigured) {
+            true -> "پیکربندی شده"
+            false -> "یافت نشد"
             null -> "نامشخص"
         },
         "نوع مصرف شبکه: " + when (metered) {
@@ -94,7 +100,8 @@ internal object NoraNetworkDiagnostics {
             ipv6Configured = addresses.any { it is Inet6Address },
             metered = !candidate.capabilities.hasCapability(
                 NetworkCapabilities.NET_CAPABILITY_NOT_METERED
-            )
+            ),
+            defaultRouteConfigured = candidate.properties?.routes?.any { it.isDefaultRoute }
         )
     }
 
@@ -111,6 +118,7 @@ internal object NoraNetworkDiagnostics {
         dnsConfigured = null,
         ipv4Configured = null,
         ipv6Configured = null,
-        metered = null
+        metered = null,
+        defaultRouteConfigured = null
     )
 }
