@@ -227,6 +227,10 @@ jobs:
           grep -Fq 'android:name=".receiver.WidgetProvider"' "$MANIFEST"
           grep -Fq 'android:name=".receiver.BootReceiver"' "$MANIFEST"
           grep -Fq 'android:name=".receiver.TaskerReceiver"' "$MANIFEST"
+          HUB="upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"
+          grep -Fq 'MainDestination.Subscriptions' "$HUB"
+          grep -Fq 'MainDestination.About' "$HUB"
+          grep -Fq 'تنظیمات پیشرفته اشتراک‌ها' "$HUB"
           grep -q 'tapsell.onVpnConnected()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraTapsellAds.kt
           grep -q NORA_TAPSELL_ENABLED upstream/V2rayNG/app/build.gradle.kts
