@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1231,7 +1232,15 @@ fun MainScreen(
                                 contentType = { "location" }) { country ->
                                 val alternatives = routesByCountry[country.countryCode].orEmpty()
                                 val label = country.displayName.ifBlank { "سرور بدون نام" }
-                                val measuredLabel = when {
+                                val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+                                val quality = routeHealthHistory.quality(
+                                    appState.selectedGroupId, effectiveTransport, country.guid,
+                                    System.currentTimeMillis()
+                                )
+                                val measuredLabel = if (quality?.isReliable == true) {
+                                    "کیفیت ${persianNumber(quality.score.toString())}/۱۰۰ · افت ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
+                                        (quality.jitterMs?.let { persianNumber(it.toString()) + "ms" } ?: "نامشخص")
+                                } else when {
                                     country.latencyMs > 0L -> "کمترین پینگ"
                                     country.latencyMs < 0L -> "بی‌پاسخ"
                                     appState.isTesting -> "در انتظار سنجش"
@@ -1482,13 +1491,83 @@ fun MainScreen(
                                         )
                                         Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
                                         NoraSettingsToggleRow(
-                                            "بازیابی خودکار", "جابه‌جایی پس از دو سنجش ناموفق",
+                                            "بازیابی خودکار", "جابه‌جایی پس از ${persianNumber(failoverThreshold.toString())} سنجش ناموفق",
                                             automaticRecovery, enabled = smartMode,
                                             onChange = {
                                                 automaticRecovery = it
                                                 smartPreferences.edit().putBoolean("auto_recovery", it).apply()
                                             }
                                         )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "پروفایل مستقل برای شبکه",
+                                            "سابقهٔ جداگانه برای Wi-Fi، دیتای موبایل و Ethernet",
+                                            networkAwareOptimization, enabled = smartMode,
+                                            onChange = {
+                                                networkAwareOptimization = it
+                                                smartPreferences.edit().putBoolean("network_aware", it).apply()
+                                                refreshTick++
+                                            }
+                                        )
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
+                                        NoraSettingsToggleRow(
+                                            "پایش فعال مسیر",
+                                            "هر ۳ دقیقه فقط هنگام باز بودن نورا و اتصال، یک سنجش واقعی انجام می‌شود",
+                                            activeMonitoring, enabled = smartMode,
+                                            onChange = {
+                                                activeMonitoring = it
+                                                smartPreferences.edit().putBoolean("active_monitoring", it).apply()
+                                            }
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                "تعداد شکست لازم: ${persianNumber(failoverThreshold.toString())}",
+                                                color = muted, fontSize = 11.sp
+                                            )
+                                            Slider(
+                                                value = failoverThreshold.toFloat(),
+                                                onValueChange = {
+                                                    failoverThreshold = it.roundToInt().coerceIn(2, 4)
+                                                    smartPreferences.edit().putInt("failure_threshold", failoverThreshold).apply()
+                                                },
+                                                valueRange = 2f..4f, steps = 1,
+                                                enabled = smartMode && automaticRecovery
+                                            )
+                                            Text(
+                                                "فاصلهٔ محافظت پس از تغییر مسیر: ${persianNumber(failoverCooldownMinutes.toString())} دقیقه",
+                                                color = muted, fontSize = 11.sp
+                                            )
+                                            Slider(
+                                                value = failoverCooldownMinutes.toFloat(),
+                                                onValueChange = {
+                                                    failoverCooldownMinutes = it.roundToInt().coerceIn(1, 10)
+                                                    smartPreferences.edit().putInt("cooldown_minutes", failoverCooldownMinutes).apply()
+                                                },
+                                                valueRange = 1f..10f, steps = 8,
+                                                enabled = smartMode && automaticRecovery
+                                            )
+                                        }
+                                        Text(
+                                            "شبکهٔ فعال: " + when (networkTransport) {
+                                                "wifi" -> "Wi-Fi"
+                                                "cellular" -> "دیتای موبایل"
+                                                "ethernet" -> "Ethernet"
+                                                else -> "در حال شناسایی"
+                                            } + " · ${persianNumber(routeHealthHistory.sampledRouteCount().toString())} مسیر در تاریخچه",
+                                            color = muted, fontSize = 10.sp
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                routeHealthHistory.clear()
+                                                routeHealthPreferences.edit().remove("history").apply()
+                                                routeHealthRevision++
+                                                refreshTick++
+                                                Toast.makeText(context, "تاریخچهٔ کیفیت پاک شد", Toast.LENGTH_SHORT).show()
+                                            },
+                                            enabled = routeHealthHistory.sampledRouteCount() > 0
+                                        ) {
+                                            Text("پاک‌کردن تاریخچهٔ کیفیت", color = muted, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                             }
