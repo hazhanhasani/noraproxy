@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 2dust/v2rayNG
-          ref: 115f35f0889bedaf710c8498dd6e5ae373ccf192
+          ref: 37f3b51615675294e1f7e76a0f2a2fd53f9a53fb
           path: upstream
           submodules: recursive
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
         id: hev
         with:
           path: upstream/libs
-          key: noraproxy-hevtun-2.4.5-115f35f-ndk30-v1
+          key: noraproxy-hevtun-2.4.5-37f3b51-ndk30-v1
 
       - name: Build native hev tunnel
         if: steps.hev.outputs.cache-hit != 'true'
