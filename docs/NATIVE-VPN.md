@@ -1,4 +1,4 @@
-# Native VPN integration (NoraProxy v0.2.0)
+# Native VPN integration (NoraProxy v0.2.39)
 
 ## Product promise
 
@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at the latest v2rayNG master commit [115f35f0889bedaf710c8498dd6e5ae373ccf192](https://github.com/2dust/v2rayNG/commit/115f35f0889bedaf710c8498dd6e5ae373ccf192), on the 2.4.5 source line. It includes the 2.4.5 pre-release feature set, subsequent upstream fixes and the 2026-12-07 Gradle/AGP build migration.
+The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at the latest v2rayNG master commit [37f3b51615675294e1f7e76a0f2a2fd53f9a53fb](https://github.com/2dust/v2rayNG/commit/37f3b51615675294e1f7e76a0f2a2fd53f9a53fb), on the 2.4.5 source line. It includes the 2.4.5 pre-release feature set, subsequent upstream fixes, parser test coverage added on 2026-12-07 and the AGP 9.5.3 build-tool update.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 
