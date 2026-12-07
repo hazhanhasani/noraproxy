@@ -1279,7 +1279,9 @@ fun MainScreen(
                                     System.currentTimeMillis()
                                 )
                                 val measuredLabel = if (quality?.isReliable == true) {
-                                    "کیفیت ${persianNumber(quality.score.toString())}/۱۰۰ · افت ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
+                                    "کیفیت ${persianNumber(quality.score.toString())}/۱۰۰ · میانه " +
+                                        (quality.medianLatencyMs?.let { persianNumber(it.toString()) + "ms" } ?: "—") +
+                                        " · افت ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
                                         (quality.jitterMs?.let { persianNumber(it.toString()) + "ms" } ?: "نامشخص")
                                 } else when {
                                     country.latencyMs > 0L -> "کمترین پینگ"
