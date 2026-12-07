@@ -2530,6 +2530,14 @@ private fun NoraSubscriptionGroupCard(
             }
         }
         if (remote) {
+            NoraSubscriptionAlerts.highest(usage)?.let { alert ->
+                val alertColor = if (alert.level == NoraSubscriptionAlertLevel.Critical)
+                    noraTone(0xFFFF8585, 0xFFB42318) else amber
+                Text(alert.title + " · " + alert.message,
+                    modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                    color = alertColor, fontSize = 10.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+            }
             val statusLabel = when {
                 !subscriptionEnabled -> "اشتراک غیرفعال"
                 refreshStatus.phase == NoraGroupRefreshPhase.Refreshing -> "در حال به‌روزرسانی"
