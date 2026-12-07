@@ -368,7 +368,7 @@ dependencies {
         if re.search(tile_pattern, current, flags=re.DOTALL):
             current = re.sub(tile_pattern, tile_label, current, count=1, flags=re.DOTALL)
         else:
-            current = current.replace("</resources>", f"    {tile_label}\\n</resources>")
+            current = current.replace("</resources>", f"    {tile_label}\n</resources>")
         strings.write_text(current, encoding="utf-8")
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
@@ -379,21 +379,21 @@ dependencies {
     # original LauncherManager toggle path and VPN service implementation.
     tile_service = SRC / "java/com/v2ray/ang/service/QSTileService.kt"
     replace(tile_service,
-            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)\\n'
-            '        if (state == Tile.STATE_INACTIVE) {\\n'
-            '            qsTile?.state = Tile.STATE_INACTIVE\\n'
-            '            qsTile?.label = getString(R.string.app_name)\\n'
-            '        } else if (state == Tile.STATE_ACTIVE) {\\n'
-            '            qsTile?.state = Tile.STATE_ACTIVE\\n'
-            '            qsTile?.label = CoreServiceManager.getRunningServerName()\\n'
-            '        }\\n',
-            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.nora_status)\\n'
-            '        qsTile?.label = getString(R.string.app_name)\\n'
-            '        if (state == Tile.STATE_INACTIVE) {\\n'
-            '            qsTile?.state = Tile.STATE_INACTIVE\\n'
-            '        } else if (state == Tile.STATE_ACTIVE) {\\n'
-            '            qsTile?.state = Tile.STATE_ACTIVE\\n'
-            '        }\\n')
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)\n'
+            '        if (state == Tile.STATE_INACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\n'
+            '            qsTile?.label = getString(R.string.app_name)\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\n'
+            '            qsTile?.label = CoreServiceManager.getRunningServerName()\n'
+            '        }\n',
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.nora_status)\n'
+            '        qsTile?.label = getString(R.string.app_name)\n'
+            '        if (state == Tile.STATE_INACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\n'
+            '        }\n')
 
     # Customize only notification UI, without modifying VpnService/Xray.
     notification = SRC / "java/com/v2ray/ang/handler/NotificationManager.kt"
