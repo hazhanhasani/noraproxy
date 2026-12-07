@@ -8,55 +8,97 @@
       "file": "noraproxy-universal-v2ray.webp",
       "sha": "0db7d14f7634353b48e995a32571a102c3c0e1bb",
       "title": "کانفیگ‌هات، یک‌جا",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-location-choice",
       "file": "noraproxy-location-choice.webp",
       "sha": "b6bc5eeabb4da51539031e530e6d191c3aa5fc20",
       "title": "لوکیشن با انتخاب تو",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-qr-scan",
       "file": "noraproxy-qr-scan.webp",
       "sha": "dc1872aa07ea76908d8a3a47998e6a4b7e736e62",
       "title": "اسکن کن، اضافه کن",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-subscriptions",
       "file": "noraproxy-subscriptions.webp",
       "sha": "e3699d672213adbc2b5b1516a66b22a3a27bf210",
       "title": "اشتراک‌ها، مرتب و یک‌جا",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-latency",
       "file": "noraproxy-latency.webp",
       "sha": "43feb1ef022a9c0c14249f459833f89608eab1a6",
       "title": "پینگ مسیرت رو بسنج",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-connection",
       "file": "noraproxy-connection.webp",
       "sha": "cf8bec92461a9ed3872a399786ed30e7f6e817bc",
       "title": "اتصال، با یک لمس",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-favorites",
       "file": "noraproxy-favorites.webp",
       "sha": "2bdefbde0e0299cfc22ffad00ec60837e4ddc702",
       "title": "لوکیشن‌های محبوبت",
-      "enabled": true
+      "enabled": true,
+      "kind": "feature"
     },
     {
       "id": "noraproxy-in-app-updates",
       "file": "noraproxy-in-app-updates.webp",
       "sha": "9f212545d4b0575d669487e4e63a22ccd62f8d1e",
       "title": "به‌روزرسانی از داخل اپ",
+      "enabled": true,
+      "kind": "feature"
+    }
+  ],
+  "nativePromos": [
+    {
+      "id": "quick-settings-tile",
+      "kind": "feature",
+      "title": "اتصال از تنظیمات سریع",
+      "subtitle": "بدون باز کردن نورا، با یک لمس",
+      "symbol": "⚡",
+      "enabled": true
+    },
+    {
+      "id": "smart-route-selection",
+      "kind": "feature",
+      "title": "انتخاب هوشمند مسیر",
+      "subtitle": "سریع‌ترین، پایدارترین یا مناسب بازی",
+      "symbol": "◉",
+      "enabled": true
+    },
+    {
+      "id": "home-status-widget",
+      "kind": "feature",
+      "title": "وضعیت اتصال، همیشه دم‌دست",
+      "subtitle": "سرور و پینگ در ویجت نورا",
+      "symbol": "▦",
+      "enabled": true
+    },
+    {
+      "id": "subscription-identity",
+      "kind": "feature",
+      "title": "هویت جداگانه اشتراک",
+      "subtitle": "شناسه مستقل برای هر سرویس‌دهنده",
+      "symbol": "◇",
       "enabled": true
     }
   ]
