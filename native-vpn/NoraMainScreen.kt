@@ -623,41 +623,149 @@ fun MainScreen(
         if (appVisible) networkObserver.start()
         onDispose { networkObserver.stop() }
     }
-    // Only new results from a completed Xray batch count as health evidence.
-    LaunchedEffect(completedProbe, appState.selectedGroupId) {
+    // Completed real Xray batches become local, transport-specific quality samples.
+    LaunchedEffect(completedProbe, appState.selectedGroupId, networkTransport) {
         val probe = completedProbe ?: return@LaunchedEffect
         if (probe.first == handledProbe) return@LaunchedEffect
         handledProbe = probe.first
         val selectedGroup = appState.selectedGroupId
-        if (probe.second.isNotEmpty() && probe.second != selectedGroup) return@LaunchedEffect
-        val testedNodes = withContext(Dispatchers.IO) {
-            NoraRouteSelector.load(selectedGroup).mapNotNull { node ->
-                probe.third[node.guid]?.let { node.copy(latencyMs = it) }
+        val transport = pingTransportAtStart
+        val validProbeContext = !advancedProfilesVisible &&
+            transport != "unknown" && transport == networkTransport
+        if (!validProbeContext) {
+            pingTransportAtStart = "unknown"
+            refreshTick++
+            return@LaunchedEffect
+        }
+        val groupNodes = withContext(Dispatchers.IO) {
+            val groupIds = if (probe.second.isNotEmpty()) listOf(probe.second)
+                else NoraForegroundSubscriptions.pingGroupIds(MmkvManager.decodeSubscriptions())
+            groupIds.distinct().mapNotNull { groupId ->
+                val loaded = NoraRouteSelector.load(groupId)
+                val measured = loaded.mapNotNull { node ->
+                    probe.third[node.guid]?.let { node.copy(latencyMs = it) }
+                }
+                if (measured.isEmpty()) null else groupId to measured
             }
         }
-        smartEngine.recordCompletedProbe(testedNodes)
+        groupNodes.forEach { (groupId, measured) ->
+            routeHealthHistory.recordBatch(
+                groupId, transport, measured.associate { it.guid to it.latencyMs },
+                System.currentTimeMillis()
+            )
+        }
+        routeHealthPreferences.edit().putString("history", routeHealthHistory.serialize()).apply()
+        routeHealthRevision++
+        if (probe.second.isNotEmpty() && probe.second != selectedGroup) {
+            pingTransportAtStart = "unknown"
+            refreshTick++
+            return@LaunchedEffect
+        }
+        val testedNodes = groupNodes.firstOrNull { it.first == selectedGroup }?.second.orEmpty()
+        if (testedNodes.isNotEmpty()) smartEngine.recordCompletedProbe(testedNodes)
         val liveState = mainViewModel.uiState.value
         val activeGuid = liveState.selectedGuid
         if (liveState.isRunning && activeGuid != null &&
             testedNodes.any { it.guid == activeGuid && it.latencyMs < 0L } &&
-            smartEngine.shouldReportRepeatedFailure(activeGuid)) {
+            smartEngine.shouldReportRepeatedFailure(activeGuid, failoverThreshold)) {
             recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
         }
         refreshTick++
         if (smartMode && automaticRecovery && appVisible && !manualRoutePinned && !advancedProfilesVisible &&
-            mainViewModel.uiState.value.isRunning && !powerPending &&
-            !adShowing && !NoraForegroundSubscriptions.running.value) {
+            liveState.isRunning && !powerPending && !adShowing &&
+            !NoraForegroundSubscriptions.running.value) {
+            val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+            val quality = routeHealthHistory.qualityMap(
+                selectedGroup, effectiveTransport, testedNodes, System.currentTimeMillis()
+            )
             val replacement = smartEngine.failoverCandidate(
                 testedNodes,
-                mainViewModel.uiState.value.selectedGuid,
+                liveState.selectedGuid,
                 routePreferences.getString("preferred_country:" + selectedGroup, null),
-                SystemClock.elapsedRealtime()
+                SystemClock.elapsedRealtime(),
+                failureThreshold = failoverThreshold,
+                cooldownMs = failoverCooldownMinutes * 60_000L,
+                qualityByGuid = quality
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
                 onAction(MainAction.SelectServer(replacement.guid))
-                Toast.makeText(context, "مسیر ناموفق بود؛ سرور جایگزین انتخاب شد",
+                Toast.makeText(context, "مسیر ناموفق بود؛ پایدارترین سرور جایگزین انتخاب شد",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        pingTransportAtStart = "unknown"
+    }
+
+    // The active route is checked every three minutes only while Nora is visible.
+    // Android background execution is not bypassed and no hidden polling service is started.
+    LaunchedEffect(appVisible, appState.isRunning, smartMode, activeMonitoring, advancedProfilesVisible) {
+        if (!appVisible || !appState.isRunning || !smartMode || !activeMonitoring ||
+            advancedProfilesVisible) return@LaunchedEffect
+        while (true) {
+            delay(180_000L)
+            val live = mainViewModel.uiState.value
+            if (appVisible && live.isRunning && !live.isTesting && !powerPending &&
+                !advancedProfilesVisible && !foregroundWork && !foregroundScanPending &&
+                !pingPreparing && !NoraForegroundSubscriptions.running.value &&
+                !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
+                networkTransport != "unknown") {
+                activeProbeTransportAtStart = networkTransport
+                mainViewModel.testCurrentServerRealPing()
+            }
+        }
+    }
+
+    // Unique request IDs ensure two identical failed measurements count as two probes.
+    LaunchedEffect(connectedPing, appState.selectedGroupId, networkTransport) {
+        val probe = connectedPing ?: return@LaunchedEffect
+        if (probe.first == handledConnectedPing) return@LaunchedEffect
+        handledConnectedPing = probe.first
+        val live = mainViewModel.uiState.value
+        val activeGuid = probe.second
+        val transport = activeProbeTransportAtStart
+        if (!live.isRunning || live.selectedGuid != activeGuid || transport == "unknown" ||
+            transport != networkTransport || advancedProfilesVisible) return@LaunchedEffect
+        val groupId = live.selectedGroupId
+        val activeNode = withContext(Dispatchers.IO) {
+            NoraRouteSelector.load(groupId).firstOrNull { it.guid == activeGuid }
+        } ?: return@LaunchedEffect
+        val measured = activeNode.copy(latencyMs = probe.third)
+        smartEngine.recordActiveProbe(measured)
+        routeHealthHistory.recordBatch(
+            groupId, transport, mapOf(activeGuid to probe.third), System.currentTimeMillis()
+        )
+        routeHealthPreferences.edit().putString("history", routeHealthHistory.serialize()).apply()
+        routeHealthRevision++
+        refreshTick++
+        if (probe.third < 0L &&
+            smartEngine.shouldReportRepeatedFailure(activeGuid, failoverThreshold)) {
+            recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
+        }
+        if (probe.third < 0L && smartMode && automaticRecovery && appVisible &&
+            !manualRoutePinned && !powerPending && !advancedProfilesVisible &&
+            !NoraForegroundSubscriptions.running.value) {
+            val candidates = ranked.map { node ->
+                if (node.guid == activeGuid) measured else node
+            }
+            val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+            val quality = routeHealthHistory.qualityMap(
+                groupId, effectiveTransport, candidates, System.currentTimeMillis()
+            )
+            val replacement = smartEngine.failoverCandidate(
+                candidates, activeGuid,
+                routePreferences.getString("preferred_country:" + groupId, null),
+                SystemClock.elapsedRealtime(),
+                failureThreshold = failoverThreshold,
+                cooldownMs = failoverCooldownMinutes * 60_000L,
+                qualityByGuid = quality
+            )
+            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+                smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
+                onAction(MainAction.SelectServer(replacement.guid))
+                Toast.makeText(context, "مسیر فعال پاسخ نداد؛ اتصال به مسیر پایدار منتقل شد",
                     Toast.LENGTH_SHORT).show()
             }
         }
