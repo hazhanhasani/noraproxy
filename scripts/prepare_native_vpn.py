@@ -234,6 +234,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraForegroundRefresh.kt"),
         ("native-vpn/NoraSmartEngine.kt",
          "java/com/v2ray/ang/ui/main/NoraSmartEngine.kt"),
+        ("native-vpn/NoraRouteHealth.kt",
+         "java/com/v2ray/ang/ui/main/NoraRouteHealth.kt"),
         ("native-vpn/NoraSelectionPolicy.kt",
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
@@ -274,7 +276,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
