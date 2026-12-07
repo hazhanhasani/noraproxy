@@ -1,0 +1,36 @@
+package com.v2ray.ang.ui.main
+
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class NoraNetworkDiagnosticsTest {
+    @Test fun reportShowsNetworkCapabilitiesWithoutExposingAddresses() {
+        val snapshot = NoraNetworkSnapshot(
+            transport = "wifi",
+            internetValidated = true,
+            dnsConfigured = true,
+            ipv4Configured = true,
+            ipv6Configured = false,
+            metered = false
+        )
+        val report = NoraConnectionDiagnostics.report(
+            null, NoraConnectionPhase.READY, null, snapshot
+        )
+        assertTrue(report.contains("Wi-Fi"))
+        assertTrue(report.contains("تأیید شده"))
+        assertTrue(report.contains("DNS: سرور DNS پیکربندی شده"))
+        assertTrue(report.contains("IPv4: آدرس رابط موجود است"))
+        assertTrue(report.contains("IPv6: آدرس رابط شناسایی نشد"))
+        assertFalse(report.contains("192.168."))
+        assertFalse(report.contains("2001:"))
+    }
+
+    @Test fun unknownNetworkIsReportedAsUnknownRatherThanGuessed() {
+        val report = NoraNetworkSnapshot(
+            "unknown", false, false, false, false, true
+        ).reportLines().joinToString("\n")
+        assertTrue(report.contains("شبکهٔ فیزیکی: نامشخص"))
+        assertTrue(report.contains("تأیید نشده/نامشخص"))
+        assertTrue(report.contains("سرور DNS شناسایی نشد"))
+    }
+}
