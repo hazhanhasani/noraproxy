@@ -11,11 +11,11 @@ import java.net.Inet6Address
 /** Privacy-safe physical network facts; no IP address, DNS address or SSID is retained. */
 internal data class NoraNetworkSnapshot(
     val transport: String,
-    val internetValidated: Boolean,
-    val dnsConfigured: Boolean,
-    val ipv4Configured: Boolean,
-    val ipv6Configured: Boolean,
-    val metered: Boolean
+    val internetValidated: Boolean?,
+    val dnsConfigured: Boolean?,
+    val ipv4Configured: Boolean?,
+    val ipv6Configured: Boolean?,
+    val metered: Boolean?
 ) {
     fun reportLines(): List<String> = listOf(
         "شبکهٔ فیزیکی: " + when (transport) {
@@ -24,11 +24,31 @@ internal data class NoraNetworkSnapshot(
             "ethernet" -> "Ethernet"
             else -> "نامشخص"
         },
-        "اعتبارسنجی اینترنت توسط Android: " + if (internetValidated) "تأیید شده" else "تأیید نشده/نامشخص",
-        "پیکربندی DNS: " + if (dnsConfigured) "وجود دارد؛ عملکرد DNS جداگانه تست نشده" else "سرور DNS شناسایی نشد",
-        "IPv4: " + if (ipv4Configured) "آدرس رابط موجود است" else "آدرس رابط شناسایی نشد",
-        "IPv6: " + if (ipv6Configured) "آدرس رابط موجود است" else "آدرس رابط شناسایی نشد",
-        "نوع مصرف شبکه: " + if (metered) "دارای محدودیت مصرف احتمالی" else "غیر metered یا نامشخص"
+        "اعتبارسنجی اینترنت توسط Android: " + when (internetValidated) {
+            true -> "تأیید شده"
+            false -> "تأیید نشده"
+            null -> "نامشخص"
+        },
+        "پیکربندی DNS: " + when (dnsConfigured) {
+            true -> "وجود دارد؛ عملکرد DNS جداگانه تست نشده"
+            false -> "سرور DNS شناسایی نشد"
+            null -> "نامشخص"
+        },
+        "IPv4: " + when (ipv4Configured) {
+            true -> "آدرس رابط موجود است"
+            false -> "آدرس رابط شناسایی نشد"
+            null -> "نامشخص"
+        },
+        "IPv6: " + when (ipv6Configured) {
+            true -> "آدرس رابط موجود است"
+            false -> "آدرس رابط شناسایی نشد"
+            null -> "نامشخص"
+        },
+        "نوع مصرف شبکه: " + when (metered) {
+            true -> "دارای محدودیت مصرف احتمالی"
+            false -> "غیر metered"
+            null -> "نامشخص"
+        }
     )
 }
 
@@ -87,10 +107,10 @@ internal object NoraNetworkDiagnostics {
 
     private fun unknown() = NoraNetworkSnapshot(
         transport = "unknown",
-        internetValidated = false,
-        dnsConfigured = false,
-        ipv4Configured = false,
-        ipv6Configured = false,
-        metered = true
+        internetValidated = null,
+        dnsConfigured = null,
+        ipv4Configured = null,
+        ipv6Configured = null,
+        metered = null
     )
 }
