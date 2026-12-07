@@ -554,6 +554,7 @@ fun MainScreen(
             if (!hasProfiles) {
                 if (showEmpty) Toast.makeText(context, "کانفیگی برای سنجش وجود ندارد", Toast.LENGTH_SHORT).show()
             } else {
+                pingTransportAtStart = networkTransport
                 mainViewModel.startNoraGlobalPing()
             }
         } finally {
@@ -611,6 +612,7 @@ fun MainScreen(
     // operation is counted as a diagnostic event.
     val networkObserver = remember(context.applicationContext, smartEngine) {
         NoraNetworkObserver(context.applicationContext) { previous, next ->
+            networkTransport = next ?: "unknown"
             smartEngine.networkChanged()
             if (previous != null && next == null && mainViewModel.uiState.value.isRunning) {
                 recordBug(NoraConnectionIssue.UNDERLYING_NETWORK_LOST)
