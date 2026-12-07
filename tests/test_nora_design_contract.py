@@ -106,8 +106,8 @@ class NoraDesignContractTest(unittest.TestCase):
 
     def test_faster_lists_and_quality_filters(self):
         for expected in (
-            "withContext(Dispatchers.IO) {\n            val base = NoraRouteSelector.rank",
-            "val base = NoraRouteSelector.rank(NoraRouteSelector.load(groupId))",
+            "withContext(Dispatchers.IO) {\n            val base = NoraRouteSelector.load(groupId)",
+            "val base = NoraRouteSelector.load(groupId)",
             'contentType = { "location" }',
             'contentType = { "subscription" }',
             "NoraLocationTab.entries.forEach",
@@ -208,7 +208,7 @@ class NoraDesignContractTest(unittest.TestCase):
         )
         self.assertIn("var groupSwitchBusy by remember", self.ui)
         self.assertIn("catch (cancelled: kotlinx.coroutines.CancellationException)", self.ui)
-        self.assertRegex(self.ui, r"withContext\(Dispatchers.IO\) \{\s+val base = NoraRouteSelector\.rank\(")
+        self.assertRegex(self.ui, r"withContext\(Dispatchers.IO\) \{\s+val base = NoraRouteSelector\.load\(")
 
     def test_compact_subscription_workflow_preserves_import_and_management(self):
         for token in (
