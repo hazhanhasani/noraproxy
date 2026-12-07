@@ -1,6 +1,6 @@
 # Upstream Android feature parity and device QA
 
-Reference: [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/releases/tag/2.4.5) and the latest upstream master snapshot pinned at [115f35f0889bedaf710c8498dd6e5ae373ccf192](https://github.com/2dust/v2rayNG/commit/115f35f0889bedaf710c8498dd6e5ae373ccf192). The snapshot includes the post-2.4.5 feature/fix commits available on 2026-12-07 plus the latest build-tooling migration. This is a source-level inventory and acceptance plan, not a claim that every function has passed physical-device testing.
+Reference: [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/releases/tag/2.4.5) and the latest upstream master snapshot pinned at [37f3b51615675294e1f7e76a0f2a2fd53f9a53fb](https://github.com/2dust/v2rayNG/commit/37f3b51615675294e1f7e76a0f2a2fd53f9a53fb). The snapshot includes the post-2.4.5 feature/fix commits available on 2026-12-07, added parser tests and the AGP 9.5.3 build-tool update. This is a source-level inventory and acceptance plan, not a claim that every function has passed physical-device testing.
 
 The complete feature-by-feature inventory, Nora coverage map and roadmap are in [V2RAYNG-FEATURE-AUDIT.md](V2RAYNG-FEATURE-AUDIT.md).
 
