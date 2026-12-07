@@ -1015,7 +1015,10 @@ fun MainScreen(
             }
             if (showDiagnostics) {
                 NoraDiagnosticsDialog(
-                    report = NoraConnectionDiagnostics.report(diagnosticCause, connectionPhase, diagnosticPing),
+                    report = NoraConnectionDiagnostics.report(
+                        diagnosticCause, connectionPhase, diagnosticPing,
+                        NoraNetworkDiagnostics.capture(context)
+                    ),
                     guidance = diagnosticCause?.guidance,
                     onDismiss = { showDiagnostics = false }
                 )
