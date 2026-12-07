@@ -44,7 +44,7 @@ Nora نباید یک VPN engine دوم یا یک دیتابیس موازی بس�
 | Trojan | parser و فرم دستی | مدیریت پیشرفتهٔ پروفایل‌ها |
 | WireGuard | URI و فایل پیکربندی WireGuard | مدیریت پیشرفتهٔ پروفایل‌ها |
 | Hysteria2 | URI، فرم دستی، obfuscation و port hopping | مدیریت پیشرفتهٔ پروفایل‌ها |
-| Hysteria قدیمی | شناسه و parser سازگاری در مدل import | واردکردن لینک/فایل؛ فرم دستی مستقل آن در فهرست editorهای فعلی نیست |
+| Hysteria قدیمی | enum سازگاری در مدل و پشتیبانی outbound/transport در Core؛ parser مستقل URI در مسیر import فعلی تأیید نشد | در فهرست editorهای دستی و parserهای URI فعلی، Hysteria2 پشتیبانی می‌شود؛ Hysteria قدیمی را قابلیت import مستقل فرض نکنید |
 | MASQUE و WARP | پشتیبانی پروتکل MASQUE و تنظیمات stream آن | مدیریت پیشرفتهٔ پروفایل‌ها |
 | Custom config | ویرایش JSON کامل | ویرایش پروفایل سفارشی |
 | Custom outbound JSON | واردکردن outbound سفارشی از JSON | ویرایشگر Custom Config |
