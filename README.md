@@ -12,7 +12,7 @@
 
 [**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.30/NoraProxy-0.2.30.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.30/NoraProxy-0.2.30.apk.sha256)  
+> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk.sha256)  
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
 ## شروع سریع
