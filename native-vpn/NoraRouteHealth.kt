@@ -85,6 +85,7 @@ internal class NoraRouteHealthHistory private constructor(
         nowMillis: Long,
         goal: NoraSelectionGoal = NoraSelectionGoal.FASTEST
     ): List<NoraNode> {
+        // Keep the established adaptive score for Fastest; alternate goals use their explicit metrics.
         if (goal != NoraSelectionGoal.FASTEST) {
             return NoraSelectionGoalPolicy.rank(nodes, qualityMap(groupId, transport, nodes, nowMillis), goal)
         }
