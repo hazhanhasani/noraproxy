@@ -17,15 +17,14 @@ object NoraWidgetSnapshot {
     const val ACTION_UPDATE = "app.noraproxy.action.WIDGET_SNAPSHOT"
 
     fun publish(context: Context, connected: Boolean, serverName: String, pingMs: Long?) {
-        context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE).edit()
-            .putBoolean("connected", connected)
-            .putString("server_name", serverName.take(42))
-            .putLong("ping_ms", pingMs?.takeIf { it > 0L } ?: -1L)
-            .apply()
+        // WidgetProvider runs in the :daemon process. Send the snapshot in the
+        // broadcast; that process persists it locally for later widget refreshes.
         context.sendBroadcast(
             Intent(context, WidgetProvider::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra("connected", connected)
+                putExtra("server_name", serverName.take(42))
+                putExtra("ping_ms", pingMs?.takeIf { it > 0L } ?: -1L)
             }
         )
     }
@@ -93,12 +92,14 @@ class WidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             NoraWidgetSnapshot.ACTION_UPDATE -> {
+                val connected = intent.getBooleanExtra("connected", CoreServiceManager.isRunning())
+                context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE).edit()
+                    .putString("server_name", intent.getStringExtra("server_name").orEmpty().take(42))
+                    .putLong("ping_ms", intent.getLongExtra("ping_ms", -1L))
+                    .apply()
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
-                updateWidget(
-                    context, manager, ids,
-                    intent.getBooleanExtra("connected", CoreServiceManager.isRunning())
-                )
+                updateWidget(context, manager, ids, connected)
             }
 
             AppConfig.BROADCAST_ACTION_WIDGET_CLICK -> {
@@ -113,13 +114,19 @@ class WidgetProvider : AppWidgetProvider() {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java))
                 when (intent.getIntExtra("key", 0)) {
-                    AppConfig.MSG_STATE_RUNNING, AppConfig.MSG_STATE_START_SUCCESS ->
+                    AppConfig.MSG_STATE_RUNNING, AppConfig.MSG_STATE_START_SUCCESS -> {
+                        context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
+                            .edit().putLong("ping_ms", -1L).apply()
                         updateWidget(context, manager, ids, true)
+                    }
 
                     AppConfig.MSG_STATE_NOT_RUNNING,
                     AppConfig.MSG_STATE_START_FAILURE,
-                    AppConfig.MSG_STATE_STOP_SUCCESS ->
+                    AppConfig.MSG_STATE_STOP_SUCCESS -> {
+                        context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
+                            .edit().putLong("ping_ms", -1L).apply()
                         updateWidget(context, manager, ids, false)
+                    }
                 }
             }
         }
