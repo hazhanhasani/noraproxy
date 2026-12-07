@@ -247,6 +247,13 @@ fun MainScreen(
     val routeHealthHistory = remember(routeHealthPreferences) {
         NoraRouteHealthHistory.restore(routeHealthPreferences.getString("history", null))
     }
+    val connectionHistoryPreferences = remember(context) {
+        context.getSharedPreferences("nora_connection_history", android.content.Context.MODE_PRIVATE)
+    }
+    val connectionHistory = remember(connectionHistoryPreferences) {
+        NoraConnectionHistory.restore(connectionHistoryPreferences.getString("history", null))
+    }
+    var connectionHistoryRevision by remember { mutableIntStateOf(0) }
     var routeHealthRevision by remember { mutableIntStateOf(0) }
     var networkAwareOptimization by remember {
         mutableStateOf(smartPreferences.getBoolean("network_aware", true))
@@ -469,6 +476,13 @@ fun MainScreen(
     }
     val ranked = routeSnapshot.first
     val locations = routeSnapshot.second
+    fun recordConnectionEvent(type: String) {
+        val selectedGuid = mainViewModel.uiState.value.selectedGuid
+        val country = ranked.firstOrNull { it.guid == selectedGuid }?.countryCode ?: selectedCountry
+        connectionHistory.record(type, country, networkTransport, System.currentTimeMillis())
+        connectionHistoryPreferences.edit().putString("history", connectionHistory.serialize()).apply()
+        connectionHistoryRevision++
+    }
     val routesByCountry = remember(ranked) { ranked.filter { it.launchable }.groupBy { it.countryCode } }
     val favoritePrefs = remember(context) {
         context.getSharedPreferences("nora_location_favorites", android.content.Context.MODE_PRIVATE)
