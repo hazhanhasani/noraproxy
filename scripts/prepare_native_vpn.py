@@ -388,16 +388,21 @@ dependencies {
         raise SystemExit("Unable to find localized upstream app labels.")
 
     # Dynamic shortcuts are shipped inside the APK, but upstream hard-codes
-    # its original applicationId. Retarget all four intents to NoraProxy.
-    shortcuts = SRC / "res/xml/shortcuts.xml"
-    shortcut_text = shortcuts.read_text(encoding="utf-8")
-    old_shortcut_target = 'android:targetPackage="com.v2ray.ang"'
-    if shortcut_text.count(old_shortcut_target) != 4:
-        raise SystemExit("Expected four upstream shortcut targets; refusing a partial package rewrite.")
-    shortcuts.write_text(
-        shortcut_text.replace(old_shortcut_target, 'android:targetPackage="app.noraproxy"'),
-        encoding="utf-8"
+    # its original applicationId. Retarget each distribution to Nora's real ID.
+    shortcut_sources = (
+        (SRC / "res/xml/shortcuts.xml", 'android:targetPackage="com.v2ray.ang"',
+         'android:targetPackage="app.noraproxy"'),
+        (APP / "src/fdroid/res/xml/shortcuts.xml", 'android:targetPackage="com.v2ray.ang.fdroid"',
+         'android:targetPackage="app.noraproxy.fdroid"'),
     )
+    for shortcuts, old_shortcut_target, nora_shortcut_target in shortcut_sources:
+        shortcut_text = shortcuts.read_text(encoding="utf-8")
+        if shortcut_text.count(old_shortcut_target) != 4:
+            raise SystemExit("Expected four upstream shortcut targets in " + str(shortcuts))
+        shortcuts.write_text(
+            shortcut_text.replace(old_shortcut_target, nora_shortcut_target),
+            encoding="utf-8"
+        )
 
     manifest = SRC / "AndroidManifest.xml"
 
