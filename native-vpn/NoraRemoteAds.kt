@@ -34,7 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -149,12 +151,18 @@ internal object NoraPromotionRepository {
         }.getOrNull()
     }
 
+    enum class Kind { FEATURE, SPONSORED }
+
     data class Descriptor(
         val id: String,
-        val file: String,
+        val file: String?,
         val title: String,
+        val subtitle: String?,
         val target: String?,
-        val revision: String?
+        val revision: String?,
+        val kind: Kind,
+        val advertiser: String?,
+        val symbol: String?
     )
 
     data class Catalog(
@@ -162,23 +170,63 @@ internal object NoraPromotionRepository {
         val rotationSeconds: Int = 8
     )
 
+    private fun parseKind(value: String): Kind =
+        if (value.equals("sponsored", ignoreCase = true)) Kind.SPONSORED else Kind.FEATURE
+
     private fun parseCatalog(json: String): Catalog {
         val doc = JSONObject(json)
         require(doc.optInt("version", 0) == 1) { "Unsupported promotion catalog" }
         val interval = doc.optInt("rotationSeconds", 8).coerceIn(3, 30)
         if (!doc.optBoolean("enabled", true)) return Catalog(rotationSeconds = interval)
+
         val banners: JSONArray = doc.getJSONArray("banners")
-        val definitions = (0 until banners.length()).asSequence().mapNotNull { i ->
+        val imageItems = (0 until banners.length()).asSequence().mapNotNull { i ->
             val item = banners.optJSONObject(i) ?: return@mapNotNull null
             if (!item.optBoolean("enabled", true)) return@mapNotNull null
             val file = item.optString("file").trim()
             if (!validFile(file)) return@mapNotNull null
-            val id = item.optString("id", file).take(70)
-            val title = item.optString("title", "تبلیغات").take(80)
+            val id = item.optString("id", file).take(70).ifBlank { file }
+            val title = item.optString("title", "تبلیغات").take(80).ifBlank { "تبلیغات" }
+            val kind = parseKind(item.optString("kind", "feature"))
+            val target = validTarget(item.optString("target", ""))
+            val advertiser = item.optString("advertiser").trim()
+                .takeIf { it.isNotBlank() }?.take(50)
+            // Commercial placements must identify the advertiser and have a safe HTTPS destination.
+            if (kind == Kind.SPONSORED && (advertiser == null || target == null)) {
+                return@mapNotNull null
+            }
             val revision = item.optString("sha").takeIf { safeRevision.matches(it) }
-            Descriptor(id, file, title, validTarget(item.optString("target", "")), revision)
-        }.distinctBy { it.file }.toList()
-        return Catalog(definitions, interval)
+            Descriptor(id, file, title, null, target, revision, kind, advertiser, null)
+        }.distinctBy { it.id }.toList()
+
+        val nativeJson = doc.optJSONArray("nativePromos") ?: JSONArray()
+        val nativeItems = (0 until nativeJson.length()).asSequence().mapNotNull { i ->
+            val item = nativeJson.optJSONObject(i) ?: return@mapNotNull null
+            if (!item.optBoolean("enabled", true)) return@mapNotNull null
+            if (parseKind(item.optString("kind", "feature")) != Kind.FEATURE) return@mapNotNull null
+            val id = item.optString("id").trim().take(70)
+            val title = item.optString("title").trim().take(80)
+            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            val subtitle = item.optString("subtitle").trim().take(100).ifBlank { null }
+            val symbol = item.optString("symbol", "✦").trim().take(3).ifBlank { "✦" }
+            val target = validTarget(item.optString("target", ""))
+            Descriptor(id, null, title, subtitle, target, null, Kind.FEATURE, null, symbol)
+        }.distinctBy { it.id }.toList()
+
+        val features = (imageItems.filter { it.kind == Kind.FEATURE } + nativeItems)
+            .distinctBy { it.id }
+        val sponsors = imageItems.filter { it.kind == Kind.SPONSORED }
+        // Keep the home strip useful: two Nora feature cards for each commercial placement.
+        val mixed = mutableListOf<Descriptor>()
+        var featureIndex = 0
+        var sponsorIndex = 0
+        while (featureIndex < features.size || sponsorIndex < sponsors.size) {
+            repeat(2) {
+                if (featureIndex < features.size) mixed += features[featureIndex++]
+            }
+            if (sponsorIndex < sponsors.size) mixed += sponsors[sponsorIndex++]
+        }
+        return Catalog(mixed, interval)
     }
 
     private fun discardImage(file: File) {
@@ -201,9 +249,10 @@ internal object NoraPromotionRepository {
 
     /** Only the requested banner is downloaded and decoded, never an entire catalog. */
     fun loadOne(context: Context, item: Descriptor): NoraPromotion? {
+        val fileName = item.file ?: return null
         val cache = storage(context)
-        val local = File(cache, item.file)
-        val revisionFile = File(cache, item.file + ".revision")
+        val local = File(cache, fileName)
+        val revisionFile = File(cache, fileName + ".revision")
         val cachedRevision = runCatching { revisionFile.readText() }.getOrNull()
         val revisionChanged = item.revision != null && item.revision != cachedRevision
         fun cachedBitmap(): Bitmap? = runCatching {
@@ -213,7 +262,7 @@ internal object NoraPromotionRepository {
 
         var bitmap = if (revisionChanged) null else cachedBitmap()
         if (bitmap == null) {
-            val url = ROOT + item.file + (item.revision?.let { "?v=" + it } ?: "")
+            val url = ROOT + fileName + (item.revision?.let { "?v=" + it } ?: "")
             val bytes = readNetwork(url, MAX_IMAGE_BYTES)
             if (bytes != null) {
                 val replacement = decodeScaled(bytes)
@@ -251,7 +300,7 @@ internal object NoraPromotionRepository {
         val json = bytes.toString(Charsets.UTF_8)
         val catalog = runCatching { parseCatalog(json) }.getOrElse { return fallback }
         val dir = storage(context)
-        val activeFiles = catalog.items.mapTo(hashSetOf()) { it.file }
+        val activeFiles = catalog.items.mapNotNull { it.file }.toHashSet()
         dir.listFiles()?.filter {
             it.isFile && validFile(it.name) && it.name !in activeFiles
         }?.forEach(::discardImage)
@@ -277,7 +326,7 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
     }
     var catalog by remember(context) { mutableStateOf(NoraPromotionRepository.Catalog()) }
     var shown by remember(context) {
-        mutableStateOf<Pair<NoraPromotionRepository.Descriptor, NoraPromotion>?>(null)
+        mutableStateOf<Pair<NoraPromotionRepository.Descriptor, NoraPromotion?>?>(null)
     }
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(context, foreground) {
@@ -297,7 +346,7 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
         if (!foreground) return@LaunchedEffect
         val items = catalog.items
         val rotationSeconds = catalog.rotationSeconds
-        var next = items.indexOfFirst { it.file == shown?.first?.file }
+        var next = items.indexOfFirst { it.id == shown?.first?.id }
         if (next < 0) {
             shown = null
             page = 0
@@ -307,12 +356,16 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
         while (items.isNotEmpty()) {
             val item = items[next]
             val previous = shown
-            val loaded = previous?.takeIf {
-                it.first == item && it.second.loadedRevision == item.revision
-            }?.second ?: withContext(Dispatchers.IO) {
-                NoraPromotionRepository.loadOne(context, item)
+            val loaded = if (item.file == null) {
+                null
+            } else {
+                previous?.takeIf {
+                    it.first.id == item.id && it.second?.loadedRevision == item.revision
+                }?.second ?: withContext(Dispatchers.IO) {
+                    NoraPromotionRepository.loadOne(context, item)
+                }
             }
-            if (loaded != null) {
+            if (item.file == null || loaded != null) {
                 shown = item to loaded
                 page = next
                 failures = 0
@@ -325,7 +378,7 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
             next = (next + 1) % items.size
         }
     }
-    val selected = shown?.takeIf { current -> catalog.items.any { it.file == current.first.file } }?.second
+    val selected = shown?.takeIf { current -> catalog.items.any { it.id == current.first.id } }
     val banners = catalog.items
     val radius = RoundedCornerShape(18.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -334,8 +387,8 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                 .clip(radius)
                 .background(Color(0xFF151B2C))
                 .border(1.dp, Color(0xFF282E40), radius)
-                .clickable(enabled = selected?.target != null) {
-                    selected?.target?.let { destination ->
+                .clickable(enabled = selected?.first?.target != null) {
+                    selected?.first?.target?.let { destination ->
                         runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(destination)).apply {
@@ -349,10 +402,15 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center
         ) {
             if (selected != null) {
-                Image(bitmap = remember(selected.bitmap) { selected.bitmap.asImageBitmap() },
-                    contentDescription = selected.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize())
+                val image = selected.second
+                if (image != null) {
+                    Image(bitmap = remember(image.bitmap) { image.bitmap.asImageBitmap() },
+                        contentDescription = selected.first.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize())
+                } else {
+                    NoraNativePromotionCard(selected.first)
+                }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -367,10 +425,16 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                 }
             }
             if (selected != null) {
-                Text("تبلیغات", color = Color.White.copy(alpha = .9f), fontSize = 9.sp,
+                val disclosure = if (selected.first.kind == NoraPromotionRepository.Kind.SPONSORED) {
+                    "تبلیغ • " + (selected.first.advertiser ?: "حامی")
+                } else {
+                    "ویژه نورا"
+                }
+                Text(disclosure, color = Color.White.copy(alpha = .94f), fontSize = 9.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .background(Color.Black.copy(alpha = .66f), RoundedCornerShape(7.dp))
+                        .background(Color.Black.copy(alpha = .68f), RoundedCornerShape(7.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp))
             }
         }
@@ -389,6 +453,61 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                 color = Color(0xFF9498AB),
                 fontSize = 10.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun NoraNativePromotionCard(item: NoraPromotionRepository.Descriptor) {
+    val accent = when {
+        item.id.contains("quick", ignoreCase = true) -> Color(0xFF63D6C6)
+        item.id.contains("smart", ignoreCase = true) -> Color(0xFF83A7FF)
+        item.id.contains("widget", ignoreCase = true) -> Color(0xFFFFC56D)
+        else -> Color(0xFFB6A1FF)
+    }
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .background(Brush.linearGradient(listOf(Color(0xFF17223A), Color(0xFF101725))))
+    ) {
+        Box(
+            modifier = Modifier.align(Alignment.CenterStart).size(136.dp)
+                .clip(CircleShape).background(accent.copy(alpha = .10f))
+        )
+        Box(
+            modifier = Modifier.align(Alignment.TopEnd).size(76.dp)
+                .clip(CircleShape).background(Color(0xFF6F90FF).copy(alpha = .08f))
+        )
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("NORA  •  امکانات برنامه", color = accent,
+                    fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                Text(item.title, color = Color(0xFFF5F6FA),
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End)
+                item.subtitle?.let {
+                    Text(it, color = Color(0xFFB7C0D4),
+                        fontSize = 10.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                }
+            }
+            Box(
+                modifier = Modifier.size(58.dp).clip(CircleShape)
+                    .background(accent.copy(alpha = .15f))
+                    .border(1.dp, accent.copy(alpha = .48f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(item.symbol ?: "✦", color = accent,
+                    fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
