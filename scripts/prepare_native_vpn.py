@@ -338,11 +338,23 @@ dependencies {
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
     replace(gradle, 'versionCode = 765', 'versionCode = 238')
     replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.38"')
-    # A test-debug install has lower versionCode than the stable APK.
-    replace(gradle,
-            '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
-            '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)' +
-            '.plus(if (variant.buildType.name == "release") 1 else 0)')
+    # Keep debug installs below release installs on both upstream Gradle DSLs.
+    legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
+    if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
+        replace(gradle, legacy_version_code_anchor,
+                legacy_version_code_anchor +
+                '.plus(if (variant.buildType.name == "release") 1 else 0)')
+    else:
+        replace(gradle,
+                '            output.versionCode.set(\n'
+                '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode\n'
+                '                else 4_000_000 + baseVersionCode\n'
+                '            )',
+                '            val releaseVersionOffset = if (variant.buildType == "release") 1 else 0\n'
+                '            output.versionCode.set(\n'
+                '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode + releaseVersionOffset\n'
+                '                else 4_000_000 + baseVersionCode + releaseVersionOffset\n'
+                '            )')
     replace(gradle, '    buildTypes {\n        release {',
             '    buildTypes {\n        debug {\n'
             '            versionNameSuffix = "-dev"\n'
