@@ -224,6 +224,9 @@ jobs:
           SHORTCUTS="upstream/V2rayNG/app/src/main/res/xml/shortcuts.xml"
           test "$(grep -c 'android:targetPackage="app.noraproxy"' "$SHORTCUTS")" -eq 4
           ! grep -Fq 'android:targetPackage="com.v2ray.ang"' "$SHORTCUTS"
+          FDROID_SHORTCUTS="upstream/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml"
+          test "$(grep -c 'android:targetPackage="app.noraproxy.fdroid"' "$FDROID_SHORTCUTS")" -eq 4
+          ! grep -Fq 'android:targetPackage="com.v2ray.ang.fdroid"' "$FDROID_SHORTCUTS"
           grep -Fq 'android:name=".receiver.WidgetProvider"' "$MANIFEST"
           grep -Fq 'android:name=".receiver.BootReceiver"' "$MANIFEST"
           grep -Fq 'android:name=".receiver.TaskerReceiver"' "$MANIFEST"
