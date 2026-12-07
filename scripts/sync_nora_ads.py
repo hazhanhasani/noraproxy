@@ -92,8 +92,20 @@ def synchronize(root: Path) -> bool:
             "title": str(previous.get("title") or "تبلیغات NoraProxy")[:80],
             "enabled": previous.get("enabled", True) is not False,
         }
-        if valid_target(previous.get("target")):
-            item["target"] = previous["target"]
+        if previous.get("kind") == "sponsored":
+            advertiser = str(previous.get("advertiser") or "").strip()[:50]
+            target = previous.get("target")
+            # Never publish a commercial placement without a visible advertiser
+            # identity and a safe HTTPS click-through destination.
+            if not advertiser or not valid_target(target):
+                continue
+            item["kind"] = "sponsored"
+            item["advertiser"] = advertiser
+            item["target"] = target
+        else:
+            item["kind"] = "feature"
+            if valid_target(previous.get("target")):
+                item["target"] = previous["target"]
         banners.append(item)
     document["banners"] = banners
     document["rotationSeconds"] = max(3, min(30, int(document.get("rotationSeconds", 8))))
