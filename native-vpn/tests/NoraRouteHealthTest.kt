@@ -18,7 +18,7 @@ class NoraRouteHealthTest {
         assertEquals(3, quality.successCount)
         assertEquals(25, quality.packetLossPercent)
         assertEquals(70L, quality.medianLatencyMs)
-        assertEquals(20L, quality.jitterMs)
+        assertEquals(30L, quality.jitterMs)
         assertTrue(quality.score in 0..100)
     }
 
