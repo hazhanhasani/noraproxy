@@ -143,6 +143,8 @@ Nora برای واردکردن اشتراک، مسیر اختصاصی خودش �
 - Request Headers به‌صورت JSON
 - فیلتر نام‌ها با Regular Expression
 - انتخاب proxy ورودی و خروجی برای پروفایل‌های گروه
+- گزینهٔ جداگانهٔ پذیرش URL اشتراک HTTP ناامن؛ این گزینه با bypass اعتبارسنجی TLS برای outbound یکی نیست و باید با هشدار امنیتی نمایش داده شود
+- auto-test پس از update و گزینه‌های auto-remove invalid و auto-sort پس از تست
 - نمایش زمان آخرین به‌روزرسانی
 - دریافت usage/traffic/expiry از اطلاعاتی که provider ارسال می‌کند
 
