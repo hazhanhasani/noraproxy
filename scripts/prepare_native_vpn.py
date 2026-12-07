@@ -439,14 +439,14 @@ dependencies {
 
     main_drawer = SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt"
     replace(main_drawer,
-            '        MainDestination.Promotion,\n'
-            '        MainDestination.Logcat,\n'
-            '        MainDestination.CheckUpdate,\n'
-            '        MainDestination.BackupRestore,\n'
-            '        MainDestination.About',
-            '        MainDestination.Logcat,\n'
-            '        MainDestination.BackupRestore,\n'
-            '        MainDestination.About')
+            '    MainDestination.Promotion,\n'
+            '    MainDestination.Logcat,\n'
+            '    MainDestination.CheckUpdate,\n'
+            '    MainDestination.BackupRestore,\n'
+            '    MainDestination.About',
+            '    MainDestination.Logcat,\n'
+            '    MainDestination.BackupRestore,\n'
+            '    MainDestination.About')
 
     main_activity = SRC / "java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
     replace(main_activity, 'import com.v2ray.ang.ui.mobile.CheckUpdateActivity\n', '')
