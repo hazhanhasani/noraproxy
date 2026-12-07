@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at v2rayNG master commit [bf6e1161e705c58d18dbe2f68649691aeba95aba](https://github.com/2dust/v2rayNG/commit/bf6e1161e705c58d18dbe2f68649691aeba95aba), on the 2.4.5 source line and including the upstream master fixes available on 2026-12-07.
+The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at the latest v2rayNG master commit [115f35f0889bedaf710c8498dd6e5ae373ccf192](https://github.com/2dust/v2rayNG/commit/115f35f0889bedaf710c8498dd6e5ae373ccf192), on the 2.4.5 source line. It includes the 2.4.5 pre-release feature set, subsequent upstream fixes and the 2026-12-07 Gradle/AGP build migration.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 
@@ -30,13 +30,17 @@ The Gradle app namespace remains com.v2ray.ang for source compatibility, but pac
 
 NoraRouteSelector reads profile GUIDs and real delay values from upstream MMKV. Positive delay is measured, zero means unknown (not 0 ms), negative means test failure. Measured nodes rank first, then unknown nodes, then failed nodes. Per-country deduplication takes the best node in that country; all other same-country configs stay internally available. Pressing Connect activates the desired route, and the underlying MainActivity uses the original Android VPN permission flow.
 
-Current tests are initiated by the native runtime's RealPing test button; stale history has no TTL yet and is not a promise of fastest possible internet. Continuous automated failover is intentionally left for a tested next version because uncontrolled service restarts would harm customers.
+Native RealPing runs after an eligible foreground subscription refresh and when the user explicitly requests a ping. Nora's current automatic failover requires two independent negative full-test results, a positive tested alternative in the preferred country, a five-minute cooldown and respect for the user's recent manual choice. Network changes clear old failure evidence. This is not continuous background monitoring and does not silently restart the VPN whenever a faster route appears.
 
-## NoraProxy Quick Settings tile (v0.2.37)
+## NoraProxy Quick Settings tile and Android shortcuts (v0.2.38)
 
 The upstream Android `QSTileService` remains the toggle implementation. The build overlay changes only its system-facing identity: the tile uses NoraProxy's monochrome `nora_status` vector and the fixed `NoraProxy` label in every locale. Its click handler still calls upstream `LauncherManager.startServiceFromToggle` while inactive and `LauncherManager.stopService` while active; upstream service broadcasts continue to refresh the tile state. No second VPN engine, duplicate connection state, or separate profile store is introduced.
 
+The four upstream dynamic shortcuts (switch, scan, start and stop) are also retained. Their hard-coded upstream `targetPackage` is rewritten to `app.noraproxy` during the overlay; CI fails if any shortcut still points to `com.v2ray.ang`. The home-screen widget, boot receiver and Tasker integration remain native upstream entry points and are included in the device acceptance matrix.
+
 **One-time setup:** open NoraProxy, add/select a usable profile, choose VPN mode, and approve Android's VPN permission request from the app. Then open Android Quick Settings, tap Edit, and drag **NoraProxy** into the active tiles. Android does not allow the tile to silently grant first-use VPN consent; after the one-time setup, tapping the tile starts or stops the existing connection without opening NoraProxy's main screen. The tile follows the app's currently selected profile and connection mode.
+
+The full protocol, transport, DNS, routing, subscription, backup, root-mode and Android integration inventory is maintained in [V2RAYNG-FEATURE-AUDIT.md](V2RAYNG-FEATURE-AUDIT.md). Device verification requirements are in [UPSTREAM-ANDROID-PARITY.md](UPSTREAM-ANDROID-PARITY.md).
 
 ## Reseller safety
 
