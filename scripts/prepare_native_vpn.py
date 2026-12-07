@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-# v2rayNG 2.4.5 release plus the latest upstream master fixes as of 2026-12-07.
-PIN = "bf6e1161e705c58d18dbe2f68649691aeba95aba"
+# v2rayNG 2.4.5 source line, latest upstream master including the 2026-12-07 AGP/Gradle migration.
+PIN = "115f35f0889bedaf710c8498dd6e5ae373ccf192"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -304,7 +304,9 @@ def prepare():
     safe_app_id = app_id if enabled else "00000000-0000-0000-0000-000000000000"
     safe_zone = zone if enabled else ""
     gradle = APP / "build.gradle.kts"
-    replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
+    # Newer upstream snapshots already pin NDK_VERSION in Gradle; older ones need the explicit pin.
+    if "ndkVersion =" not in gradle.read_text(encoding="utf-8"):
+        replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
     replace(gradle, 'applicationId = "com.v2ray.ang"', 'applicationId = "app.noraproxy"')
     import json
     report_url = os.getenv("NORA_BUG_REPORT_ENDPOINT", "").strip()
@@ -334,8 +336,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 765', 'versionCode = 237')
-    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.37"')
+    replace(gradle, 'versionCode = 765', 'versionCode = 238')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.38"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -372,6 +374,18 @@ dependencies {
         strings.write_text(current, encoding="utf-8")
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
+
+    # Dynamic shortcuts are shipped inside the APK, but upstream hard-codes
+    # its original applicationId. Retarget all four intents to NoraProxy.
+    shortcuts = SRC / "res/xml/shortcuts.xml"
+    shortcut_text = shortcuts.read_text(encoding="utf-8")
+    old_shortcut_target = 'android:targetPackage="com.v2ray.ang"'
+    if shortcut_text.count(old_shortcut_target) != 4:
+        raise SystemExit("Expected four upstream shortcut targets; refusing a partial package rewrite.")
+    shortcuts.write_text(
+        shortcut_text.replace(old_shortcut_target, 'android:targetPackage="app.noraproxy"'),
+        encoding="utf-8"
+    )
 
     manifest = SRC / "AndroidManifest.xml"
 
@@ -666,7 +680,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.37 over v2rayNG 2.4.5 (upstream master bf6e116), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.38 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
