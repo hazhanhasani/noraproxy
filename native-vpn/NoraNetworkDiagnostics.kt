@@ -34,7 +34,6 @@ internal data class NoraNetworkSnapshot(
 
 internal object NoraNetworkDiagnostics {
     private data class Candidate(
-        val network: Network,
         val capabilities: NetworkCapabilities,
         val properties: LinkProperties?,
         val transport: String
@@ -57,8 +56,12 @@ internal object NoraNetworkDiagnostics {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
                     else -> return@mapNotNull null
                 }
-                Candidate(network, capabilities, manager.getLinkProperties(network), transport)
-            }.maxByOrNull { priority(it.transport) }
+                Candidate(capabilities, manager.getLinkProperties(network), transport)
+            }.maxWithOrNull(
+                compareBy<Candidate> {
+                    it.capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                }.thenBy { priority(it.transport) }
+            )
         }.getOrNull() ?: return unknown()
         val addresses = candidate.properties?.linkAddresses.orEmpty().map { it.address }
         return NoraNetworkSnapshot(
