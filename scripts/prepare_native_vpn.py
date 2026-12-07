@@ -439,7 +439,6 @@ dependencies {
 
     main_drawer = SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt"
     replace(main_drawer,
-            '    MainDestination.Promotion,\n'
             '    MainDestination.Logcat,\n'
             '    MainDestination.CheckUpdate,\n'
             '    MainDestination.BackupRestore,\n'
