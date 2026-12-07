@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -111,6 +112,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.receiver.NoraWidgetSnapshot
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.compose.LocalDarkTheme
@@ -849,6 +851,14 @@ fun MainScreen(
     val diagnosticPing = completedProbe
         ?.takeIf { it.second.isEmpty() || it.second == appState.selectedGroupId }
         ?.third?.get(displayedRoute?.guid)
+    val widgetPing = if (appState.isRunning) {
+        connectedPing?.takeIf { it.second == displayedRoute?.guid }?.third ?: diagnosticPing
+    } else null
+    LaunchedEffect(appState.isRunning, displayedRoute?.guid, widgetPing) {
+        NoraWidgetSnapshot.publish(
+            context, appState.isRunning, displayedRoute?.displayName.orEmpty(), widgetPing
+        )
+    }
     val countryTitle = displayedRoute?.let { it.flag + "  " + it.countryName }
         ?: if (appState.isRunning) "مسیر متصل نامشخص" else "هنوز اشتراکی ندارید"
     fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false) {
@@ -1524,8 +1534,7 @@ fun MainScreen(
                                     Text("عیب‌یابی اتصال", color = light)
                                 }
                             }
-                            item {
-                                Card(shape = RoundedCornerShape(16.dp),
+
                                     colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1541,6 +1550,28 @@ fun MainScreen(
                                                     Toast.makeText(context, "تنظیمات VPN در این دستگاه در دسترس نیست", Toast.LENGTH_LONG).show()
                                                 }
                                         }) { Text("باز کردن تنظیمات VPN اندروید", color = cyan) }
+                                    }
+                                }
+                            }
+                            item {
+                                Card(shape = RoundedCornerShape(16.dp),                            item {
+                                Card(shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text("آزمون نشت DNS، IPv6 و WebRTC", color = light,
+                                            fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "این آزمون در مرورگر و روی سرویس خارجی ipleak.net اجرا می‌شود؛ آن سرویس IP خروجی و DNS resolver قابل مشاهده را دریافت می‌کند. ابتدا VPN را وصل کنید و مطمئن شوید مرورگر از VPN عبور می‌کند.",
+                                            color = muted, fontSize = 12.sp
+                                        )
+                                        TextButton(onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ipleak.net")))
+                                            }.onFailure {
+                                                Toast.makeText(context, "مرورگری برای اجرای آزمون پیدا نشد", Toast.LENGTH_LONG).show()
+                                            }
+                                        }) { Text("اجرای آزمون در مرورگر", color = cyan) }
                                     }
                                 }
                             }
