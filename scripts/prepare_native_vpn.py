@@ -203,6 +203,49 @@ def add_nora_global_ping_progress(source_root):
             "                MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_NOTIFY, progress, requestId)")
 
 
+def patch_subscription_identity(source_root):
+    # Reuse the normal provider response for quota metadata and add an optional
+    # per-host x-hwid to the existing subscription request. Never read hardware IDs.
+    manager = source_root / "handler/AngConfigManager.kt"
+    replace(manager,
+            "            val requestHeaders = it.subscription.requestHeaders\n",
+            "            val requestHeaders = com.v2ray.ang.ui.main.NoraSubscriptionIdentity.requestHeaders(url, it.subscription.requestHeaders)\n")
+
+    usage_model = source_root / "dto/entities/SubscriptionUsageInfo.kt"
+    replace(usage_model,
+            "    val webPageUrl: String? = null,\n",
+            "    val webPageUrl: String? = null,\n"
+            "    val hasUpload: Boolean = false,\n"
+            "    val hasDownload: Boolean = false,\n"
+            "    val hasTotal: Boolean = false,\n"
+            "    val hasExpire: Boolean = false,\n")
+
+    parser = source_root / "handler/SubscriptionInfoParser.kt"
+    replace(parser,
+            "            expire = normalizeExpire(fields?.get(\"expire\") ?: 0),\n",
+            "            expire = normalizeExpire(fields?.get(\"expire\") ?: 0),\n"
+            "            hasUpload = fields?.containsKey(\"upload\") == true,\n"
+            "            hasDownload = fields?.containsKey(\"download\") == true,\n"
+            "            hasTotal = fields?.containsKey(\"total\") == true,\n"
+            "            hasExpire = fields?.containsKey(\"expire\") == true,\n")
+
+    parser_tests = APP / "src/test/java/com/v2ray/ang/handler/SubscriptionInfoParserTest.kt"
+    replace(parser_tests,
+            "        assertEquals(1893456000, info.expire)\n",
+            "        assertEquals(1893456000, info.expire)\n"
+            "        assertTrue(info.hasUpload)\n"
+            "        assertTrue(info.hasDownload)\n"
+            "        assertTrue(info.hasTotal)\n"
+            "        assertTrue(info.hasExpire)\n")
+    replace(parser_tests,
+            "        assertEquals(0, info.expire)\n",
+            "        assertEquals(0, info.expire)\n"
+            "        assertTrue(info.hasUpload)\n"
+            "        assertTrue(info.hasDownload)\n"
+            "        assertTrue(info.hasTotal)\n"
+            "        assertFalse(info.hasExpire)\n")
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -214,6 +257,7 @@ def prepare():
             raise SystemExit("Missing original native VPN runtime: " + name)
 
     protect_subscription_refresh_logs(SRC / "java/com/v2ray/ang/handler/AngConfigManager.kt")
+    patch_subscription_identity(SRC / "java/com/v2ray/ang")
     prepare_geo_asset_tests(APP)
 
     copies = (
@@ -223,12 +267,20 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"),
         ("native-vpn/NoraAdvancedProfiles.kt",
          "java/com/v2ray/ang/ui/main/NoraAdvancedProfiles.kt"),
+        ("native-vpn/NoraSelectionGoal.kt",
+         "java/com/v2ray/ang/ui/main/NoraSelectionGoal.kt"),
+        ("native-vpn/NoraWidgetProvider.kt",
+         "java/com/v2ray/ang/receiver/WidgetProvider.kt"),
+        ("native-vpn/res/layout/widget_switch.xml", "res/layout/widget_switch.xml"),
+        ("native-vpn/res/xml/app_widget_provider.xml", "res/xml/app_widget_provider.xml"),
         ("native-vpn/NoraRemoteAds.kt",
          "java/com/v2ray/ang/ui/main/NoraRemoteAds.kt"),
         ("native-vpn/NoraRouteSelector.kt",
          "java/com/v2ray/ang/ui/main/NoraRouteSelector.kt"),
         ("native-vpn/NoraSubscriptionUsage.kt",
          "java/com/v2ray/ang/ui/main/NoraSubscriptionUsage.kt"),
+        ("native-vpn/NoraSubscriptionIdentity.kt",
+         "java/com/v2ray/ang/ui/main/NoraSubscriptionIdentity.kt"),
         ("native-vpn/NoraSubscriptionAlerts.kt",
          "java/com/v2ray/ang/ui/main/NoraSubscriptionAlerts.kt"),
         ("native-vpn/NoraSubscriptionGroups.kt",
@@ -287,7 +339,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt"):
+    for test_name in ("NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -349,8 +401,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 765', 'versionCode = 239')
-    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.39"')
+    replace(gradle, 'versionCode = 765', 'versionCode = 240')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.40"')
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
@@ -782,7 +834,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.39 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.40 over v2rayNG 2.4.5 (upstream master 115f35f), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

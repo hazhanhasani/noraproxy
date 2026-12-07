@@ -12,7 +12,7 @@
 
 [**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۳۹](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.39/NoraProxy-0.2.39.apk.sha256)  
+> **نصب مستقیم:** [دانلود APK امضاشدهٔ نسخهٔ ۰٫۲٫۴۰](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk) · [فایل بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.40/NoraProxy-0.2.40.apk.sha256)  
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
 ## شروع سریع
@@ -26,12 +26,12 @@
 | بخش | کارهایی که می‌تونی انجام بدی |
 | --- | --- |
 | **اتصال و لوکیشن** | انتخاب خودکار و تطبیقی، انتخاب کشور یا سرور مشخص، علاقه‌مندی‌ها، نمایش کیفیت مسیر و کاشی اختصاصی NoraProxy در تنظیمات سریع اندروید برای اتصال/قطع با یک لمس |
-| **پینگ و Smart Core** | سنجش واقعی Xray، امتیازدهی بر پایهٔ median latency، jitter و packet loss، سابقهٔ جداگانه برای Wi-Fi/دیتا/Ethernet و failover قابل تنظیم |
-| **اشتراک‌ها** | مدیریت چند گروه، به‌روزرسانی گروهی یا تکی، حجم و اعتبار واقعی، هشدار مصرف ۸۰/۹۰ درصد و انقضا، User-Agent، سرآیند HTTP، فیلتر و پروکسی ورودی/خروجی |
+| **پینگ و Smart Core** | سنجش واقعی Xray، انتخاب هدف‌محور سریع‌ترین/پایدارترین/بازی/ویدئو/اولین سرور سالم، امتیازدهی median latency، jitter و packet loss و failover قابل تنظیم |
+| **اشتراک‌ها** | مدیریت چند گروه، به‌روزرسانی گروهی یا تکی، حجم و اعتبار واقعی، هشدار مصرف ۸۰/۹۰ درصد و انقضا، User-Agent، سرآیند HTTP، شناسهٔ اختیاری و تصادفی `x-hwid` برای هر دامنه، فیلتر و پروکسی ورودی/خروجی |
 | **مدیریت پیشرفته** | پروتکل‌های VMess، VLESS، Shadowsocks، Trojan، WireGuard، Hysteria2 و MASQUE؛ کانفیگ JSON، زنجیره/گروه پروکسی، DNS، Routing، Per-App، فایل‌های Geo، Backup و Logcat |
-| **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک، تاریخچهٔ محلی اتصال و گزارش شبکه/DNS/IPv4/IPv6 بدون افشای IP، لینک اشتراک یا کانفیگ |
+| **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک، ویجت وضعیت/سرور/ping، راهنمای Android Lockdown، لینک اختیاری آزمون ipleak.net و گزارش خصوصی شبکه |
 
-در نسخهٔ **۰٫۲٫۳۹** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. ابزارهای بومی روی همان تنظیمات و پروفایل‌های برنامه کار می‌کنن؛ انتشار عمومی و OTA فقط پس از امضای دائمی و آزمون دستگاه انجام می‌شه.
+در نسخهٔ **۰٫۲٫۴۰** ابزارهای پیشرفته از **تنظیمات ← مدیریت پیشرفته** در دسترسن. این نسخه اهداف هوشمند انتخاب مسیر، شناسهٔ اختیاری اشتراک و ویجت ارتقایافته را اضافه می‌کند؛ پروتکل‌های اختصاصی sing-box که در Xray پشتیبانی نمی‌شوند هنوز در نقشهٔ راه‌اند.
 
 ## سؤال‌های رایج
 
@@ -72,7 +72,7 @@
 | [`native-vpn/`](native-vpn/) | رابط Compose، امکانات نوراپروکسی و آزمون‌های اندروید |
 | [`scripts/prepare_native_vpn.py`](scripts/prepare_native_vpn.py) | اعمال تغییرات نوراپروکسی روی نسخهٔ ثابت‌شدهٔ v2rayNG |
 | [جریان ساخت اندروید](.github/workflows/native-vpn.yml) | آماده‌سازی وابستگی‌ها، ساخت، آزمون و بررسی امضای نسخهٔ رسمی |
-| [ممیزی کامل قابلیت‌های v2rayNG](docs/V2RAYNG-FEATURE-AUDIT.md) · [ماتریس برابری و QA](docs/UPSTREAM-ANDROID-PARITY.md) · [آزمون اتصال](docs/CONNECTION-UI-QA.md) | فهرست پروتکل‌ها، تنظیمات، یکپارچه‌سازی Android و آزمون‌های پذیرش |
+| [ممیزی کامل قابلیت‌های v2rayNG](docs/V2RAYNG-FEATURE-AUDIT.md) · [ممیزی Hiddify و نقشه انتقال](docs/HIDDIFY-FEATURE-AUDIT.fa.md) · [ماتریس برابری و QA](docs/UPSTREAM-ANDROID-PARITY.md) · [آزمون اتصال](docs/CONNECTION-UI-QA.md) | فهرست پروتکل‌ها، تنظیمات، یکپارچه‌سازی Android و آزمون‌های پذیرش |
 | [`site/`](site/) · [راه‌اندازی وب‌سایت](site/README.md) | منبع وب‌سایت و انتشار مستقل از APK |
 | [`app/`](app/) | نمونهٔ قدیمی انتخابگر؛ منبع APK رسمی نوراپروکسی نیست |
 

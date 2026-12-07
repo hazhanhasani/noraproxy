@@ -1,11 +1,7 @@
 package com.v2ray.ang.ui.main
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.net.URI
-import java.net.URL
+import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import java.util.Locale
-import javax.net.ssl.HttpsURLConnection
 
 /** Only the subscription provider can report account quota and expiry. */
 internal data class NoraSubscriptionUsage(
@@ -92,43 +88,18 @@ internal object NoraSubscriptionUsageReader {
         )
     }
 
-    suspend fun fetch(subscriptionUrl: String): NoraSubscriptionUsage? = withContext(Dispatchers.IO) {
-        val uri = runCatching { URI(subscriptionUrl.trim()) }.getOrNull() ?: return@withContext null
-        val hostname = uri.host?.lowercase(Locale.ROOT) ?: return@withContext null
-        if (uri.scheme?.lowercase(Locale.ROOT) != "https" ||
-            uri.userInfo != null || uri.fragment != null ||
-            hostname == "localhost" || hostname.endsWith(".localhost") ||
-            hostname.endsWith(".local") || hostname == "0.0.0.0" ||
-            hostname.matches(Regex("[0-9.]+")) || ":" in hostname ||
-            subscriptionUrl.length > 4096) return@withContext null
-
-        // Some providers expose this header on GET but not on HEAD.
-        for (method in listOf("HEAD", "GET")) {
-            val connection = try {
-                URL(subscriptionUrl).openConnection() as HttpsURLConnection
-            } catch (_: Exception) {
-                return@withContext null
-            }
-            try {
-                connection.requestMethod = method
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.setRequestProperty("User-Agent", "NoraProxy/0.2")
-                connection.setRequestProperty("Accept", "text/plain, */*")
-                val status = connection.responseCode
-                if (status in 200..299) {
-                    parse(connection.getHeaderField("subscription-userinfo"))?.let {
-                        return@withContext it
-                    }
-                }
-                if (status in 300..399) break // Never follow redirects with a bearer URL.
-            } catch (_: Exception) {
-                // Missing metadata must not interrupt VPN connectivity.
-            } finally {
-                connection.disconnect()
-            }
-        }
-        null
+    /**
+     * Uses only metadata captured from the normal subscription refresh response.
+     * This avoids extra direct requests that could bypass the active VPN tunnel.
+     */
+    fun fromStored(info: SubscriptionUsageInfo?): NoraSubscriptionUsage? {
+        if (info == null) return null
+        val upload = info.upload.takeIf { info.hasUpload || it > 0L }
+        val download = info.download.takeIf { info.hasDownload || it > 0L }
+        val total = info.total.takeIf { info.hasTotal || it > 0L }
+        val expiry = info.expire.takeIf { info.hasExpire || it > 0L }
+        if (upload == null && download == null && total == null && expiry == null) return null
+        return NoraSubscriptionUsage(upload, download, total, expiry)
     }
+
 }

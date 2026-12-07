@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -52,5 +53,28 @@ class NoraSubscriptionUsageTest {
 
     @Test fun rejectsOutOfRangeNumbers() {
         assertNull(NoraSubscriptionUsageReader.parse("upload=99999999999999999999999"))
+    }
+
+    @Test fun mapsOnlyMetadataActuallySentByTheProvider() {
+        val info = SubscriptionUsageInfo(
+            upload = 10, download = 20, total = 100, expire = 200,
+            hasUpload = true, hasDownload = true, hasTotal = true, hasExpire = true
+        )
+        val usage = NoraSubscriptionUsageReader.fromStored(info)!!
+        assertEquals(30L, usage.used)
+        assertEquals(70L, usage.remaining)
+        assertEquals(200L, usage.expiresAtSeconds)
+    }
+
+    @Test fun ignoresTitleOnlyMetadataInsteadOfCallingItUnlimited() {
+        assertNull(NoraSubscriptionUsageReader.fromStored(SubscriptionUsageInfo(title = "My plan")))
+    }
+
+    @Test fun preservesExplicitUnlimitedAndNoExpiryValues() {
+        val usage = NoraSubscriptionUsageReader.fromStored(
+            SubscriptionUsageInfo(total = 0, expire = 0, hasTotal = true, hasExpire = true)
+        )!!
+        assertEquals("حجم نامحدود", usage.remainingTrafficLabel())
+        assertEquals("اعتبار نامحدود", usage.remainingTimeLabel(100))
     }
 }

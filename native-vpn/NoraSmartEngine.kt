@@ -68,7 +68,8 @@ internal class NoraSmartEngine {
         nowMs: Long,
         failureThreshold: Int = 2,
         cooldownMs: Long = 300_000L,
-        qualityByGuid: Map<String, NoraRouteQuality> = emptyMap()
+        qualityByGuid: Map<String, NoraRouteQuality> = emptyMap(),
+        selectionGoal: NoraSelectionGoal = NoraSelectionGoal.FASTEST
     ): NoraNode? {
         val current = nodes.firstOrNull { it.guid == currentGuid } ?: return null
         if (current.latencyMs >= 0L) return null
@@ -88,9 +89,13 @@ internal class NoraSmartEngine {
             compareBy<Pair<NoraNode, NoraRouteQuality>> { it.second.score }
                 .thenByDescending { it.second.medianLatencyMs ?: Long.MAX_VALUE }
         )
-        // Prefer a route with enough real history only when its quality is not critically poor.
-        return historical?.takeIf { it.second.score >= 35 }?.first
-            ?: bestRoute(alternatives, preferredCountry)
+        // Preserve the established Fastest policy; alternate goals use their explicit metrics.
+        return if (selectionGoal == NoraSelectionGoal.FASTEST) {
+            historical?.takeIf { it.second.score >= 35 }?.first
+                ?: bestRoute(alternatives, preferredCountry)
+        } else {
+            NoraSelectionGoalPolicy.rank(alternatives, qualityByGuid, selectionGoal).firstOrNull()
+        }
     }
 
     fun recordAutomaticSwitch(nowMs: Long) { lastAutomaticSwitchMs = nowMs }
