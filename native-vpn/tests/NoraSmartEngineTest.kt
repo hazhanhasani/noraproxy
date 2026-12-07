@@ -101,6 +101,40 @@ class NoraSmartEngineTest {
         assertNull(smart.failoverCandidate(tested, "bad", null, 900_000))
     }
 
+    @Test fun activeProbeFailuresAccumulateWithoutPruningOtherRouteEvidence() {
+        val smart = NoraSmartEngine()
+        smart.recordCompletedProbe(listOf(node("active", "DE", -1), node("backup", "DE", -1)))
+        smart.recordActiveProbe(node("active", "DE", -1))
+        assertTrue(smart.shouldReportRepeatedFailure("active"))
+        assertFalse(smart.shouldReportRepeatedFailure("backup"))
+    }
+
+    @Test fun failoverThresholdAndCooldownAreConfigurable() {
+        val smart = NoraSmartEngine()
+        val failed = listOf(node("bad", "DE", -1), node("backup", "DE", 42))
+        smart.recordActiveProbe(node("bad", "DE", -1))
+        assertNull(smart.failoverCandidate(failed, "bad", "DE", 900_000, failureThreshold = 2))
+        smart.recordActiveProbe(node("bad", "DE", -1))
+        assertNull(smart.failoverCandidate(failed, "bad", "DE", 900_000,
+            failureThreshold = 2, cooldownMs = 600_000))
+        assertEquals("backup", smart.failoverCandidate(failed, "bad", "DE", 1_500_001,
+            failureThreshold = 2, cooldownMs = 600_000)?.guid)
+    }
+
+    @Test fun reliableHistoryCanPreferStableRouteOverFasterButUnstableRoute() {
+        val smart = NoraSmartEngine()
+        val nodes = listOf(node("bad", "DE", -1), node("fast-variable", "DE", 20),
+            node("stable", "DE", 72))
+        smart.recordActiveProbe(node("bad", "DE", -1))
+        smart.recordActiveProbe(node("bad", "DE", -1))
+        val quality = NoraRouteQualityScorer.summarize(listOf(
+            NoraRouteSample(1_000, 70), NoraRouteSample(2_000, 75), NoraRouteSample(3_000, 72)
+        ))!!
+        val selected = smart.failoverCandidate(nodes, "bad", "DE", 900_000,
+            qualityByGuid = mapOf("stable" to quality))
+        assertEquals("stable", selected?.guid)
+    }
+
     @Test fun freshLowestPingWinsEvenWhenHistoryFavoredAnotherRoute() {
         val smart = NoraSmartEngine()
         smart.recordCompletedProbe(listOf(node("old-fast", "DE", 35), node("fresh-fast", "DE", 110)))
