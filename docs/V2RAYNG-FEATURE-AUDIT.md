@@ -223,14 +223,14 @@ Smart Engine نورا علاوه بر امکانات بومی، انتخاب ک�
 - foreground service و notification
 - Quick Settings tile
 - home-screen/keyguard widget
-- Dynamic Shortcuts: switch، scan، start و stop
+- Dynamic Shortcuts: switch، scan، start و stop؛ targetPackage مستقل برای Play Store و F-Droid
 - Boot receiver برای boot، locked boot و package replaced
 - Tasker activity/receiver
 - share intent و URL scheme برای import
 - دوربین و فایل‌پیکر
 - Android TV launcher و UI بومی upstream
 
-در این نسخهٔ Nora، Quick Settings tile با آیکون و نام NoraProxy برند شده است. همچنین targetPackage چهار Shortcut باید به `app.noraproxy` تغییر کند؛ در غیر این صورت shortcutهای upstream به package قبلی اشاره می‌کنند و ممکن است اجرا نشوند. CI این موضوع را کنترل می‌کند.
+در این نسخهٔ Nora، Quick Settings tile با آیکون و نام NoraProxy برند شده است. targetPackage چهار Shortcut در flavor فروشگاه به `app.noraproxy` و در flavor فدورا به `app.noraproxy.fdroid` تغییر می‌کند؛ در غیر این صورت shortcutهای upstream به package قبلی اشاره می‌کنند و ممکن است اجرا نشوند. CI این موضوع را کنترل می‌کند.
 
 **مرز پلتفرم:** UI موبایل Nora است؛ Android TV همچنان UI بومی upstream را به ارث می‌برد و ادعای طراحی مجدد کامل TV برای Nora نداریم.
 
@@ -307,7 +307,7 @@ Smart Engine نورا علاوه بر امکانات بومی، انتخاب ک�
 - [x] سورس رسمی 2.4.5 و master پس از آن بررسی و pin شده است.
 - [x] صفحهٔ پروفایل بومی و engine مشترک در معماری Nora حفظ شده‌اند.
 - [x] دسترسی مستقیم به تنظیمات پیشرفتهٔ اشتراک و About در Advanced Hub اضافه شده است.
-- [x] targetPackage میانبرهای اندروید برای شناسهٔ `app.noraproxy` اصلاح و در CI کنترل شده است.
+- [x] targetPackage میانبرهای Android برای Play Store (`app.noraproxy`) و F-Droid (`app.noraproxy.fdroid`) اصلاح و در CI کنترل شده است.
 - [ ] تست دستی تمام پروتکل‌ها و تنظیمات روی دستگاه واقعی
 - [ ] تست Android TV، root و Tasker
 - [ ] تست upgrade با گواهی انتشار اصلی و تأیید OTA
