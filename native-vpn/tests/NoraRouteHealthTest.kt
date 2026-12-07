@@ -76,10 +76,19 @@ class NoraRouteHealthTest {
         val encoded = history.serialize()
         assertFalse(encoded.contains("private-subscription-id"))
         assertFalse(encoded.contains("private-profile-guid"))
-        val restored = NoraRouteHealthHistory.restore(encoded)
+        val restored = NoraRouteHealthHistory.restore(encoded, nowMillis = 11_000)
         assertEquals(61L, restored.quality(
             "private-subscription-id", "wifi", "private-profile-guid", 11_000
         )?.medianLatencyMs)
+    }
+
+    @Test fun restorePrunesEntriesOlderThanSevenDays() {
+        val history = NoraRouteHealthHistory.empty()
+        history.recordBatch("group", "wifi", mapOf("route" to 40L), 1_000L)
+        val restored = NoraRouteHealthHistory.restore(
+            history.serialize(), nowMillis = 1_000L + 8 * 24 * 60 * 60 * 1000
+        )
+        assertEquals(0, restored.sampledRouteCount())
     }
 
     @Test fun malformedAndOversizedPersistenceIsIgnored() {
