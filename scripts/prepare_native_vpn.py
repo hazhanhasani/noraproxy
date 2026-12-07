@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-PIN = "376aaf6685cb5d301c234ab85049436cc8c2f372"
+# v2rayNG 2.4.5 release plus the latest upstream master fixes as of 2026-12-07.
+PIN = "bf6e1161e705c58d18dbe2f68649691aeba95aba"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -333,8 +334,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 764', 'versionCode = 236')
-    replace(gradle, 'versionName = "2.4.4"', 'versionName = "0.2.36"')
+    replace(gradle, 'versionCode = 765', 'versionCode = 237')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.37"')
     # A test-debug install has lower versionCode than the stable APK.
     replace(gradle,
             '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)',
@@ -357,14 +358,43 @@ dependencies {
         current = strings.read_text(encoding="utf-8")
         old_name = '<string name="app_name" translatable="false">v2rayNG</string>'
         if old_name in current:
-            strings.write_text(current.replace(old_name,
-                '<string name="app_name" translatable="false">NoraProxy</string>'),
-                encoding="utf-8")
+            current = current.replace(old_name,
+                '<string name="app_name" translatable="false">NoraProxy</string>')
             found_app_names += 1
+
+        # Keep the Quick Settings entry recognizable in every Android locale.
+        tile_pattern = r'<string name="app_tile_name"[^>]*>.*?</string>'
+        tile_label = '<string name="app_tile_name">NoraProxy</string>'
+        if re.search(tile_pattern, current, flags=re.DOTALL):
+            current = re.sub(tile_pattern, tile_label, current, count=1, flags=re.DOTALL)
+        else:
+            current = current.replace("</resources>", f"    {tile_label}\\n</resources>")
+        strings.write_text(current, encoding="utf-8")
     if found_app_names == 0:
         raise SystemExit("Unable to find localized upstream app labels.")
 
     manifest = SRC / "AndroidManifest.xml"
+
+    # Brand the inherited v2rayNG Quick Settings tile while retaining its
+    # original LauncherManager toggle path and VPN service implementation.
+    tile_service = SRC / "java/com/v2ray/ang/service/QSTileService.kt"
+    replace(tile_service,
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_name)\\n'
+            '        if (state == Tile.STATE_INACTIVE) {\\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\\n'
+            '            qsTile?.label = getString(R.string.app_name)\\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\\n'
+            '            qsTile?.label = CoreServiceManager.getRunningServerName()\\n'
+            '        }\\n',
+            '        qsTile?.icon = Icon.createWithResource(applicationContext, R.drawable.nora_status)\\n'
+            '        qsTile?.label = getString(R.string.app_name)\\n'
+            '        if (state == Tile.STATE_INACTIVE) {\\n'
+            '            qsTile?.state = Tile.STATE_INACTIVE\\n'
+            '        } else if (state == Tile.STATE_ACTIVE) {\\n'
+            '            qsTile?.state = Tile.STATE_ACTIVE\\n'
+            '        }\\n')
+
     # Customize only notification UI, without modifying VpnService/Xray.
     notification = SRC / "java/com/v2ray/ang/handler/NotificationManager.kt"
     helper = SRC / "java/com/v2ray/ang/helper/NotificationHelper.kt"
@@ -394,6 +424,9 @@ dependencies {
     replace(manifest,
             'android:label="@string/app_name"',
             'android:label="NoraProxy"')
+    replace(manifest,
+            'android:icon="@drawable/ic_stat_name"',
+            'android:icon="@drawable/nora_status"')
     replace(manifest, '    </application>',
             '        <meta-data android:name="ir.tapsell.mediation.AUTO_INIT" '
             'android:value="false" />\\n'.replace('\\n', '\n') + '    </application>')
@@ -633,7 +666,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.33 over v2rayNG 2.4.4, package app.noraproxy")
+    print("Prepared NoraProxy v0.2.37 over v2rayNG 2.4.5 (upstream master bf6e116), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
