@@ -125,8 +125,8 @@ internal class NoraNetworkObserver(
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val main = Handler(Looper.getMainLooper())
     private var previousTransport: String? = null
-    private var registered = false
-    private var epoch = 0
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var previousNetwork: Network? = null
     // Updated exclusively on the main Handler. Android may report several
     // physical networks, even when the app has only one effective route.
     private val networkTransports = mutableMapOf<Network, Pair<String, Boolean>>()
@@ -135,12 +135,21 @@ internal class NoraNetworkObserver(
         val available = networkTransports.values.map { it.first }
         val validated = networkTransports.values.filter { it.second }.map { it.first }
         val next = NoraTransportSelection.preferred(available, validated)
-        val previous = previousTransport
-        previousTransport = next
-        if (previous != next) onTransportChanged(previous, next)
+        val candidates = networkTransports.filterValues {
+            it.first == next && (validated.isEmpty() || it.second)
+        }.keys
+        val current = previousNetwork?.takeIf { it in candidates } ?: candidates.firstOrNull()
+        if (previousTransport != next || previousNetwork != current) {
+            val previous = previousTransport
+            previousTransport = next
+            previousNetwork = current
+            onTransportChanged(previous, next)
+        }
     }
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
+    // One callback per registration. A delayed delivery from a retired registration
+    // must not be assigned to a new foreground session.
+    private fun newCallback() = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val transport = when {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
@@ -149,9 +158,8 @@ internal class NoraNetworkObserver(
                 else -> null
             }
             val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            val capturedEpoch = epoch
             main.post {
-                if (!registered || capturedEpoch != epoch) return@post
+                if (callback !== this) return@post
                 if (transport == null) networkTransports.remove(network)
                 else networkTransports[network] = transport to validated
                 dispatchIfEffectiveNetworkChanged()
@@ -159,9 +167,8 @@ internal class NoraNetworkObserver(
         }
 
         override fun onLost(network: Network) {
-            val capturedEpoch = epoch
             main.post {
-                if (!registered || capturedEpoch != epoch) return@post
+                if (callback !== this) return@post
                 networkTransports.remove(network)
                 dispatchIfEffectiveNetworkChanged()
             }
@@ -169,27 +176,27 @@ internal class NoraNetworkObserver(
     }
 
     fun start() {
-        if (registered) return
-        epoch++
+        if (callback != null) return
         networkTransports.clear()
         previousTransport = null
+        previousNetwork = null
         runCatching {
             val request = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
-            connectivity.registerNetworkCallback(request, callback)
-            registered = true
+            val listener = newCallback()
+            connectivity.registerNetworkCallback(request, listener)
+            callback = listener
         }
     }
 
     fun stop() {
-        epoch++ // Drop callbacks already queued before unregistration.
-        if (registered) {
-            runCatching { connectivity.unregisterNetworkCallback(callback) }
-            registered = false
-        }
+        val listener = callback ?: return
+        callback = null
+        runCatching { connectivity.unregisterNetworkCallback(listener) }
         networkTransports.clear()
         previousTransport = null
+        previousNetwork = null
     }
 }

@@ -1,0 +1,96 @@
+package com.v2ray.ang.ui.main
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+internal enum class NoraProbeStatus { Idle, Measuring, Completed, Incomplete, TimedOut }
+
+/** In-memory identity is used for correlation only and never enters a report. */
+internal data class NoraProbeRoute(val guid: String, val groupId: String)
+internal data class NoraProbeResult(
+    val requestId: String,
+    val route: NoraProbeRoute,
+    val latencyMs: Long,
+    val manual: Boolean
+)
+
+internal data class NoraProbeState(
+    val status: NoraProbeStatus = NoraProbeStatus.Idle,
+    val latest: NoraProbeResult? = null,
+    val samples: List<NoraRouteSample> = emptyList()
+) {
+    val measuring get() = status == NoraProbeStatus.Measuring
+    val quality get() = NoraRouteQualityScorer.summarize(samples)
+}
+
+/**
+ * One native measurement at a time. Only an actual negative Xray result counts
+ * as a failure. Missing, cancelled and late replies never affect route scoring.
+ * All access is on the ViewModel's main dispatcher.
+ */
+internal class NoraActiveProbe(
+    private val scope: CoroutineScope,
+    private val onAbandoned: () -> Unit,
+    private val pause: suspend (Long) -> Unit = { delay(it) }
+) {
+    private data class Pending(val id: String, val route: NoraProbeRoute, val manual: Boolean)
+    private var pending: Pending? = null
+    private var watchdog: Job? = null
+    private val mutable = MutableStateFlow(NoraProbeState())
+    val state = mutable.asStateFlow()
+
+    fun begin(id: String, route: NoraProbeRoute, manual: Boolean): Boolean {
+        if (pending != null || id.isBlank() || route.guid.isBlank()) return false
+        if (state.value.latest?.route != route) reset()
+        pending = Pending(id, route, manual)
+        mutable.value = state.value.copy(status = NoraProbeStatus.Measuring)
+        watchdog = scope.launch {
+            pause(20_000L)
+            abandon(id, NoraProbeStatus.TimedOut)
+        }
+        return true
+    }
+
+    fun complete(id: String, route: NoraProbeRoute?, latencyMs: Long, nowMs: Long): Boolean {
+        val request = pending?.takeIf { it.id == id } ?: return false
+        if (route != request.route) {
+            reset()
+            return false
+        }
+        if (latencyMs == 0L || latencyMs > 120_000L) {
+            cancel(id)
+            return false
+        }
+        watchdog?.cancel()
+        pending = null
+        mutable.value = NoraProbeState(
+            status = NoraProbeStatus.Completed,
+            latest = NoraProbeResult(id, route, latencyMs, request.manual),
+            samples = (state.value.samples + NoraRouteSample(nowMs, latencyMs))
+                .takeLast(NoraRouteHealthHistory.MAX_SAMPLES)
+        )
+        return true
+    }
+
+    fun cancel(id: String) = abandon(id, NoraProbeStatus.Incomplete)
+
+    private fun abandon(id: String, status: NoraProbeStatus) {
+        if (id != pending?.id) return
+        watchdog?.cancel()
+        pending = null
+        mutable.value = state.value.copy(status = status)
+        onAbandoned()
+    }
+
+    fun reset() {
+        watchdog?.cancel()
+        val wasMeasuring = pending != null
+        pending = null
+        mutable.value = NoraProbeState()
+        if (wasMeasuring) onAbandoned()
+    }
+}

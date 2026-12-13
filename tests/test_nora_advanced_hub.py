@@ -17,7 +17,7 @@ class NoraAdvancedHubTest(unittest.TestCase):
         routes = re.findall(r"AdvancedDestination\(MainDestination\.(\w+),", self.hub)
         self.assertCountEqual(
             routes,
-            ("Settings", "Routing", "PerAppProxy", "UserAssets", "BackupRestore", "Logcat"),
+            ("Subscriptions", "Settings", "Routing", "PerAppProxy", "UserAssets", "BackupRestore", "Logcat", "About"),
         )
         self.assertIn("onNavigate(entry.destination)", self.hub)
         self.assertNotRegex(self.hub, r"startActivity\s*\(")
