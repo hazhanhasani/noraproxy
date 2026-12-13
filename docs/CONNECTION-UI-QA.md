@@ -60,3 +60,12 @@
   only after a completed scan with actual samples. Old results remain during
   the test; no scheduled scan is introduced. Repeat with Wi-Fi and mobile data
   on a real phone; automated CI does not validate network behavior.
+
+## Foreground route health and command confirmation (0.2.41)
+
+- Leave the Android VPN permission dialog open for more than 15 seconds. Denial must show the permission message. Granting it should start a fresh confirmation window. Rotate while waiting for the native response and tap again. There must be only one native command.
+- With a test daemon that delays start or stop broadcasts, check that the client asks for state at 4 and 12 seconds without sending another toggle. After 15 seconds without confirmation, the UI should let the user retry, keep the last observed service state, and distinguish starting from stopping in the local report. A late confirmation must clear the warning without an ad. Confirmed starts should show at most one ad.
+- Connect and use **خانه ← کیفیت مسیر فعال ← سنجش**. This checks only the active route. Compare its result with the widget and the diagnostics dialog. Repeat while the Smart Core monitor is off. No bulk ping, subscription refresh or automatic switch should be triggered by this button.
+- Test missing, duplicate and cancelled probe replies. No reply should unlock the button after 20 seconds without adding a failed sample. A negative native measurement should appear as a dot. The chart should retain only the last 12 measurements. Check the statistics and TalkBack labels in both themes.
+- Switch between two Wi-Fi networks, from Wi-Fi to cellular, and between servers during a check. Late samples must not be attributed to the next route. The chart resets when the app leaves the foreground. Test split-screen, rotation, a small display and large text.
+- In advanced settings, try "بکاپ", "پشتیبانگیری", "DNS", "per app", "مسیریابی" and an unmatched string. Clear search and verify access to all eight native destinations and profile management.

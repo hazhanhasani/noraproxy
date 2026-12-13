@@ -54,11 +54,6 @@ internal enum class NoraConnectionIssue(val code: String, val title: String, val
     )
 }
 
-/** A sequence distinguishes consecutive failures of the same kind. */
-internal data class NoraStartFailure(val sequence: Long = 0, val issue: NoraConnectionIssue? = null) {
-    fun next(issue: NoraConnectionIssue) = NoraStartFailure(sequence + 1, issue)
-}
-
 internal object NoraConnectionDiagnostics {
     /**
      * The only accepted data are enum values and a completed native-probe value.
@@ -69,7 +64,8 @@ internal object NoraConnectionDiagnostics {
         issue: NoraConnectionIssue?,
         phase: NoraConnectionPhase,
         completedProbeMs: Long?,
-        network: NoraNetworkSnapshot? = null
+        network: NoraNetworkSnapshot? = null,
+        unconfirmedTarget: Boolean? = null
     ): String {
         val probe = when {
             completedProbeMs == null || completedProbeMs == 0L -> "نتیجهٔ معتبر ثبت نشده"
@@ -84,6 +80,9 @@ internal object NoraConnectionDiagnostics {
             "کد: ${issue?.code ?: "none"}",
             "آخرین سنجش مسیر: $probe"
         )
+        if (issue == NoraConnectionIssue.CONFIRMATION_TIMEOUT && unconfirmedTarget != null) {
+            lines += if (unconfirmedTarget) "درخواست تأییدنشده: اتصال" else "درخواست تأییدنشده: قطع اتصال"
+        }
         network?.let { lines += it.reportLines() }
         return lines.joinToString("\n")
     }

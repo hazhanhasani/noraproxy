@@ -34,12 +34,12 @@ class NoraConnectionDiagnosticsTest {
             .contains(Long.MAX_VALUE.toString()))
     }
 
-    @Test fun consecutiveEqualFailuresStayDistinct() {
-        val initial = NoraStartFailure()
-        val first = initial.next(NoraConnectionIssue.NATIVE_START_FAILED)
-        val second = first.next(NoraConnectionIssue.NATIVE_START_FAILED)
-        assertNotEquals(first, second)
-        assertEquals(first.issue, second.issue)
-        assertEquals(first.sequence + 1, second.sequence)
+    @Test fun timeoutDirectionDoesNotDiscloseAnEndpointOrClaimSuccess() {
+        val report = NoraConnectionDiagnostics.report(NoraConnectionIssue.CONFIRMATION_TIMEOUT,
+            NoraConnectionPhase.CONNECTED, null, unconfirmedTarget = false)
+        assertTrue(report.contains("درخواست تأییدنشده: قطع اتصال"))
+        assertTrue(report.contains("confirmation_timeout"))
+        assertFalse(NoraConnectionDiagnostics.report(null, NoraConnectionPhase.READY, null,
+            unconfirmedTarget = true).contains("درخواست تأییدنشده"))
     }
 }

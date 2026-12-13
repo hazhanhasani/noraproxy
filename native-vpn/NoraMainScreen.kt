@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -83,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -272,7 +274,7 @@ fun MainScreen(
     }
     var networkTransport by remember { mutableStateOf("unknown") }
     var pingTransportAtStart by remember { mutableStateOf("unknown") }
-    var activeProbeTransportAtStart by remember { mutableStateOf("unknown") }
+    var networkRevision by remember { mutableIntStateOf(0) }
     var appVisible by remember { mutableStateOf(false) }
     var foregroundWork by remember { mutableStateOf(false) }
     var foregroundScanPending by remember { mutableStateOf(false) }
@@ -377,70 +379,39 @@ fun MainScreen(
         ).orEmpty().split(",").filter { it.isNotBlank() }.distinct().take(12)
     }
     var refreshTick by remember { mutableIntStateOf(0) }
-    // Prevent double-taps from dispatching conflicting native start/stop commands.
-    var powerPending by remember { mutableStateOf(false) }
-    var expectedPowerState by remember { mutableStateOf<Boolean?>(null) }
-    var powerTimedOut by remember { mutableStateOf(false) }
-    var powerRejected by remember { mutableStateOf(false) }
-    var diagnosticCause by remember(appState.selectedGroupId) { mutableStateOf<NoraConnectionIssue?>(null) }
-    var showDiagnostics by remember { mutableStateOf(false) }
+    // Preparation belongs to this screen. A dispatched command survives activity recreation.
+    var preparingPower by remember { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     val permissionPending by mainViewModel.noraPermissionPending.collectAsStateWithLifecycle()
-    val startFailures by mainViewModel.noraStartFailures.collectAsStateWithLifecycle()
+    val power by mainViewModel.noraPower.state.collectAsStateWithLifecycle()
+    val powerPending by remember(mainViewModel) {
+        derivedStateOf { preparingPower || permissionPending || power.pending }
+    }
+    val diagnosticCause = power.issue
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
-    val connectedPing by mainViewModel.noraConnectedPing.collectAsStateWithLifecycle()
+    val currentProbe by mainViewModel.noraProbe.state.collectAsStateWithLifecycle()
+    val activeProbe = if (currentProbe.latest?.route?.let {
+            appState.selectedGuid != it.guid || appState.selectedGroupId != it.groupId
+        } == true || !appState.isRunning || sessionClock.isSwitching) NoraProbeState() else currentProbe
+    val connectedPing = activeProbe.latest
     val globalPingProgress by mainViewModel.noraGlobalPingProgress.collectAsStateWithLifecycle()
     val globalPingCompletedAt by mainViewModel.noraGlobalPingCompletedAtMs.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
     }
     var handledConnectedPing by remember(mainViewModel) {
-        mutableStateOf(mainViewModel.noraConnectedPing.value?.first)
+        mutableStateOf(mainViewModel.noraProbe.state.value.latest?.requestId)
     }
-    var observedStartFailures by remember { mutableStateOf(mainViewModel.noraStartFailures.value) }
-    LaunchedEffect(startFailures) {
-        if (startFailures != observedStartFailures) {
-            observedStartFailures = startFailures
-            if (expectedPowerState != false) {
-                powerRejected = true
-                diagnosticCause = startFailures.issue
-                recordBug(startFailures.issue)
-                if (expectedPowerState == true) {
-                    expectedPowerState = null
-                    powerPending = false
-                }
-            }
+    LaunchedEffect(appVisible, appState.isRunning, power.adPending) {
+        if (appVisible && appState.isRunning && mainViewModel.noraPower.takeConnectedAd()) {
+            tapsell.onVpnConnected()
         }
     }
-    LaunchedEffect(appState.isRunning, expectedPowerState) {
-        if (appState.isRunning && expectedPowerState != false) diagnosticCause = null
-        if (expectedPowerState != null && appState.isRunning == expectedPowerState) {
-            val completedPowerState = expectedPowerState
-            expectedPowerState = null
-            powerPending = false
-            powerTimedOut = false
-            powerRejected = false
-            diagnosticCause = null
-            // Show an ad only after a successful user-requested connection, never on disconnect.
-            if (completedPowerState == true && appState.isRunning) {
-                tapsell.onVpnConnected()
-            }
-        }
-    }
-    // Permission prompts and service start may take time on OEM devices.
-    // After the watchdog expires, allow a retry but never infer a connected VPN.
-    LaunchedEffect(expectedPowerState, permissionPending) {
-        val requestedState = expectedPowerState
-        if (requestedState != null && !permissionPending) {
-            delay(15_000)
-            if (expectedPowerState == requestedState && !mainViewModel.noraPermissionPending.value &&
-                mainViewModel.uiState.value.isRunning != requestedState) {
-                powerTimedOut = true
-                diagnosticCause = NoraConnectionIssue.CONFIRMATION_TIMEOUT
-                recordBug(NoraConnectionIssue.CONFIRMATION_TIMEOUT)
-                expectedPowerState = null
-                powerPending = false
-            }
+    LaunchedEffect(appState.selectedGroupId, appState.selectedGuid) {
+        val route = mainViewModel.noraProbe.state.value.latest?.route
+        if (route != null && (route.guid != appState.selectedGuid || route.groupId != appState.selectedGroupId)) {
+            mainViewModel.noraProbe.reset()
         }
     }
 
@@ -594,7 +565,8 @@ fun MainScreen(
                 if (reportDestination != null) importScope.launch {
                     runCatching { NoraBugReports.onForeground(context) }
                 }
-                if (!foregroundWork && !foregroundScanPending && !nativeToolsOpen) {
+                if (!foregroundWork && !foregroundScanPending && !nativeToolsOpen &&
+                    !mainViewModel.noraPower.state.value.pending && !mainViewModel.noraPermissionPending.value) {
                     foregroundWork = true
                     importScope.launch {
                         try {
@@ -613,6 +585,10 @@ fun MainScreen(
                 }
             } else if (event == Lifecycle.Event.ON_STOP) {
                 appVisible = false
+                networkTransport = "unknown"
+                pingTransportAtStart = "unknown"
+                // A background handover is not observable. Start fresh on return.
+                if (context.noraActivity()?.isChangingConfigurations != true) mainViewModel.noraProbe.reset()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -627,6 +603,12 @@ fun MainScreen(
     val networkObserver = remember(context.applicationContext, smartEngine) {
         NoraNetworkObserver(context.applicationContext) { previous, next ->
             networkTransport = next ?: "unknown"
+            networkRevision++
+            // A Wi-Fi to Wi-Fi handover also invalidates in-flight results.
+            if (previous != null) {
+                mainViewModel.noraProbe.reset()
+                pingTransportAtStart = "unknown"
+            }
             smartEngine.networkChanged()
             if (previous != null && next == null && mainViewModel.uiState.value.isRunning) {
                 recordBug(NoraConnectionIssue.UNDERLYING_NETWORK_LOST)
@@ -660,7 +642,7 @@ fun MainScreen(
         previousHistoryTransport = networkTransport
     }
     // Completed real Xray batches become local, transport-specific quality samples.
-    LaunchedEffect(completedProbe, appState.selectedGroupId, networkTransport) {
+    LaunchedEffect(completedProbe, appState.selectedGroupId, networkTransport, networkRevision) {
         val probe = completedProbe ?: return@LaunchedEffect
         if (probe.first == handledProbe) return@LaunchedEffect
         handledProbe = probe.first
@@ -684,6 +666,7 @@ fun MainScreen(
                 if (measured.isEmpty()) null else groupId to measured
             }
         }
+        if (transport != networkTransport || pingTransportAtStart != transport) return@LaunchedEffect
         groupNodes.forEach { (groupId, measured) ->
             routeHealthHistory.recordBatch(
                 groupId, transport, measured.associate { it.guid to it.latencyMs },
@@ -736,6 +719,21 @@ fun MainScreen(
         pingTransportAtStart = "unknown"
     }
 
+    // Manual checks never start a full scan, refresh a subscription or force a handoff.
+    fun canProbeActive(): Boolean {
+        val live = mainViewModel.uiState.value
+        return appVisible && live.isRunning && !live.isTesting && !live.selectedGuid.isNullOrBlank() &&
+            !powerPending && !mainViewModel.noraPower.state.value.pending &&
+            !advancedProfilesVisible && !foregroundWork && !foregroundScanPending &&
+            !pingPreparing && !NoraForegroundSubscriptions.running.value &&
+            !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
+            networkTransport != "unknown"
+    }
+    val probeEnabled = canProbeActive() && !appState.isTesting && !sessionClock.isSwitching
+    val probeNow: () -> Unit = {
+        if (canProbeActive()) mainViewModel.startNoraActiveProbe(manual = true)
+    }
+
     // The active route is checked every three minutes only while Nora is visible.
     // Android background execution is not bypassed and no hidden polling service is started.
     LaunchedEffect(
@@ -746,46 +744,43 @@ fun MainScreen(
             advancedProfilesVisible) return@LaunchedEffect
         while (true) {
             delay(180_000L)
-            val live = mainViewModel.uiState.value
-            if (appVisible && live.isRunning && !live.isTesting && !powerPending &&
-                !advancedProfilesVisible && !foregroundWork && !foregroundScanPending &&
-                !pingPreparing && !NoraForegroundSubscriptions.running.value &&
-                !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
-                networkTransport != "unknown") {
-                activeProbeTransportAtStart = networkTransport
-                mainViewModel.testCurrentServerRealPing()
-            }
+            if (canProbeActive()) mainViewModel.testCurrentServerRealPing()
         }
     }
 
     // Unique request IDs ensure two identical failed measurements count as two probes.
-    LaunchedEffect(connectedPing, appState.selectedGroupId, networkTransport) {
+    LaunchedEffect(connectedPing, appState.selectedGroupId, networkTransport, networkRevision) {
         val probe = connectedPing ?: return@LaunchedEffect
-        if (probe.first == handledConnectedPing) return@LaunchedEffect
-        handledConnectedPing = probe.first
+        if (probe.requestId == handledConnectedPing) return@LaunchedEffect
+        handledConnectedPing = probe.requestId
         val live = mainViewModel.uiState.value
-        val activeGuid = probe.second
-        val transport = activeProbeTransportAtStart
+        val activeGuid = probe.route.guid
+        val transport = networkTransport
         if (!live.isRunning || live.selectedGuid != activeGuid || transport == "unknown" ||
-            transport != networkTransport || advancedProfilesVisible) return@LaunchedEffect
+            live.selectedGroupId != probe.route.groupId || advancedProfilesVisible) return@LaunchedEffect
         val groupId = live.selectedGroupId
         val activeNode = withContext(Dispatchers.IO) {
             NoraRouteSelector.load(groupId).firstOrNull { it.guid == activeGuid }
         } ?: return@LaunchedEffect
-        val measured = activeNode.copy(latencyMs = probe.third)
-        smartEngine.recordActiveProbe(measured)
+        val current = mainViewModel.uiState.value
+        if (!current.isRunning || current.selectedGuid != activeGuid || current.selectedGroupId != groupId ||
+            mainViewModel.noraProbe.state.value.latest?.requestId != probe.requestId ||
+            networkTransport != transport || powerPending) return@LaunchedEffect
+        val measured = activeNode.copy(latencyMs = probe.latencyMs)
+        if (!probe.manual || probe.latencyMs > 0L) smartEngine.recordActiveProbe(measured)
         routeHealthHistory.recordBatch(
-            groupId, transport, mapOf(activeGuid to probe.third), System.currentTimeMillis()
+            groupId, transport, mapOf(activeGuid to probe.latencyMs), System.currentTimeMillis()
         )
         routeHealthPreferences.edit().putString("history", routeHealthHistory.serialize()).apply()
         routeHealthRevision++
         refreshTick++
-        if (probe.third < 0L &&
+        if (probe.manual) return@LaunchedEffect
+        if (probe.latencyMs < 0L &&
             smartEngine.shouldReportRepeatedFailure(activeGuid, failoverThreshold)) {
             recordBug(NoraConnectionIssue.ACTIVE_ROUTE_PROBE_FAILED)
         }
-        if (probe.third < 0L && smartMode && automaticRecovery && appVisible &&
-            !manualRoutePinned && !powerPending && !advancedProfilesVisible &&
+        if (probe.latencyMs < 0L && smartMode && automaticRecovery && appVisible &&
+            !manualRoutePinned && !powerPending && !advancedProfilesVisible && !adShowing &&
             !NoraForegroundSubscriptions.running.value) {
             val candidates = ranked.map { node ->
                 if (node.guid == activeGuid) measured else node
@@ -805,9 +800,10 @@ fun MainScreen(
             )
             if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
+                recordConnectionEvent("failover")
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
                 onAction(MainAction.SelectServer(replacement.guid))
-                Toast.makeText(context, "مسیر فعال پاسخ نداد؛ اتصال به مسیر پایدار منتقل شد",
+                Toast.makeText(context, "در حال بررسی اتصال به سرور جایگزین",
                     Toast.LENGTH_SHORT).show()
             }
         }
@@ -828,24 +824,22 @@ fun MainScreen(
     } else NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
     val connectionPhase = if (sessionClock.isSwitching) {
         NoraConnectionPhase.SWITCHING
-    } else if (powerPending && expectedPowerState == null && !appState.isRunning) {
+    } else if (powerPending && power.target == null && !appState.isRunning) {
         NoraConnectionPhase.CONNECTING
     } else NoraConnectionPhase.resolve(
         isRunning = appState.isRunning,
-        expectedRunning = expectedPowerState,
+        expectedRunning = power.target,
         hasRoute = preferredRoute != null,
-        timedOut = powerTimedOut || powerRejected
+        timedOut = diagnosticCause != null
     )
     // When connected, show the backend's actually selected route (not a visual-only choice).
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
-    val diagnosticPing = completedProbe
+    val diagnosticPing = if (appState.isRunning) connectedPing?.latencyMs else completedProbe
         ?.takeIf { it.second.isEmpty() || it.second == appState.selectedGroupId }
         ?.third?.get(displayedRoute?.guid)
-    val widgetPing = if (appState.isRunning) {
-        connectedPing?.takeIf { it.second == displayedRoute?.guid }?.third ?: diagnosticPing
-    } else null
+    val widgetPing = connectedPing?.latencyMs
     LaunchedEffect(appState.isRunning, displayedRoute?.guid, widgetPing) {
         NoraWidgetSnapshot.publish(
             context, appState.isRunning, displayedRoute?.displayName.orEmpty(), widgetPing
@@ -895,22 +889,18 @@ fun MainScreen(
 
     val startOrStop: () -> Unit = {
         if (!powerPending && !adShowing && !groupSwitchBusy &&
+            !mainViewModel.noraPermissionPending.value && !mainViewModel.noraPower.state.value.pending &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
-            powerTimedOut = false
-            powerRejected = false
-            diagnosticCause = null
+            mainViewModel.noraPower.clearIssue()
             val current = mainViewModel.uiState.value
             if (current.isRunning) {
-                powerPending = true
-                expectedPowerState = false
                 onAction(MainAction.ToggleService)
             } else if (preferredRoute != null && current.selectedGroupId == appState.selectedGroupId) {
-                powerPending = true
+                preparingPower = true
                 val groupId = current.selectedGroupId
                 val country = selectedCountry
                 val pinnedGuid = pinnedRouteGuid
                 importScope.launch {
-                    var requested = false
                     try {
                         // A foreground refresh may replace server GUIDs. Wait briefly, then
                         // re-read the real profile index rather than starting a cached row.
@@ -936,34 +926,25 @@ fun MainScreen(
                             }
                         if (route == null) {
                             refreshTick++
-                            powerRejected = true
-                            diagnosticCause = NoraConnectionIssue.NO_USABLE_ROUTE
+                            mainViewModel.recordNoraStartFailure(NoraConnectionIssue.NO_USABLE_ROUTE)
                             Toast.makeText(context,
                                 NoraConnectionIssue.NO_USABLE_ROUTE.guidance,
                                 Toast.LENGTH_LONG).show()
                             return@launch
                         }
-                        observedStartFailures = mainViewModel.noraStartFailures.value
-                        expectedPowerState = true
                         // Recommit the chosen GUID even when the ViewModel still shows
                         // it; a background MMKV refresh may have updated the stored choice.
                         mainViewModel.updateSelectedGuid(route.guid)
                         // The upstream MainActivity handles VPN permission and starts Xray.
                         onAction(MainAction.ToggleService)
-                        requested = true
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        powerRejected = true
-                        diagnosticCause = NoraConnectionIssue.PREPARATION_FAILED
-                        recordBug(NoraConnectionIssue.PREPARATION_FAILED)
+                        mainViewModel.recordNoraStartFailure(NoraConnectionIssue.PREPARATION_FAILED)
                         Toast.makeText(context, NoraConnectionIssue.PREPARATION_FAILED.title,
                             Toast.LENGTH_SHORT).show()
                     } finally {
-                        if (!requested) {
-                            expectedPowerState = null
-                            powerPending = false
-                        }
+                        preparingPower = false
                     }
                 }
             }
@@ -1058,12 +1039,21 @@ fun MainScreen(
                 )
             }
             if (showDiagnostics) {
+                var snapshot by remember(networkRevision) { mutableStateOf<NoraNetworkSnapshot?>(null) }
+                LaunchedEffect(networkRevision, appState.isRunning, connectedPing?.requestId) {
+                    snapshot = withContext(Dispatchers.IO) { NoraNetworkDiagnostics.capture(context) }
+                }
                 NoraDiagnosticsDialog(
                     report = NoraConnectionDiagnostics.report(
                         diagnosticCause, connectionPhase, diagnosticPing,
-                        NoraNetworkDiagnostics.capture(context)
+                        snapshot, power.unconfirmedTarget
                     ),
-                    guidance = diagnosticCause?.guidance,
+                    guidance = diagnosticCause?.guidance ?: if (appState.isRunning && diagnosticPing == null)
+                        "سرویس روشن است. برای بررسی پاسخ مسیر، گزینهٔ سنجش را بزنید." else null,
+                    active = appState.isRunning,
+                    probe = activeProbe,
+                    probeEnabled = probeEnabled,
+                    onProbe = probeNow,
                     onDismiss = { showDiagnostics = false }
                 )
             }
@@ -1110,7 +1100,13 @@ fun MainScreen(
                             }),
                         locationFlag = displayedRoute?.flag ?: "🌐",
                         locationServerName = displayedRoute?.displayName.orEmpty(),
-                        locationPing = displayedRoute?.latencyMs,
+                        locationPing = if (appState.isRunning) widgetPing else displayedRoute?.latencyMs,
+                        probe = activeProbe,
+                        probeEnabled = probeEnabled,
+                        onProbe = probeNow,
+                        permissionPending = permissionPending,
+                        rechecking = power.checks > 0,
+                        unconfirmedStop = power.unconfirmedTarget == false,
                         usage = usageByGroup[appState.selectedGroupId],
                         usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]),
                         testing = appState.isTesting,
@@ -1953,6 +1949,12 @@ private fun NoraHomeContent(
     locationFlag: String,
     locationServerName: String,
     locationPing: Long?,
+    probe: NoraProbeState,
+    probeEnabled: Boolean,
+    onProbe: () -> Unit,
+    permissionPending: Boolean,
+    rechecking: Boolean,
+    unconfirmedStop: Boolean,
     usage: NoraSubscriptionUsage?,
     usageAlert: NoraSubscriptionAlert?,
     testing: Boolean,
@@ -2047,19 +2049,28 @@ private fun NoraHomeContent(
             ) {
                 Text(
                     when {
-                        phase == NoraConnectionPhase.SWITCHING -> phase.statusLabel
-                        waiting && !phase.isBusy -> "در حال آماده‌سازی..."
-                        connected -> "اتصال برقرار است"
+                        unconfirmedStop -> "قطع اتصال تأیید نشد"
+                        permissionPending -> "در انتظار مجوز اندروید"
+                        phase.isBusy -> phase.statusLabel
+                        connected -> "سرویس VPN روشن است"
                         else -> phase.statusLabel
                     },
-                    color = if (connected) green else light,
+                    color = when {
+                        unconfirmedStop || phase == NoraConnectionPhase.FAILED -> amber
+                        phase.isBusy -> cyan
+                        connected -> green
+                        else -> light
+                    },
                     fontSize = if (tiny) 17.sp else 20.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     when {
+                        permissionPending -> "درخواست مجوز VPN را در اندروید بررسی کنید"
+                        rechecking -> "در حال دریافت دوبارهٔ وضعیت از سرویس"
                         diagnosticIssue != null -> diagnosticIssue.title
+                        phase == NoraConnectionPhase.DISCONNECTING -> phase.headline
                         sessionStartedAtMs != null && (connected || phase == NoraConnectionPhase.SWITCHING) ->
                             "زمان اتصال: " + observedTime
                         else -> phase.actionHint
@@ -2067,7 +2078,7 @@ private fun NoraHomeContent(
                     color = muted, fontSize = 11.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (diagnosticIssue != null) {
+                if (diagnosticIssue != null && !connected) {
                     TextButton(onClick = onOpenDiagnostics) {
                         Text("عیب‌یابی اتصال", color = light, fontSize = 12.sp)
                     }
@@ -2082,6 +2093,9 @@ private fun NoraHomeContent(
                 )
             }
 
+            if (connected && !phase.isBusy) {
+                NoraProbeCard(probe, probeEnabled, onProbe, onOpenDiagnostics)
+            }
             // Image fills its rounded card; small label overlays, never reserves width.
             NoraPromotionsStrip()
 
@@ -2108,7 +2122,7 @@ private fun NoraHomeContent(
                     }
                 }
                 Text(
-                    if (testing && (locationPing == null || locationPing == 0L)) "در حال سنجش"
+                    if ((if (connected) probe.measuring else testing) && (locationPing == null || locationPing == 0L)) "در حال سنجش"
                     else noraConfigDelay(locationPing ?: 0L),
                     color = when {
                         locationPing != null && locationPing > 0L -> green
@@ -2808,8 +2822,99 @@ private fun NoraFlagBadge(flag: String, diameter: Dp) {
     }
 }
 
+/** Only completed measurements from the current route are graphed, oldest at left. */
 @Composable
-private fun NoraDiagnosticsDialog(report: String, guidance: String?, onDismiss: () -> Unit) {
+private fun NoraProbeCard(
+    probe: NoraProbeState,
+    enabled: Boolean,
+    onProbe: () -> Unit,
+    onDetails: (() -> Unit)? = null
+) {
+    val result = probe.latest?.latencyMs
+    val summary = remember(probe.samples) { probe.quality }
+    val shape = RoundedCornerShape(19.dp)
+    val color = when {
+        probe.measuring -> cyan
+        probe.status == NoraProbeStatus.TimedOut || probe.status == NoraProbeStatus.Incomplete -> amber
+        result == null -> muted
+        result < 0L -> amber
+        else -> green
+    }
+    val statusText = when (probe.status) {
+        NoraProbeStatus.Measuring -> "در حال سنجش مسیر…"
+        NoraProbeStatus.TimedOut -> "مهلت سنجش تمام شد"
+        NoraProbeStatus.Incomplete -> "سنجش کامل نشد"
+        NoraProbeStatus.Idle -> "هنوز سنجیده نشده"
+        NoraProbeStatus.Completed -> if (result != null && result > 0L)
+            "آخرین پاسخ $result میلی‌ثانیه" else "آخرین سنجش بی‌پاسخ بود"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.horizontalGradient(listOf(cyan.copy(alpha = .07f), surface)))
+            .border(1.dp, edge, shape).padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("کیفیت مسیر فعال", color = light, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(persianNumber(statusText), color = color, fontSize = 12.sp)
+            }
+            if (probe.measuring) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), color = cyan, strokeWidth = 2.dp)
+            } else {
+                OutlinedButton(onClick = onProbe, enabled = enabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text("سنجش", color = if (enabled) cyan else muted, fontSize = 13.sp)
+                }
+            }
+        }
+        if (summary != null) {
+            val success = green
+            val failed = amber
+            val axis = edge
+            val peak = probe.samples.maxOf { it.latencyMs }.coerceAtLeast(1L)
+            val description = probe.samples.joinToString("، ") {
+                if (it.latencyMs > 0) "${it.latencyMs} میلی‌ثانیه" else "بی‌پاسخ"
+            }
+            Canvas(Modifier.fillMaxWidth().height(28.dp).semantics {
+                contentDescription = "تأخیر از قدیمی به جدید، $description"
+            }) {
+                val slot = size.width / NoraRouteHealthHistory.MAX_SAMPLES
+                val width = minOf(8.dp.toPx(), slot * .50f)
+                val bottom = size.height - width / 2
+                drawLine(axis, Offset(0f, bottom), Offset(size.width, bottom), 1.dp.toPx())
+                probe.samples.forEachIndexed { index, sample ->
+                    val x = (index + .5f) * slot
+                    if (sample.latencyMs > 0L) {
+                        val h = (size.height - width) * sample.latencyMs.toFloat() / peak
+                        drawLine(success, Offset(x, bottom), Offset(x, bottom - maxOf(h, 2.dp.toPx())),
+                            strokeWidth = width, cap = StrokeCap.Round)
+                    } else {
+                        drawCircle(failed, width / 2, Offset(x, bottom))
+                    }
+                }
+            }
+            Text(persianNumber(buildList {
+                add("${summary.successCount} پاسخ از ${summary.sampleCount} سنجش")
+                summary.medianLatencyMs?.let { add("میانه ${it}ms") }
+                summary.jitterMs?.let { add("نوسان ${it}ms") }
+            }.joinToString("  ·  ")), color = muted, fontSize = 11.sp)
+        }
+        if (onDetails != null) {
+            Text("جزئیات و عیب‌یابی", fontSize = 12.sp, color = cyan, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onDetails).padding(vertical = 7.dp))
+        }
+    }
+}
+
+@Composable
+private fun NoraDiagnosticsDialog(
+    report: String, guidance: String?, active: Boolean, probe: NoraProbeState,
+    probeEnabled: Boolean, onProbe: () -> Unit, onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2818,6 +2923,11 @@ private fun NoraDiagnosticsDialog(report: String, guidance: String?, onDismiss: 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (active) {
+                    NoraProbeCard(probe, probeEnabled, onProbe)
+                    Text("نمودار ۱۲ سنجش اخیر را از چپ به راست نشان می‌دهد. هر نقطه یک سنجش بی‌پاسخ است. با تغییر مسیر یا خروج از برنامه نمودار پاک می‌شود.",
+                        color = muted, fontSize = 12.sp)
+                }
                 Text(report, color = light, fontSize = 13.sp)
                 guidance?.let { Text(it, color = muted, fontSize = 12.sp) }
                 Text("گزارش شامل لینک اشتراک، کانفیگ یا اطلاعات ورود نیست.",

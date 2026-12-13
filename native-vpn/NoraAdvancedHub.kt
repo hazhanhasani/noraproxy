@@ -18,6 +18,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,32 +46,33 @@ import com.v2ray.ang.ui.mobile.main.component.MainDestination
 private data class AdvancedDestination(
     val destination: MainDestination,
     val title: String,
-    val subtitle: String
+    val subtitle: String,
+    val keywords: String = ""
 )
 
 private val subscriptionDestinations = listOf(
     AdvancedDestination(MainDestination.Subscriptions, "تنظیمات پیشرفته اشتراک‌ها",
-        "User-Agent، سرآیندهای HTTP، فیلتر، به‌روزرسانی خودکار و پروکسی ورودی/خروجی")
+        "User-Agent، سرآیندهای HTTP، فیلتر، به‌روزرسانی خودکار و پروکسی ورودی/خروجی", "subscription headers x-hwid")
 )
 
 private val networkDestinations = listOf(
     AdvancedDestination(MainDestination.Settings, "تنظیمات موتور اتصال",
-        "DNS، تونل VPN، پراکسی محلی و تنظیمات برنامه"),
+        "DNS، تونل VPN، پراکسی محلی و تنظیمات برنامه", "MTU TUN پروکسی"),
     AdvancedDestination(MainDestination.Routing, "قوانین مسیریابی",
-        "انتخاب مسیر مستقیم، پراکسی یا مسدود برای ترافیک"),
+        "انتخاب مسیر مستقیم، پراکسی یا مسدود برای ترافیک", "routing routes"),
     AdvancedDestination(MainDestination.PerAppProxy, "مسیریابی برنامه‌ها",
-        "تعیین برنامه‌هایی که از اتصال عبور می‌کنند"),
+        "تعیین برنامه‌هایی که از اتصال عبور می‌کنند", "per app split tunneling برنامه ها"),
     AdvancedDestination(MainDestination.UserAssets, "فایل‌های مسیریابی",
         "مدیریت فایل‌های GeoIP و GeoSite")
 )
 
 private val maintenanceDestinations = listOf(
     AdvancedDestination(MainDestination.BackupRestore, "پشتیبان‌گیری و بازیابی",
-        "ذخیره یا بازیابی تنظیمات و پروفایل‌ها؛ فایل پشتیبان را خصوصی نگه دارید"),
+        "ذخیره یا بازیابی تنظیمات و پروفایل‌ها؛ فایل پشتیبان را خصوصی نگه دارید", "backup restore بکاپ"),
     AdvancedDestination(MainDestination.Logcat, "گزارش فنی",
-        "مشاهدهٔ رویدادهای اتصال؛ پیش از ارسال، اطلاعات حساس را بررسی کنید"),
+        "مشاهدهٔ رویدادهای اتصال؛ پیش از ارسال، اطلاعات حساس را بررسی کنید", "logcat logs لاگ"),
     AdvancedDestination(MainDestination.About, "درباره نورا و مجوزها",
-        "نسخه برنامه، مجوزهای متن‌باز و قدردانی از پروژه‌های بالادستی")
+        "نسخه برنامه، مجوزهای متن‌باز و قدردانی از پروژه‌های بالادستی", "about version")
 )
 
 /** Keeps settings with their native owners so changes use the same stores and result handling. */
@@ -99,22 +106,44 @@ internal fun NoraAdvancedHub(
             }
         }
 
-        HubSection("پروفایل‌ها") {
-            HubRow(
-                icon = R.drawable.nora_tab_subscription,
-                title = "مدیریت پروفایل‌های اتصال",
-                subtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال",
-                onClick = onOpenProfiles
-            )
+        var query by rememberSaveable { mutableStateOf("") }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(80) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            singleLine = true,
+            label = { Text("جست‌وجو در مدیریت پیشرفته") },
+            placeholder = { Text("مثلاً DNS، مسیریابی یا بکاپ") },
+            trailingIcon = if (query.isBlank()) null else {
+                { TextButton(onClick = { query = "" }) { Text("پاک کن") } }
+            }
+        )
+        val profileTitle = "مدیریت پروفایل‌های اتصال"
+        val profileSubtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال"
+        val showProfiles = NoraSettingsSearch.matches(query, profileTitle, profileSubtitle, "کانفیگ profiles")
+        val matchingSections = listOf(
+            "اشتراک‌ها" to subscriptionDestinations,
+            "شبکه و مسیریابی" to networkDestinations,
+            "نگهداری و عیب‌یابی" to maintenanceDestinations
+        ).mapNotNull { (heading, entries) ->
+            val matches = entries.filter {
+                NoraSettingsSearch.matches(query, it.title, it.subtitle, it.keywords)
+            }
+            if (matches.isEmpty()) null else heading to matches
         }
-        HubSection("اشتراک‌ها") {
-            HubNativeRows(subscriptionDestinations, onNavigate)
+        if (showProfiles) {
+            HubSection("پروفایل‌ها") {
+                HubRow(icon = R.drawable.nora_tab_subscription,
+                    title = profileTitle, subtitle = profileSubtitle, onClick = onOpenProfiles)
+            }
         }
-        HubSection("شبکه و مسیریابی") {
-            HubNativeRows(networkDestinations, onNavigate)
+        matchingSections.forEach { (heading, entries) ->
+            HubSection(heading) { HubNativeRows(entries, onNavigate) }
         }
-        HubSection("نگهداری و عیب‌یابی") {
-            HubNativeRows(maintenanceDestinations, onNavigate)
+        if (!showProfiles && matchingSections.isEmpty()) {
+            Text("گزینه‌ای پیدا نشد. واژهٔ دیگری را امتحان کنید.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
     }
 }
