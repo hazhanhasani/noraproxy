@@ -30,19 +30,23 @@ def replace(path, old, new):
     path.write_text(value.replace(old, new, 1), encoding="utf-8")
 
 def configure_kotlin_android_plugin(settings):
-    # Resolve the original Kotlin module directly when runners cannot fetch
-    # the plugin marker. Keep exactly the version from upstream's catalog.
-    replace(settings, "pluginManagement {\n",
-            'pluginManagement {\n'
-            '    resolutionStrategy {\n'
-            '        eachPlugin {\n'
-            '            if (requested.id.id == "org.jetbrains.kotlin.android") {\n'
-            '                requested.version?.let { version ->\n'
-            '                    useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:$version")\n'
-            '                }\n'
-            '            }\n'
-            '        }\n'
-            '    }\n')
+    # Resolve Kotlin plugins from their published modules without depending on
+    # marker availability. Both versions still come from the pinned catalog.
+    replace(settings, "pluginManagement {\n", """pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            requested.version?.let { version ->
+                when (requested.id.id) {
+                    "org.jetbrains.kotlin.android" ->
+                        useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:$version")
+                    "org.jetbrains.kotlin.plugin.compose" ->
+                        useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")
+                    else -> Unit
+                }
+            }
+        }
+    }
+""")
 
 
 def preserve_nora_ping_results(view_model):
