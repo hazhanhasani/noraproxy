@@ -326,6 +326,7 @@ def prepare():
         ("native-vpn/NoraNetworkDiagnostics.kt",
          "java/com/v2ray/ang/ui/main/NoraNetworkDiagnostics.kt"),
         ("native-vpn/NoraBugReportPolicy.kt", "java/com/v2ray/ang/ui/main/NoraBugReportPolicy.kt"),
+        ("native-vpn/NoraReportCenter.kt", "java/com/v2ray/ang/ui/main/NoraReportCenter.kt"),
         ("native-vpn/NoraBugReports.kt", "java/com/v2ray/ang/ui/main/NoraBugReports.kt"),
         ("native-vpn/NoraSessionClock.kt",
          "java/com/v2ray/ang/ui/main/NoraSessionClock.kt"),
@@ -423,8 +424,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 243')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.2.43"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 244')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.2.44"')
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
@@ -873,7 +874,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.43 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.44 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

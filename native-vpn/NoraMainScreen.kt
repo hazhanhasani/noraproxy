@@ -160,7 +160,7 @@ private val corner = RoundedCornerShape(21.dp)
 
 private enum class NoraSettingsPage(val title: String) {
     Index("تنظیمات"), Smart("اتصال هوشمند"), Privacy("حریم خصوصی"),
-    History("سابقه و عیب‌یابی"), Advanced("مدیریت پیشرفته"), Update("به‌روزرسانی")
+    Reports("مرکز گزارش‌ها"), History("سابقه و عیب‌یابی"), Advanced("مدیریت پیشرفته"), Update("به‌روزرسانی")
 }
 
 private enum class NoraLocationTab(val label: String) {
@@ -1032,9 +1032,14 @@ fun MainScreen(
             noraTone(0xFF0B2049, 0xFFFFFFFF),
         secondary = blue, background = ink, surface = surface, surfaceVariant = surface2,
         onSurface = light, onSurfaceVariant = muted, onBackground = light, outlineVariant = edge,
-        surfaceContainer = surface2
+        surfaceContainer = surface2, surfaceContainerLow = surface, surfaceContainerHigh = surface2,
+        surfaceContainerHighest = surface2, outline = muted,
+        primaryContainer = cyan.copy(alpha = .14f), onPrimaryContainer = light,
+        secondaryContainer = blue.copy(alpha = .16f), onSecondaryContainer = light
     )
-    MaterialTheme(colorScheme = noraColors, typography = noraTypography) {
+    MaterialTheme(colorScheme = noraColors, typography = noraTypography,
+        shapes = androidx.compose.material3.Shapes(small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp), large = corner, extraLarge = RoundedCornerShape(26.dp))) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             if (advancedProfilesVisible) {
                 NoraAdvancedProfiles(
@@ -1077,13 +1082,12 @@ fun MainScreen(
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("با فعال‌سازی، نوع و تعداد خطاها، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
-                                reportDestination.host + " ارسال می‌شود. گزارش خطا با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل، ارسال می‌شود.",
-                                color = light)
-                            Text("همچنین در اولین بازشدن برنامه در هر روز UTC، یک رسید تصادفی همان روز برای شمارش فعال‌ها ارسال می‌شود؛ این رسید نیز با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل، ارسال می‌شود و کد آن هر روز عوض می‌شود.",
-                                color = light)
-                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد. هر وقت بخواهی خاموشش کن؛ صف گزارش خطا پاک می‌شود و شمارش‌های بعدی متوقف می‌شوند.",
-                                color = muted)
+                            Text("گزارش اختیاری به پیدا کردن مشکل‌های اتصال کمک می‌کند. با هر شبکهٔ متصل، از جمله اینترنت موبایل، این دو مورد ارسال می‌شوند.", color = light)
+                            Text("۱. نوع و تعداد خطا، نسخهٔ نورا و نسخهٔ اندروید", color = light)
+                            Text("۲. یک رسید تصادفی برای شمارش فعالیت روزانه که هر روز به وقت UTC عوض می‌شود.", color = light)
+                            Text("مقصد گزارش", color = muted, fontSize = 12.sp)
+                            Text(reportDestination.host, color = cyan, fontSize = 12.sp)
+                            Text("لینک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه در گزارش نیستند. انتخاب شما روی اتصال اثری ندارد. با خاموش کردن گزارش‌دهی، صف پاک می‌شود.", color = muted)
                         }
                     },
                     confirmButton = {
@@ -1117,6 +1121,11 @@ fun MainScreen(
                     serviceRoute = activeRoute?.takeIf { appVisible && !sessionClock.isSwitching &&
                         !powerPending && it.protocol !in setOf("CUSTOM", "POLICYGROUP", "PROXYCHAIN", "CUSTOM_OUTBOUND") },
                     networkRevision = networkRevision,
+                    onReports = if (reportDestination == null) null else ({
+                        showDiagnostics = false
+                        openSettings()
+                        settingsPage = NoraSettingsPage.Reports
+                    }),
                     onDismiss = { showDiagnostics = false }
                 )
             }
@@ -1634,6 +1643,12 @@ fun MainScreen(
                                             "محافظت اتصال، شناسه و گزارش‌ها",
                                             { settingsPage = NoraSettingsPage.Privacy }, green)
                                         NoraRowDivider()
+                                        if (reportDestination != null) {
+                                            NoraActionRow(R.drawable.ic_stopwatch_24dp, "مرکز گزارش‌ها",
+                                                if (reportConsent?.enabled == true) "مشاهدهٔ صف و تأیید دریافت" else "مدیریت ارسال اختیاری",
+                                                { settingsPage = NoraSettingsPage.Reports }, cyan)
+                                            NoraRowDivider()
+                                        }
                                         NoraActionRow(R.drawable.ic_stopwatch_24dp, "سابقه و عیب‌یابی",
                                             "بررسی مسیر و تاریخچهٔ اتصال",
                                             { settingsPage = NoraSettingsPage.History }, amber)
@@ -1701,6 +1716,15 @@ fun MainScreen(
                                     )
                                 }
                             }
+                            NoraSettingsPage.Reports -> {
+                                item {
+                                    NoraReportCenter(reportConsent?.enabled == true, appVisible,
+                                        saveReportConsentBusy, reportDestination?.host.orEmpty(),
+                                        onEnable = { showReportConsent = true },
+                                        onDisable = { setReportConsent(false) },
+                                        onDiagnostics = { showDiagnostics = true })
+                                }
+                            }
                             NoraSettingsPage.Privacy -> {
                                 item {
                                     Column(Modifier.fillMaxWidth().clip(corner).background(surface).padding(horizontal = 12.dp)) {
@@ -1714,30 +1738,10 @@ fun MainScreen(
                                 }
                                 if (reportDestination != null) {
                                     item {
-                                        val enabled = reportConsent?.enabled == true
-                                        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
-                                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                                Text("ارسال گزارش", color = light, fontWeight = FontWeight.SemiBold)
-                                                Text(
-                                                    if (enabled) "فعال · گزارش خطا و شمارش روزانه"
-                                                    else "خاموش · بدون ارسال",
-                                                    color = muted, fontSize = 12.sp
-                                                )
-                                                Text(
-                                                    "گزارش خطا و رسید شمارش روزانه با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل ارسال می‌شوند.",
-                                                    color = muted, fontSize = 12.sp
-                                                )
-                                                TextButton(
-                                                    onClick = {
-                                                        if (enabled) setReportConsent(false)
-                                                        else showReportConsent = true
-                                                    },
-                                                    enabled = !saveReportConsentBusy
-                                                ) {
-                                                    Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan)
-                                                }
-                                            }
-                                        }
+                                        NoraActionRow(R.drawable.ic_stopwatch_24dp, "مرکز گزارش‌ها",
+                                            if (reportConsent?.enabled == true) "روشن · مشاهده و توقف ارسال" else "خاموش · جزئیات حریم خصوصی",
+                                            { settingsPage = NoraSettingsPage.Reports }, cyan,
+                                            Modifier.clip(corner).background(surface))
                                     }
                                 }
                                 item {
@@ -3060,7 +3064,7 @@ private fun NoraProbeCard(
 private fun NoraDiagnosticsDialog(
     report: String, guidance: String?, active: Boolean, probe: NoraProbeState,
     probeEnabled: Boolean, onProbe: () -> Unit, serviceRoute: NoraNode?,
-    networkRevision: Int, onDismiss: () -> Unit
+    networkRevision: Int, onReports: (() -> Unit)?, onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     AlertDialog(
@@ -3082,7 +3086,8 @@ private fun NoraDiagnosticsDialog(
                 }
                 Text(report, color = light, fontSize = 13.sp)
                 guidance?.let { Text(it, color = muted, fontSize = 12.sp) }
-                Text("گزارش شامل لینک اشتراک، کانفیگ یا اطلاعات ورود نیست.",
+                onReports?.let { TextButton(onClick = it) { Text("مشاهدهٔ وضعیت ارسال گزارش‌ها") } }
+                Text("کپی گزارش فقط متن را در کلیپ‌بورد می‌گذارد. اطلاعات ورود و کانفیگ در متن نیست.",
                     color = muted, fontSize = 11.sp)
             }
         },
