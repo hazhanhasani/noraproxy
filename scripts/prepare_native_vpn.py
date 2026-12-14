@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-# v2rayNG 2.4.5 source line, latest upstream master including the 2026-12-07 parser tests and AGP 9.5.3 update.
-PIN = "37f3b51615675294e1f7e76a0f2a2fd53f9a53fb"
+# v2rayNG 2.4.6 pre-release tag, 2026-12-13.
+PIN = "acffdd53f168905607303ba848f05f56648f1307"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -416,8 +416,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 765', 'versionCode = 242')
-    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.42"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 243')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.2.43"')
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
@@ -866,7 +866,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.42 over v2rayNG 2.4.5 (upstream 37f3b51), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.43 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
