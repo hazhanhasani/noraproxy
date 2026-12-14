@@ -1,4 +1,4 @@
-# Native VPN integration (NoraProxy v0.2.39)
+# Native VPN integration (NoraProxy v0.2.43)
 
 ## Product promise
 
@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The NoraProxy overlay replaces the upstream phone home presentation at build time. The built-in Android TV presentation and upstream VPN service, config manager, and tunnel implementation remain upstream. The runtime is reproducibly pinned at the latest v2rayNG master commit [37f3b51615675294e1f7e76a0f2a2fd53f9a53fb](https://github.com/2dust/v2rayNG/commit/37f3b51615675294e1f7e76a0f2a2fd53f9a53fb), on the 2.4.5 source line. It includes the 2.4.5 pre-release feature set, subsequent upstream fixes, parser test coverage added on 2026-12-07 and the AGP 9.5.3 build-tool update.
+The phone UI is a build-time overlay on [v2rayNG 2.4.6 pre-release](https://github.com/2dust/v2rayNG/commit/acffdd53f168905607303ba848f05f56648f1307). Android TV, VPN service, configuration builder and tunnel implementation come from that pin. The Nora profile adapter translates compatible node lists into native share links before the original parser runs.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 
@@ -30,7 +30,7 @@ The Gradle app namespace remains com.v2ray.ang for source compatibility, but pac
 
 NoraRouteSelector reads profile GUIDs and real delay values from upstream MMKV. Positive delay is measured, zero means unknown (not 0 ms), negative means test failure. Measured nodes rank first, then unknown nodes, then failed nodes. Per-country deduplication takes the best node in that country; all other same-country configs stay internally available. Pressing Connect activates the desired route, and the underlying MainActivity uses the original Android VPN permission flow.
 
-Native RealPing runs after an eligible foreground subscription refresh and when the user explicitly requests a ping. Nora Smart Core also checks the active route every three minutes only while the app is visible and the VPN is connected. It keeps a bounded local history by physical transport (Wi-Fi/cellular/Ethernet), scores median latency, jitter and packet loss, and uses a confidence blend so a new route can still win on a fresh measurement. Automatic failover requires the configured 2–4 independent negative native probes, a positive tested alternative, the preferred country when one is selected, no manual-selection priority window and a configurable 1–10 minute cooldown. A network change invalidates in-flight probe evidence. No hidden background polling or silent speed-only restarts are used.
+Native RealPing runs after an eligible foreground subscription refresh and when the user explicitly requests a ping. Nora Smart Core also checks the active route every 1, 3 (default) or 10 minutes only while the app is visible and the VPN is connected. It keeps a bounded local history by physical transport (Wi-Fi/cellular/Ethernet), scores median latency, jitter and packet loss, and uses a confidence blend so a new route can still win on a fresh measurement. Automatic failover requires the configured 2–4 independent negative native probes, a positive tested alternative, the preferred country when one is selected, no manual-selection priority window and a configurable 1–10 minute cooldown. A network change invalidates in-flight probe evidence. No hidden background polling or silent speed-only restarts are used.
 
 ## NoraProxy Quick Settings tile and Android shortcuts (v0.2.39)
 

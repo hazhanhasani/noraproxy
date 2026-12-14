@@ -1,6 +1,6 @@
 # Upstream Android feature parity and device QA
 
-Reference: [v2rayNG 2.4.5](https://github.com/2dust/v2rayNG/releases/tag/2.4.5) and the latest upstream master snapshot pinned at [37f3b51615675294e1f7e76a0f2a2fd53f9a53fb](https://github.com/2dust/v2rayNG/commit/37f3b51615675294e1f7e76a0f2a2fd53f9a53fb). The snapshot includes the post-2.4.5 feature/fix commits available on 2026-12-07, added parser tests and the AGP 9.5.3 build-tool update. This is a source-level inventory and acceptance plan, not a claim that every function has passed physical-device testing.
+NoraProxy 0.2.43 pins [v2rayNG 2.4.6 pre-release](https://github.com/2dust/v2rayNG/commit/acffdd53f168905607303ba848f05f56648f1307). Android TV includes the upstream routing editor, per-app settings and app picker. See [the device checks and conversion matrix](ANDROID-043.fa.md).
 
 The complete feature-by-feature inventory, Nora coverage map and roadmap are in [V2RAYNG-FEATURE-AUDIT.md](V2RAYNG-FEATURE-AUDIT.md).
 
@@ -41,7 +41,7 @@ The native upstream Android source is compiled into the standalone NoraProxy APK
 - Route history is separated by Wi-Fi, cellular and Ethernet, with an all-network fallback. Only hashed group/transport/profile keys and numeric latency samples are persisted.
 - The adaptive score uses 50% reliability (success ratio), 35% median latency and 15% median absolute consecutive-latency variation (jitter). It uses the last 24 hours, keeps at most 12 samples per route and retains history for up to seven days.
 - A minimum of three samples gives full historical influence; before that, fresh measured latency retains influence. A current failed result overrides a previously good historical score.
-- Nora checks the active route every three minutes only while the app is visible and VPN is running. It does not create a hidden background polling loop or a second VPN service.
+- Nora checks the active route every 1, 3 (default) or 10 minutes only while the app is visible and VPN is running. It does not create a hidden background polling loop or a second VPN service.
 - Failover threshold is configurable from two to four consecutive failures; cooldown is configurable from one to ten minutes. It requires a tested positive alternative, respects the chosen country and recent manual selection, and ignores results that belong to the previous physical network.
 - Connection history records connect/disconnect, route changes, automatic failover and network changes. It does not store raw profile GUIDs, names, subscription URLs or configs and can be cleared in Settings.
 - Subscription alerts are in-app only: 80%/90% traffic thresholds, expiry within three days and expired state. Missing provider metadata never produces a guessed alert. Quota/expiry is read from the normal provider refresh response; the app does not make a separate direct metadata request.
