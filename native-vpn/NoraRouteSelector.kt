@@ -215,8 +215,16 @@ internal object NoraRouteSelector {
         return if (preserveOrder) filtered else rank(filtered)
     }
 
+    // The upstream All tab uses an empty ID. MMKV interprets an empty ID passed
+    // to decodeServerList as Default, so choose the aggregate index explicitly.
+    fun groupGuids(
+        groupId: String,
+        all: () -> List<String> = { MmkvManager.decodeAllServerList() },
+        single: (String) -> List<String> = { MmkvManager.decodeServerList(it) }
+    ): List<String> = (if (groupId.isEmpty()) all() else single(groupId)).distinct()
+
     fun load(groupId: String, launchableOnly: Boolean = false): List<NoraNode> =
-        MmkvManager.decodeServerList(groupId).distinct().mapNotNull { guid ->
+        groupGuids(groupId).mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
             // Match LauncherManager's lightweight checks. Xray still owns full validation.
             val launchable = profile.configType.isComplexType() ||

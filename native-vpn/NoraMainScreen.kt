@@ -370,12 +370,12 @@ fun MainScreen(
     val routePreferences = remember(context) {
         context.getSharedPreferences("nora_route", android.content.Context.MODE_PRIVATE)
     }
-    var selectedCountry by remember {
+    var selectedCountry by remember(appState.selectedGroupId) {
         mutableStateOf(routePreferences.getString("preferred_country:" + appState.selectedGroupId, null))
     }
-    var pinnedRouteGuid by rememberSaveable(appState.selectedGroupId) { mutableStateOf<String?>(null) }
-    var manualRoutePinned by rememberSaveable(appState.selectedGroupId) { mutableStateOf(false) }
-    var countryServerPicker by rememberSaveable(appState.selectedGroupId) { mutableStateOf<String?>(null) }
+    var pinnedRouteGuid by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf<String?>(null) } }
+    var manualRoutePinned by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf(false) } }
+    var countryServerPicker by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf<String?>(null) } }
     val refreshedRoutes by NoraForegroundSubscriptions.routeReplacements.collectAsStateWithLifecycle()
     LaunchedEffect(refreshedRoutes, appState.selectedGroupId, pinnedRouteGuid) {
         val replacements = refreshedRoutes[appState.selectedGroupId]
@@ -520,7 +520,11 @@ fun MainScreen(
             locationTab != NoraLocationTab.Recent || it.countryCode in recentCountries
         }.groupBy { it.countryCode }
     }
-    val visibleLocations = remember(routesByCountry) { routesByCountry.values.map { it.first() } }
+    val visibleLocations = remember(routesByCountry, pinnedRouteGuid) {
+        routesByCountry.values.map { matches ->
+            matches.firstOrNull { it.guid == pinnedRouteGuid } ?: matches.first()
+        }
+    }
     val identity = remember(nodes) { nodes.joinToString("|") { it.guid } }
     var subscriptions by remember { mutableStateOf<List<SubscriptionCache>>(emptyList()) }
     var groupsLoaded by remember { mutableStateOf(false) }
@@ -534,7 +538,7 @@ fun MainScreen(
         groupNodeCounts = withContext(Dispatchers.IO) {
             subscriptions.associate { group ->
                 group.guid to runCatching {
-                    MmkvManager.decodeServerList(group.guid).size
+                    NoraRouteSelector.groupGuids(group.guid).size
                 }.getOrDefault(0)
             }
         }
@@ -1323,7 +1327,8 @@ fun MainScreen(
                                         LinearProgressIndicator(Modifier.fillMaxWidth())
                                     } else if (nodes.isEmpty()) {
                                         NoraActionRow(R.drawable.ic_add_24dp, "افزودن اشتراک",
-                                            "گروه فعلی سرور ندارد", { if (canImport) subscriptionImportVisible = true },
+                                            if (canImport) "گروه فعلی سرور ندارد" else "در حال آماده‌سازی",
+                                            { if (canImport) subscriptionImportVisible = true },
                                             cyan, Modifier.clip(corner).background(surface))
                                     } else if (launchableRoutes.isEmpty()) {
                                         NoraActionRow(R.drawable.nora_tab_subscription, "بررسی اشتراک‌ها",
@@ -1358,6 +1363,8 @@ fun MainScreen(
                                         " · افت ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
                                         (quality.jitterMs?.let { persianNumber(it.toString()) + "ms" } ?: "نامشخص")
                                 } else when {
+                                    country.guid == pinnedRouteGuid && manualRoutePinned -> "انتخاب دستی"
+                                    country.guid == pinnedRouteGuid -> "انتخاب شما"
                                     country.latencyMs > 0L -> if (smartMode) "پیشنهاد هوشمند" else "کمترین پینگ"
                                     country.latencyMs < 0L -> "بی‌پاسخ"
                                     appState.isTesting -> "در انتظار سنجش"
@@ -1372,7 +1379,9 @@ fun MainScreen(
                                         onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
                                             else { { toggleFavorite(country.countryCode) } },
                                         favorite = country.countryCode in favoriteCountries) {
-                                        chooseRoute(country, country.countryCode)
+                                        if (manualRoutePinned && country.guid == pinnedRouteGuid) {
+                                            chooseRoute(country, country.countryCode, manualServer = true)
+                                        } else chooseRoute(country, country.countryCode)
                                     }
                                     if (alternatives.size > 1) {
                                         TextButton(onClick = { countryServerPicker = country.countryCode },
@@ -1429,11 +1438,8 @@ fun MainScreen(
                                     key = { "group-" + it.guid },
                                     contentType = { "subscription" }) { group ->
                                     NoraSubscriptionGroupCard(
-                                        name = when (group.subscription.remarks.trim().lowercase()) {
-                                            "default" -> "کانفیگ‌های شخصی"
-                                            "import sub" -> "اشتراک واردشده"
-                                            else -> group.subscription.remarks.ifBlank { "اشتراک بدون نام" }
-                                        },
+                                        name = group.noraTitle(),
+                                        aggregate = group.guid.isEmpty(),
                                         numberOfNodes = groupNodeCounts[group.guid] ?: 0,
                                         active = group.guid == appState.selectedGroupId,
                                         usage = usageByGroup[group.guid],
@@ -1459,7 +1465,7 @@ fun MainScreen(
                                             }
                                         },
                                         onEdit = {
-                                            if (!mainViewModel.noraSessionClock.value.isSwitching) {
+                                            if (group.guid.isNotEmpty() && !mainViewModel.noraSessionClock.value.isSwitching) {
                                                 editingGroup = group
                                                 editorVisible = true
                                             }
@@ -1467,7 +1473,7 @@ fun MainScreen(
                                         onDelete = {
                                             if (mainViewModel.uiState.value.isRunning || mainViewModel.noraSessionClock.value.isSwitching) {
                                                 Toast.makeText(context, "ابتدا VPN را قطع کنید", Toast.LENGTH_LONG).show()
-                                            } else deletingGroup = group
+                                            } else if (group.guid.isNotEmpty()) deletingGroup = group
                                         },
                                         onSelect = {
                                             if (canChooseRoute && !groupSwitchBusy && !NoraForegroundSubscriptions.running.value &&
@@ -1487,19 +1493,20 @@ fun MainScreen(
                                                                 System.currentTimeMillis(), selectionGoal
                                                             ) else NoraRouteSelector.rank(base)
                                                         }
-                                                        if (routes.isEmpty() && mainViewModel.uiState.value.isRunning) {
+                                                        val selected = NoraRouteSelector.bestInOrder(routes, savedCountry)
+                                                        if (NoraForegroundSubscriptions.running.value ||
+                                                            mainViewModel.noraSessionClock.value.isSwitching ||
+                                                            mainViewModel.noraPower.state.value.pending) {
+                                                            Toast.makeText(context, "پس از پایان عملیات دوباره تلاش کنید",
+                                                                Toast.LENGTH_SHORT).show()
+                                                        } else if (selected == null && mainViewModel.uiState.value.isRunning) {
                                                             Toast.makeText(context,
-                                                                "برای انتخاب گروه بدون سرور ابتدا اتصال را قطع کنید",
+                                                                if (routes.isEmpty()) "برای انتخاب گروه بدون سرور ابتدا اتصال را قطع کنید"
+                                                                else "کشور ذخیره‌شده موجود نیست. ابتدا اتصال را قطع و مسیر دیگری انتخاب کن.",
                                                                 Toast.LENGTH_LONG).show()
                                                         } else {
                                                             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
-                                                            selectedCountry = savedCountry
                                                             onAction(MainAction.SelectGroup(group.guid))
-                                                            val selected = (if (smartMode)
-                                                                NoraRouteSelector.bestInOrder(routes, savedCountry)
-                                                                else NoraRouteSelector.locations(routes).firstOrNull {
-                                                                    it.countryCode == savedCountry
-                                                                }) ?: routes.firstOrNull { it.latencyMs > 0 } ?: routes.firstOrNull()
                                                             if (selected != null &&
                                                                 selected.guid != mainViewModel.uiState.value.selectedGuid) {
                                                                 selectActualServer(selected.guid)
@@ -1527,8 +1534,7 @@ fun MainScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            activeGroup?.subscription?.remarks
-                                                ?.take(64)?.ifBlank { "گروه انتخاب‌شده" } ?: "کانفیگ‌های گروه فعال",
+                                            activeGroup?.noraTitle() ?: "کانفیگ‌های گروه فعال",
                                             color = light, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                                         )
@@ -2028,7 +2034,7 @@ fun MainScreen(
             }
             deletingGroup?.let { target ->
                 NoraDeleteGroupDialog(
-                    name = target.subscription.remarks,
+                    name = target.noraTitle(),
                     busy = groupBusy,
                     onDismiss = { deletingGroup = null },
                     onDelete = {
@@ -2665,9 +2671,17 @@ private fun NoraSubscriptionEmpty(title: String, message: String) {
     }
 }
 
+private fun SubscriptionCache.noraTitle(): String = when {
+    guid.isEmpty() -> "همهٔ گروه‌ها"
+    subscription.remarks.trim().equals("default", ignoreCase = true) -> "کانفیگ‌های شخصی"
+    subscription.remarks.trim().equals("import sub", ignoreCase = true) -> "اشتراک واردشده"
+    else -> subscription.remarks.take(64).ifBlank { "اشتراک بدون نام" }
+}
+
 @Composable
 private fun NoraSubscriptionGroupCard(
     name: String,
+    aggregate: Boolean,
     numberOfNodes: Int,
     active: Boolean,
     usage: NoraSubscriptionUsage?,
@@ -2709,7 +2723,7 @@ private fun NoraSubscriptionGroupCard(
                 Text(if (active) "انتخاب‌شده · " + count else count, color = if (active) cyan else muted,
                     fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box {
+            if (!aggregate) Box {
                 IconButton(
                     onClick = { menuOpen = true },
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "مدیریت اشتراک" }

@@ -117,7 +117,8 @@ class NoraDesignContractTest(unittest.TestCase):
             '"کیفیت سرورهای گروه"',
             "NoraRouteSelector.searchLocations",
             "preserveOrder = true, quality = qualityFilter",
-            "routesByCountry.values.map { it.first() }",
+            "routesByCountry.values.map { matches ->",
+            "matches.firstOrNull { it.guid == pinnedRouteGuid } ?: matches.first()",
         ):
             self.assertIn(expected, self.ui)
         for expected in (
@@ -268,7 +269,11 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_subscription_rows_do_not_decode_profiles_during_draw(self):
         self.assertIn("var groupNodeCounts by remember", self.ui)
         self.assertIn("group.guid to runCatching {", self.ui)
-        self.assertIn("MmkvManager.decodeServerList(group.guid).size", self.ui)
+        self.assertIn("NoraRouteSelector.groupGuids(group.guid).size", self.ui)
+        self.assertIn("aggregate = group.guid.isEmpty()", self.ui)
+        self.assertIn("if (!aggregate) Box", self.ui)
+        self.assertIn("MmkvManager.decodeAllServerList()", self.selector)
+        self.assertIn("groupGuids(groupId).mapNotNull", self.selector)
         self.assertIn("numberOfNodes = groupNodeCounts[group.guid] ?: 0", self.ui)
         self.assertNotIn(
             "numberOfNodes = MmkvManager.decodeServerList(group.guid).size",

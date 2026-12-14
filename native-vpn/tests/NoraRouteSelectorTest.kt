@@ -169,4 +169,12 @@ class NoraRouteSelectorTest {
         assertEquals(listOf(7, 2, 2, 1, 1, 1),
             NoraQualityFilter.entries.map { option -> routes.count { option.matches(it) } })
     }
+
+    @Test fun allGroupsAndDefaultHaveDifferentIndexesAndDeduplicateInOrder() {
+        val all = { listOf("personal", "remote", "personal") }
+        val single: (String) -> List<String> = { listOf(it) }
+        assertEquals(listOf("personal", "remote"), NoraRouteSelector.groupGuids("", all, single))
+        assertEquals(listOf("default"), NoraRouteSelector.groupGuids("default", all, single))
+        assertEquals(listOf("remote"), NoraRouteSelector.groupGuids("remote", all, single))
+    }
 }

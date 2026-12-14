@@ -83,3 +83,4 @@
 - Rotate after choosing an individual server. Verify that selection survives. Rename another group without changing the current selection. Re-tapping the current group must not restart the session. Test both group dialogs in light and dark modes.
 - Test an oversized paste, invalid schemes, dismiss and reopen, and missing external pickers. No shortened input should be imported. Confirm the same used percentage on Home and the selected group. Test empty, loading and unusable groups separately.
 - Use the Home update banner to go straight to the update page. Test system Back in that page and the configuration list. Confirm a failed route sample does not imply the native service has stopped.
+- Enable the upstream All group, add a local and a remote server and verify both appear once. All has no rename or delete menu. Select a non-default server, then compare the Home card with the chosen route after a ping changes the ranking.
