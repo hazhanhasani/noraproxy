@@ -42,7 +42,19 @@ internal object NoraImportRouter {
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
-        val lines = text.lineSequence().map(::cleanLine).filter { it.isNotEmpty() }
+        val expanded = NoraProfileFormats.decodeList(text) ?: text
+        if (expanded.startsWith("{") || expanded.startsWith("proxies:")) {
+            val converted = NoraProfileFormats.convert(expanded)
+                ?: return NoraImportPayload.Invalid("فقط فهرست سرورهای سازگار پشتیبانی می‌شود. تنظیمات یا پروتکل ناشناخته است.")
+            return NoraImportPayload.Raw(converted)
+        }
+        val lines = expanded.lineSequence().map(::cleanLine).map { line ->
+            try {
+                cleanLine(NoraProfileFormats.unwrap(line))
+            } catch (_: IllegalArgumentException) {
+                ""
+            }.ifEmpty { if (line.isEmpty()) "" else "invalid" }
+        }.filter { it.isNotEmpty() }
             .distinct().toList()
         if (lines.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         val links = lines.filter {
@@ -72,12 +84,12 @@ internal object NoraImportRouter {
         if (url.length > 4096) return "لینک اشتراک بیش از حد طولانی است"
         val parsed = runCatching { URI(url) }.getOrNull()
             ?: return "آدرس اشتراک معتبر نیست"
-        val host = parsed.host?.lowercase(Locale.ROOT)
+        val host = parsed.host?.lowercase(Locale.ROOT)?.trimEnd('.')
             ?: return "دامنه اشتراک معتبر نیست"
         if (parsed.scheme?.lowercase(Locale.ROOT) != "https" ||
             parsed.userInfo != null || parsed.fragment != null ||
             parsed.port == 0 || parsed.port > 65535 ||
-            host == "localhost" || host.endsWith(".localhost") ||
+            '.' !in host || host == "localhost" || host.endsWith(".localhost") ||
             host.endsWith(".local") || host == "0.0.0.0" ||
             host.matches(Regex("[0-9.]+")) || ':' in host) {
             return "لینک اشتراک باید آدرس HTTPS عمومی معتبر باشد"

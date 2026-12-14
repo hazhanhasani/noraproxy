@@ -1,0 +1,158 @@
+package com.v2ray.ang.ui.main
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.v2ray.ang.core.CoreConfigManager
+import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.handler.MmkvManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+
+internal enum class NoraListOrder(val label: String) {
+    Smart("پیش‌فرض"), Ping("کمترین پینگ"), Name("نام کشور"), Count("تعداد سرور");
+
+    fun arrange(groups: Map<String, List<NoraNode>>): Map<String, List<NoraNode>> {
+        if (this == Smart) return groups
+        val entries = groups.entries.filter { it.value.isNotEmpty() }
+        return when (this) {
+            Smart -> groups
+            Ping -> NoraRouteSelector.rank(entries.flatMap { it.value }).groupBy { it.countryCode }
+            Name -> entries.sortedBy { it.value.first().countryName }.associate { it.toPair() }
+            Count -> entries.sortedByDescending { it.value.size }.associate { it.toPair() }
+        }
+    }
+}
+
+internal enum class NoraGroupFilter(val label: String) {
+    All("همه"), Attention("نیازمند بررسی"), Remote("اشتراک آنلاین"), Local("محلی"), Disabled("غیرفعال");
+
+    fun accepts(aggregate: Boolean, remote: Boolean, enabled: Boolean, warning: Boolean): Boolean =
+        this == All || (!aggregate && when (this) {
+            Attention -> enabled && remote && warning
+            Remote -> remote
+            Local -> !remote
+            Disabled -> !enabled
+            All -> true
+        })
+}
+
+internal enum class NoraMonitorRate(val title: String, val minutes: Long) {
+    Quick("۱ دقیقه", 1), Standard("۳ دقیقه", 3), Saver("۱۰ دقیقه", 10);
+
+    fun interval(transport: String, conserveMobile: Boolean): Long =
+        60_000L * if (conserveMobile && transport == "cellular") Saver.minutes else minutes
+
+    companion object {
+        fun restore(name: String?) = entries.firstOrNull { it.name == name } ?: Standard
+    }
+}
+
+@Composable
+internal fun <T> NoraChoiceStrip(
+    choices: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit
+) {
+    LazyRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(choices) { option ->
+            FilterChip(selected = selected == option, onClick = { onChange(option) },
+                label = { Text(label(option)) }, modifier = Modifier.heightIn(min = 48.dp))
+        }
+    }
+}
+
+internal enum class NoraServiceTarget(val title: String, val url: String) {
+    Google("Google", "https://www.google.com/generate_204"),
+    YouTube("YouTube", "https://www.youtube.com/generate_204"),
+    GitHub("GitHub", "https://github.com/robots.txt"),
+    Telegram("Telegram", "https://telegram.org/robots.txt")
+}
+
+// Use Xray's outbound measurement API for the chosen profile. Never fall back to a
+// direct Android HTTP request, persist a result or feed a site failure into failover.
+private object NoraServiceProbe {
+    private val lock = Mutex()
+
+    suspend fun measure(context: Context, guid: String, target: NoraServiceTarget): Long? =
+        withContext(Dispatchers.IO) {
+            if (!lock.tryLock()) return@withContext null
+            try {
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@withContext null
+                if (profile.configType.isComplexType()) return@withContext null
+                CoreNativeManager.initCoreEnv(context)
+                val config = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
+                if (!config.status) return@withContext null
+                currentCoroutineContext().ensureActive()
+                CoreNativeManager.measureOutboundDelay(config.content, target.url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } finally {
+                lock.unlock()
+            }
+        }
+}
+
+/** The caller keys this panel by profile and physical network and removes it on stop. */
+@Composable
+internal fun NoraServiceChecks(guid: String, enabled: Boolean) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf<NoraServiceTarget?>(null) }
+    var results by remember { mutableStateOf<Map<NoraServiceTarget, Long?>>(emptyMap()) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("دسترسی به سرویس‌ها", style = MaterialTheme.typography.titleSmall)
+        Text("با لمس هر سرویس، Xray از پروفایل انتخابی به همان سایت درخواست می‌فرستد. سایت، IP خروجی را می‌بیند. پاسخ وب، پخش ویدئو یا عملکرد کامل برنامه را تضمین نمی‌کند.",
+            style = MaterialTheme.typography.bodySmall)
+        NoraServiceTarget.entries.forEach { target ->
+            val value = results[target]
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(target.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton(enabled = enabled && checking == null, onClick = {
+                    checking = target
+                    scope.launch {
+                        try {
+                            results = results + (target to NoraServiceProbe.measure(context, guid, target))
+                        } finally {
+                            checking = null
+                        }
+                    }
+                }) {
+                    Text(when {
+                        checking == target -> "در حال سنجش…"
+                        target !in results -> "بررسی"
+                        value == null -> "انجام نشد · تکرار"
+                        value < 0 -> "بی‌پاسخ · تکرار"
+                        else -> persianNumber(value.toString()) + " ms · تکرار"
+                    })
+                }
+            }
+        }
+    }
+}

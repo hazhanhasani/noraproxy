@@ -16,14 +16,17 @@ import com.v2ray.ang.core.LauncherManager
 object NoraWidgetSnapshot {
     const val ACTION_UPDATE = "app.noraproxy.action.WIDGET_SNAPSHOT"
 
-    fun publish(context: Context, connected: Boolean, serverName: String, pingMs: Long?) {
+    fun publish(context: Context, connected: Boolean, serverName: String, pingMs: Long?,
+                protocol: String, hideName: Boolean) {
         // WidgetProvider runs in the :daemon process. Send the snapshot in the
         // broadcast; that process persists it locally for later widget refreshes.
         context.sendBroadcast(
             Intent(context, WidgetProvider::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra("connected", connected)
-                putExtra("server_name", serverName.take(42))
+                putExtra("server_name", if (hideName) "" else serverName.take(42))
+                putExtra("private", hideName)
+                putExtra("protocol", protocol.take(18))
                 putExtra("ping_ms", pingMs?.takeIf { it > 0L } ?: -1L)
             }
         )
@@ -60,13 +63,16 @@ class WidgetProvider : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.layout_switch, pending)
         val snapshot = context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
         val pingMs = snapshot.getLong("ping_ms", -1L)
+        val protocol = snapshot.getString("protocol", "").orEmpty()
+        val state = listOfNotNull("متصل", protocol.takeIf { it.isNotBlank() },
+            "${pingMs}ms".takeIf { pingMs > 0L }).joinToString(" · ")
         views.setTextViewText(
             R.id.widget_connection_state,
             if (isRunning) {
-                if (pingMs > 0L) "متصل · ${pingMs}ms" else "متصل"
+                state
             } else "قطع"
         )
-        val activeName = if (isRunning) {
+        val activeName = if (isRunning && !snapshot.getBoolean("private", false)) {
             runCatching { CoreServiceManager.getRunningServerName() }.getOrDefault("").trim()
                 .ifBlank { snapshot.getString("server_name", "").orEmpty().trim() }
         } else ""
@@ -74,6 +80,7 @@ class WidgetProvider : AppWidgetProvider() {
             R.id.widget_server_name,
             when {
                 !isRunning -> "برای اتصال لمس کنید"
+                "://" in activeName -> "اتصال فعال است"
                 activeName.isNotBlank() -> activeName.take(42)
                 else -> "اتصال فعال است"
             }
@@ -94,6 +101,8 @@ class WidgetProvider : AppWidgetProvider() {
             NoraWidgetSnapshot.ACTION_UPDATE -> {
                 val connected = intent.getBooleanExtra("connected", CoreServiceManager.isRunning())
                 context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE).edit()
+                    .putBoolean("private", intent.getBooleanExtra("private", true))
+                    .putString("protocol", intent.getStringExtra("protocol").orEmpty().take(18))
                     .putString("server_name", intent.getStringExtra("server_name").orEmpty().take(42))
                     .putLong("ping_ms", intent.getLongExtra("ping_ms", -1L))
                     .apply()
@@ -116,7 +125,7 @@ class WidgetProvider : AppWidgetProvider() {
                 when (intent.getIntExtra("key", 0)) {
                     AppConfig.MSG_STATE_RUNNING, AppConfig.MSG_STATE_START_SUCCESS -> {
                         context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
-                            .edit().putLong("ping_ms", -1L).apply()
+                            .edit().putLong("ping_ms", -1L).remove("protocol").remove("server_name").apply()
                         updateWidget(context, manager, ids, true)
                     }
 
@@ -124,7 +133,7 @@ class WidgetProvider : AppWidgetProvider() {
                     AppConfig.MSG_STATE_START_FAILURE,
                     AppConfig.MSG_STATE_STOP_SUCCESS -> {
                         context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE)
-                            .edit().putLong("ping_ms", -1L).apply()
+                            .edit().putLong("ping_ms", -1L).remove("protocol").remove("server_name").apply()
                         updateWidget(context, manager, ids, false)
                     }
                 }
