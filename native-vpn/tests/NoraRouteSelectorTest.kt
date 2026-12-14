@@ -130,4 +130,43 @@ class NoraRouteSelectorTest {
         assertEquals("UNKNOWN:second", NoraRouteSelector.identify("server beta", "second").code)
         assertNotEquals("US", NoraRouteSelector.identify("useless server").code)
     }
+
+    @Test fun qualityFiltersAreAppliedBeforeChoosingTheCountryRepresentative() {
+        val stable = NoraNode("stable", "DE", "آلمان", "🇩🇪", 400L)
+        val fast = stable.copy(guid = "fast", latencyMs = 20L)
+        val failed = stable.copy(guid = "failed", latencyMs = -1L)
+        val routes = listOf(stable, fast, failed)
+        val matches = NoraRouteSelector.searchLocations(routes, "germany", setOf("DE"),
+            favoritesOnly = true, preserveOrder = true, quality = NoraQualityFilter.Fast)
+        assertEquals(listOf(fast), matches)
+        assertEquals(listOf(failed), NoraRouteSelector.searchLocations(
+            routes, "", emptySet(), quality = NoraQualityFilter.NoResponse))
+        assertTrue(NoraRouteSelector.searchLocations(routes, "", setOf("FR"),
+            favoritesOnly = true, quality = NoraQualityFilter.Fast).isEmpty())
+    }
+
+    @Test fun searchNormalizesNumeralsAndFindsFlagsLabelsAndProtocols() {
+        val de = NoraNode("a", "DE", "آلمان", "🇩🇪", 90L, "آزمایشی 12", "VLESS")
+        val fr = NoraNode("b", "FR", "فرانسه", "🇫🇷", 25L, "پاریس ۳", "VMESS")
+        val routes = listOf(de, fr)
+        for (term in listOf("🇩🇪", "آزمايشي ۱۲", "١٢", "🇩🇪 12")) {
+            assertEquals(listOf(de), NoraRouteSelector.searchLocations(routes, term, emptySet()))
+        }
+        assertEquals(listOf(fr), NoraRouteSelector.searchLocations(routes, "3", emptySet()))
+        assertEquals(listOf(fr), NoraRouteSelector.searchLocations(routes, "vmess", emptySet(),
+            includeProtocol = true))
+        assertTrue(NoraRouteSelector.searchLocations(routes, "🇫🇷 12", emptySet()).isEmpty())
+    }
+
+    @Test fun qualityBoundariesAndCountsDoNotTreatUntestedAsFailure() {
+        val routes = listOf(-1L, 0L, 1L, 150L, 151L, 350L, 351L).map {
+            NoraNode(it.toString(), "DE", "آلمان", "🇩🇪", it)
+        }
+        val invalid = routes.first().copy(guid = "invalid", launchable = false)
+        val counts = NoraRouteCounts.from(routes + invalid)
+        assertEquals(NoraRouteCounts(5, 1, 1), counts)
+        assertEquals(7, counts.total)
+        assertEquals(listOf(7, 2, 2, 1, 1, 1),
+            NoraQualityFilter.entries.map { option -> routes.count { option.matches(it) } })
+    }
 }

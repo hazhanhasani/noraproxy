@@ -19,6 +19,41 @@ internal data class NoraNode(
     val launchable: Boolean = true
 )
 
+internal enum class NoraQualityFilter(val label: String) {
+    All("همه"), Fast("تا ۱۵۰ ms"), Usable("۱۵۱ تا ۳۵۰ ms"), Slow("بیش از ۳۵۰ ms"),
+    NoResponse("بی‌پاسخ"), Unmeasured("سنجش نشده");
+
+    fun matches(route: NoraNode): Boolean = when (this) {
+        NoraQualityFilter.All -> true
+        NoraQualityFilter.Fast -> route.latencyMs in 1L..150L
+        NoraQualityFilter.Usable -> route.latencyMs in 151L..350L
+        NoraQualityFilter.Slow -> route.latencyMs > 350L
+        NoraQualityFilter.NoResponse -> route.latencyMs < 0L
+        NoraQualityFilter.Unmeasured -> route.latencyMs == 0L
+    }
+}
+
+internal data class NoraRouteCounts(val responding: Int, val unanswered: Int, val unknown: Int) {
+    val total get() = responding + unanswered + unknown
+
+    companion object {
+        fun from(routes: List<NoraNode>): NoraRouteCounts {
+            var responding = 0
+            var unanswered = 0
+            var unknown = 0
+            for (route in routes) {
+                if (!route.launchable) continue
+                when {
+                    route.latencyMs > 0 -> responding++
+                    route.latencyMs < 0 -> unanswered++
+                    else -> unknown++
+                }
+            }
+            return NoraRouteCounts(responding, unanswered, unknown)
+        }
+    }
+}
+
 internal object NoraRouteSelector {
     private val persian = Locale.forLanguageTag("fa")
     private val punctuation = Regex("[^\\p{L}\\p{N}]+")
@@ -26,6 +61,15 @@ internal object NoraRouteSelector {
     private fun normalize(text: String): String = text.lowercase(Locale.ROOT)
         .replace('ي', 'ی').replace('ك', 'ک').replace('‌', ' ')
         .replace(diacritics, "").replace(punctuation, " ").trim()
+
+    // Normalize only the public labels used for search, never an import payload.
+    private fun searchKey(value: String): String = buildString {
+        for (c in normalize(value)) append(when (c) {
+            in '۰'..'۹' -> '0' + (c - '۰')
+            in '٠'..'٩' -> '0' + (c - '٠')
+            else -> c
+        })
+    }
 
     private fun flag(code: String): String =
         String(Character.toChars(0x1F1E6 + (code[0] - 'A'))) +
@@ -141,9 +185,14 @@ internal object NoraRouteSelector {
         query: String,
         favorites: Set<String>,
         favoritesOnly: Boolean = false,
-        preserveOrder: Boolean = false
+        preserveOrder: Boolean = false,
+        quality: NoraQualityFilter = NoraQualityFilter.All,
+        includeProtocol: Boolean = false
     ): List<NoraNode> {
-        val term = normalize(query.take(80))
+        val raw = query.take(80).trim()
+        val term = searchKey(raw)
+        val flagCode = if (raw.isNotEmpty() && raw.codePointAt(0) in 0x1F1E6..0x1F1FF)
+            identify(raw).code.takeUnless { it.startsWith("UNKNOWN:") } else null
         // Resolve matching aliases once per query instead of re-running every
         // country regex for every visible server. This matters with large
         // subscriptions and frequent search-as-you-type recompositions.
@@ -152,10 +201,16 @@ internal object NoraRouteSelector {
                 pattern.key == term || (term.length >= 3 && pattern.key.contains(term))
             }.map { it.country.code }.toSet()
         val filtered = locations.filter { node ->
-            (!favoritesOnly || node.countryCode in favorites) &&
-                (term.isEmpty() || node.countryCode.lowercase(Locale.ROOT) == term ||
-                    normalize(node.countryName).contains(term) ||
-                    node.countryCode in matchingCountries)
+            quality.matches(node) && (!favoritesOnly || node.countryCode in favorites) &&
+                (flagCode == null || node.countryCode == flagCode) &&
+                when {
+                    raw.isEmpty() -> true
+                    term.isEmpty() -> flagCode != null || node.displayName.contains(raw)
+                    else -> node.countryCode.lowercase(Locale.ROOT) == term ||
+                        node.countryCode in matchingCountries || searchKey(node.countryName).contains(term) ||
+                        searchKey(node.displayName).contains(term) ||
+                        (includeProtocol && searchKey(node.protocol).contains(term))
+                }
         }
         return if (preserveOrder) filtered else rank(filtered)
     }

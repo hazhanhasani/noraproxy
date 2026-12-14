@@ -21,6 +21,7 @@ class NoraDesignContractTest(unittest.TestCase):
         cls.home = cls.ui.split("private fun NoraHomeContent(", 1)[1].split(
             "@Composable\nprivate fun NoraInfoTile(", 1
         )[0]
+        cls.selector = MAIN.with_name("NoraRouteSelector.kt").read_text(encoding="utf-8")
         cls.ads = ADS.read_text(encoding="utf-8")
         cls.visuals = MAIN.with_name("NoraVisuals.kt").read_text(encoding="utf-8")
 
@@ -100,7 +101,7 @@ class NoraDesignContractTest(unittest.TestCase):
         for expected in (
             "onOpenSettings = { openSettings() }", "tab = NoraTab.Settings",
             "onOpenSubscription = {", "tab = NoraTab.Subscription", "showSubscriptionConfigs = false",
-            "onOpenUpdate = { openSettings() }", "settingsList.requestScrollToItem(0)",
+            "onOpenUpdate = { openSettings(); settingsPage = NoraSettingsPage.Update }", "settingsList.requestScrollToItem(0)",
             "chooseRoute(\n                                            if (smartMode) NoraRouteSelector.bestInOrder(ranked, null)",
         ):
             self.assertIn(expected, self.ui)
@@ -113,12 +114,18 @@ class NoraDesignContractTest(unittest.TestCase):
             'contentType = { "subscription" }',
             "NoraSegments(NoraLocationTab.entries, locationTab",
             "NoraQualityFilter.entries.toList()",
-            '"کیفیت زنده سرورها"',
+            '"کیفیت سرورهای گروه"',
             "NoraRouteSelector.searchLocations",
+            "preserveOrder = true, quality = qualityFilter",
+            "routesByCountry.values.map { it.first() }",
+        ):
+            self.assertIn(expected, self.ui)
+        for expected in (
+            "quality.matches(node)",
             "route.latencyMs in 1L..150L",
             "route.latencyMs in 151L..350L",
         ):
-            self.assertIn(expected, self.ui)
+            self.assertIn(expected, self.selector)
 
     def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
         for needle in (
@@ -161,10 +168,28 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_native_theme_and_distinct_ping_filters(self):
         for needle in ("LocalDarkTheme.current", "ThemeManager.dynamicColorEnabled",
                        "darkColorScheme() else lightColorScheme()",
-                       "NoraQualityFilter.Slow -> route.latencyMs > 350L",
+                       "NoraQualityOverview(routeCounts)"):
+            self.assertIn(needle, self.ui)
+        for needle in ("NoraQualityFilter.Slow -> route.latencyMs > 350L",
                        "NoraQualityFilter.NoResponse -> route.latencyMs < 0L",
                        "NoraQualityFilter.Unmeasured -> route.latencyMs == 0L"):
-            self.assertIn(needle, self.ui)
+            self.assertIn(needle, self.selector)
+
+    def test_import_never_truncates_and_secrets_are_not_saved(self):
+        self.assertIn("if (value.length > 65_536)", self.ui)
+        self.assertNotIn("subscription = it.take", self.ui)
+        self.assertIn('var subscription by remember { mutableStateOf("") }', self.ui)
+        self.assertIn("isError = error != null", self.ui)
+        self.assertIn("onDismiss = { closeImport() }", self.ui)
+
+    def test_home_and_groups_share_one_usage_scale(self):
+        self.assertIn("NoraUsageMeter(it)", self.home)
+        self.assertIn("NoraUsageMeter(percent,", self.ui)
+        self.assertNotIn("1f - used", self.home)
+        self.assertIn("progress = { used }", self.ui)
+        self.assertIn("loadingRoutes && !phase.isBusy", self.home)
+        self.assertIn("needsRepair", self.home)
+        self.assertIn("group.guid != appState.selectedGroupId", self.ui)
 
     def test_secondary_surfaces_keep_controls_compact(self):
         for needle in (

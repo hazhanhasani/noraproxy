@@ -78,3 +78,8 @@
 - Verify that location search, favorites and delay filters can be combined. Clear them together. Scroll a long list, change tabs and return. Reselect the current list tab to move to its top.
 - From each settings detail page, use both the header arrow and Android Back. Both should return to the settings index. Check advanced search, refresh, install, privacy controls, smart mode, history and the native profile editor.
 - With no banner available, Home reserves no empty advertising area. Restore the network and verify licensed banners still rotate, open their configured HTTPS targets and retain their ad label.
+
+- Use a group with two German servers, one stable at 400 ms and another at 45 ms. With Smart Core preferring the stable route, filter to ≤150 ms. Verify the 45 ms node is shown and chosen. Try a flag, Persian and ASCII digits, and a nonmatching favorite. The overview counts only launchable routes, including unsampled ones.
+- Rotate after choosing an individual server. Verify that selection survives. Rename another group without changing the current selection. Re-tapping the current group must not restart the session. Test both group dialogs in light and dark modes.
+- Test an oversized paste, invalid schemes, dismiss and reopen, and missing external pickers. No shortened input should be imported. Confirm the same used percentage on Home and the selected group. Test empty, loading and unusable groups separately.
+- Use the Home update banner to go straight to the update page. Test system Back in that page and the configuration list. Confirm a failed route sample does not imply the native service has stopped.
