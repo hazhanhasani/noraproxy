@@ -14,10 +14,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.dto.entities.SubscriptionCache
@@ -64,14 +64,14 @@ internal fun NoraGroupEditorDialog(
     onSave: (String) -> Unit
 ) {
     key(existing?.guid) {
-        var name by remember { mutableStateOf(existing?.subscription?.remarks.orEmpty()) }
+        var name by rememberSaveable { mutableStateOf(existing?.subscription?.remarks.orEmpty()) }
         val error = NoraGroupRepository.validateName(name.trim())
 
         AlertDialog(
             onDismissRequest = { if (!busy) onDismiss() },
-            containerColor = Color(0xFF10253C),
-            titleContentColor = Color(0xFFF5FAFF),
-            textContentColor = Color(0xFFB8CBD8),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = {
                 Text(if (existing == null) "گروه اشتراک جدید" else "ویرایش گروه اشتراک",
                     fontWeight = FontWeight.Bold)
@@ -81,17 +81,19 @@ internal fun NoraGroupEditorDialog(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
-                    Text("اینجا فقط نام گروه را مشخص کنید. افزودن لینک یا کانفیگ در بخش «افزودن به گروه» انجام می‌شود.",
-                        color = Color(0xFFB8CBD8))
+                    Text("تغییر نام، لینک اشتراک و سرورهای گروه را تغییر نمی‌دهد.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it.take(64) },
+                        onValueChange = { name = it.take(256) },
+                        enabled = !busy,
+                        isError = error != null,
                         label = { Text("نام گروه") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (error != null && name.isNotBlank()) {
-                        Text(error, color = Color(0xFFFFADAE))
+                    if (error != null) {
+                        Text(error, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -99,11 +101,11 @@ internal fun NoraGroupEditorDialog(
                 TextButton(
                     onClick = { onSave(name.trim()) },
                     enabled = !busy && error == null
-                ) { Text(if (busy) "در حال ذخیره..." else "ذخیره", color = Color(0xFF1EE2E9)) }
+                ) { Text(if (busy) "در حال ذخیره..." else "ذخیره", color = MaterialTheme.colorScheme.primary) }
             },
             dismissButton = {
                 TextButton(onClick = onDismiss, enabled = !busy) {
-                    Text("انصراف", color = Color(0xFFB8CBD8))
+                    Text("انصراف", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -119,22 +121,23 @@ internal fun NoraDeleteGroupDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = Color(0xFF10253C),
-        title = { Text("حذف گروه", color = Color.White) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("حذف گروه", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             Text(
-                "گروه «$name» و تمام سرورهای آن حذف می‌شوند. این عملیات برگشت‌پذیر نیست.",
-                color = Color(0xFFB8CBD8)
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                text = "گروه «$name» و تمام سرورهای آن حذف می‌شوند. این عملیات برگشت‌پذیر نیست.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         confirmButton = {
             TextButton(onClick = onDelete, enabled = !busy) {
-                Text("حذف گروه", color = Color(0xFFFFADAE))
+                Text("حذف گروه", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !busy) {
-                Text("انصراف", color = Color(0xFFB8CBD8))
+                Text("انصراف", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

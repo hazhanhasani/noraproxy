@@ -265,6 +265,11 @@ def prepare():
     prepare_geo_asset_tests(APP)
 
     copies = (
+        ("native-vpn/NoraVisuals.kt", "java/com/v2ray/ang/ui/main/NoraVisuals.kt"),
+        ("native-vpn/assets/font/vazirmatn_regular.ttf", "res/font/vazirmatn_regular.ttf"),
+        ("native-vpn/assets/font/vazirmatn_medium.ttf", "res/font/vazirmatn_medium.ttf"),
+        ("native-vpn/assets/font/vazirmatn_bold.ttf", "res/font/vazirmatn_bold.ttf"),
+        ("native-vpn/assets/font/Vazirmatn-OFL.txt", "assets/licenses/Vazirmatn-OFL.txt"),
         ("native-vpn/NoraMainScreen.kt",
          "java/com/v2ray/ang/ui/main/MainScreen.kt"),
         ("native-vpn/NoraSettingsSearch.kt",
@@ -411,8 +416,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 765', 'versionCode = 241')
-    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.41"')
+    replace(gradle, 'versionCode = 765', 'versionCode = 242')
+    replace(gradle, 'versionName = "2.4.5"', 'versionName = "0.2.42"')
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
@@ -861,7 +866,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
-    print("Prepared NoraProxy v0.2.41 over v2rayNG 2.4.5 (upstream 37f3b51), package app.noraproxy")
+    print("Prepared NoraProxy v0.2.42 over v2rayNG 2.4.5 (upstream 37f3b51), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

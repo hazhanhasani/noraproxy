@@ -1,4 +1,4 @@
-# NoraProxy 0.2.27 acceptance checks
+# NoraProxy Android acceptance checks
 
 ## Connection duration
 
@@ -69,3 +69,18 @@
 - Test missing, duplicate and cancelled probe replies. No reply should unlock the button after 20 seconds without adding a failed sample. A negative native measurement should appear as a dot. The chart should retain only the last 12 measurements. Check the statistics and TalkBack labels in both themes.
 - Switch between two Wi-Fi networks, from Wi-Fi to cellular, and between servers during a check. Late samples must not be attributed to the next route. The chart resets when the app leaves the foreground. Test split-screen, rotation, a small display and large text.
 - In advanced settings, try "بکاپ", "پشتیبانگیری", "DNS", "per app", "مسیریابی" and an unmatched string. Clear search and verify access to all eight native destinations and profile management.
+
+## Persian dashboard and settings navigation (0.2.42)
+
+- Install with an empty data directory. Open import directly from Home. Cancel, then exercise the subscription tab. Verify clipboard, QR scanner, gallery, file and manual URI handlers remain reachable. A selected group without a server should also allow import.
+- With a server, tap the track, deny permission and retry. Drag from right to left to disconnect. Check busy and failure states, the session timer, diagnostics and the distinction between an active service and an unresponsive route.
+- Check normal and large text at 320 dp, 360 dp, landscape and tablet widths. Test device, light and dark themes. Change theme, restart, and check the same choice in the upstream theme settings.
+- Verify that location search, favorites and delay filters can be combined. Clear them together. Scroll a long list, change tabs and return. Reselect the current list tab to move to its top.
+- From each settings detail page, use both the header arrow and Android Back. Both should return to the settings index. Check advanced search, refresh, install, privacy controls, smart mode, history and the native profile editor.
+- With no banner available, Home reserves no empty advertising area. Restore the network and verify licensed banners still rotate, open their configured HTTPS targets and retain their ad label.
+
+- Use a group with two German servers, one stable at 400 ms and another at 45 ms. With Smart Core preferring the stable route, filter to ≤150 ms. Verify the 45 ms node is shown and chosen. Try a flag, Persian and ASCII digits, and a nonmatching favorite. The overview counts only launchable routes, including unsampled ones.
+- Rotate after choosing an individual server. Verify that selection survives. Rename another group without changing the current selection. Re-tapping the current group must not restart the session. Test both group dialogs in light and dark modes.
+- Test an oversized paste, invalid schemes, dismiss and reopen, and missing external pickers. No shortened input should be imported. Confirm the same used percentage on Home and the selected group. Test empty, loading and unusable groups separately.
+- Use the Home update banner to go straight to the update page. Test system Back in that page and the configuration list. Confirm a failed route sample does not imply the native service has stopped.
+- Enable the upstream All group, add a local and a remote server and verify both appear once. All has no rename or delete menu. Select a non-default server, then compare the Home card with the chosen route after a ping changes the ranking.

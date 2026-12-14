@@ -18,8 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -83,43 +80,10 @@ internal fun NoraAdvancedHub(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
-    val bannerShape = RoundedCornerShape(20.dp)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(bannerShape)
-                .background(Brush.linearGradient(listOf(
-                    colors.primary.copy(alpha = .14f), colors.surface
-                )))
-                .border(1.dp, colors.primary.copy(alpha = .26f), bannerShape)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HubIcon(R.drawable.nora_tab_settings)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("مدیریت پیشرفته", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, color = colors.onSurface,
-                    modifier = Modifier.semantics { heading() })
-                Text("پروفایل‌ها، تنظیمات شبکه و ابزارهای نگهداری",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-        }
-
         var query by rememberSaveable { mutableStateOf("") }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it.take(80) },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            singleLine = true,
-            label = { Text("جست‌وجو در مدیریت پیشرفته") },
-            placeholder = { Text("مثلاً DNS، مسیریابی یا بکاپ") },
-            trailingIcon = if (query.isBlank()) null else {
-                { TextButton(onClick = { query = "" }) { Text("پاک کن") } }
-            }
-        )
-        val profileTitle = "مدیریت پروفایل‌های اتصال"
+        NoraSearch(query, "جست‌وجوی تنظیمات، DNS یا بکاپ") { query = it }
+    val profileTitle = "مدیریت پروفایل‌های اتصال"
         val profileSubtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال"
         val showProfiles = NoraSettingsSearch.matches(query, profileTitle, profileSubtitle, "کانفیگ profiles")
         val matchingSections = listOf(

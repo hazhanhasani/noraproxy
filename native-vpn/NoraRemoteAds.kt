@@ -38,8 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -326,6 +324,8 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
         }
     }
     val selected = shown?.takeIf { current -> catalog.items.any { it.file == current.first.file } }?.second
+    // Keep the catalogue observer alive when offline, without reserving a blank billboard.
+    if (selected == null) return
     val banners = catalog.items
     val radius = RoundedCornerShape(18.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -334,8 +334,8 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                 .clip(radius)
                 .background(Color(0xFF151B2C))
                 .border(1.dp, Color(0xFF282E40), radius)
-                .clickable(enabled = selected?.target != null) {
-                    selected?.target?.let { destination ->
+                .clickable(enabled = selected.target != null) {
+                    selected.target?.let { destination ->
                         runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(destination)).apply {
@@ -348,31 +348,13 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                 },
             contentAlignment = Alignment.Center
         ) {
-            if (selected != null) {
-                Image(bitmap = remember(selected.bitmap) { selected.bitmap.asImageBitmap() },
-                    contentDescription = selected.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize())
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("✦", fontSize = 22.sp, color = Color(0xFF6F90FF))
-                    Column {
-                        Text("اطلاع‌رسانی و پیشنهادها", fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold, color = Color(0xFFF5F6FA))
-                        Text("در این بخش پیشنهادهای جدید نمایش داده می‌شوند",
-                            fontSize = 10.sp, color = Color(0xFF9498AB),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            if (selected != null) {
-                Text("تبلیغات", color = Color.White.copy(alpha = .9f), fontSize = 9.sp,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .background(Color.Black.copy(alpha = .66f), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp))
-            }
+            Image(bitmap = remember(selected.bitmap) { selected.bitmap.asImageBitmap() },
+                contentDescription = selected.title, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize())
+            Text("تبلیغات", color = Color.White, fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(7.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp))
         }
         if (banners.size in 2..8) {
             Row(modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -382,7 +364,7 @@ internal fun NoraPromotionsStrip(modifier: Modifier = Modifier) {
                         if (index == page) Color(0xFF6F90FF) else Color(0xFF424655)))
                 }
             }
-        } else if (banners.size > 8 && selected != null) {
+        } else if (banners.size > 8) {
             Text(
                 "${page + 1} / ${banners.size}",
                 modifier = Modifier.align(Alignment.CenterHorizontally),

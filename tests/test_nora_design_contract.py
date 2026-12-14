@@ -1,4 +1,4 @@
-"""Static UI and privacy contracts for the BlueVPN-inspired NoraProxy app.
+"""Static UI and privacy contracts for the NoraProxy Android app.
 
 Build and instrumented device QA are still required. These tests prevent
 accidental loss of working VPN callbacks and unsafe remote ad behavior.
@@ -19,9 +19,11 @@ class NoraDesignContractTest(unittest.TestCase):
     def setUpClass(cls):
         cls.ui = MAIN.read_text(encoding="utf-8")
         cls.home = cls.ui.split("private fun NoraHomeContent(", 1)[1].split(
-            "@Composable\nprivate fun NoraRouteShortcut(", 1
+            "@Composable\nprivate fun NoraInfoTile(", 1
         )[0]
+        cls.selector = MAIN.with_name("NoraRouteSelector.kt").read_text(encoding="utf-8")
         cls.ads = ADS.read_text(encoding="utf-8")
+        cls.visuals = MAIN.with_name("NoraVisuals.kt").read_text(encoding="utf-8")
 
     def test_native_vpn_service_stays_authoritative(self):
         for expected in (
@@ -36,12 +38,12 @@ class NoraDesignContractTest(unittest.TestCase):
         ):
             self.assertIn(expected, self.ui)
 
-    def test_bluevpn_palette_preserves_nora_identity(self):
+    def test_light_and_dark_palette_preserve_nora_identity(self):
         for expected in (
-            "noraTone(0xFF08090E, 0xFFF4F6FC)",
-            "noraTone(0xFF121319, 0xFFFFFFFF)",
-            "noraTone(0xFF82A7FF, 0xFF254AA9)",
-            "noraTone(0xFF2ED3A1, 0xFF00745A)",
+            "noraTone(0xFF08111F, 0xFFF2F6FB)",
+            "noraTone(0xFF111E2F, 0xFFFFFFFF)",
+            "noraTone(0xFF82C6FF, 0xFF005BBD)",
+            "noraTone(0xFF56E4BF, 0xFF006C56)",
             '"NoraProxy"',
             "painterResource(R.drawable.nora_brand)",
         ):
@@ -56,10 +58,10 @@ class NoraDesignContractTest(unittest.TestCase):
             "onToggle = onToggle",
             "NoraPromotionsStrip()",
             '.verticalScroll(rememberScrollState())',
-            'Text("NoraProxy", fontSize = 19.sp,',
+            'Text("NoraProxy", fontSize = 21.sp,',
             "SystemClock.elapsedRealtime()",
-            "usage?.remainingTrafficLabel()",
-            "usage?.remainingTimeLabel()",
+            "usage.remainingTrafficLabel()",
+            "usage.remainingTimeLabel()",
             "locationPing",
             "onClick = onChooseLocation",
         ):
@@ -77,7 +79,7 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn(".absoluteOffset { IntOffset(-dragPx.roundToInt(), 0) }", self.ui)
         self.assertIn("dragPx >= travelPx * .70f", self.ui)
         swipe = self.ui.split("private fun NoraSwipeConnect(", 1)[1].split(
-            "private fun NoraPowerButton(", 1
+            "internal fun NoraDirectionMark(", 1
         )[0]
         self.assertIn("Modifier.fillMaxSize().pointerInput(canToggle, connected, travelPx)", swipe)
         self.assertIn("(maxWidth - knobSize).coerceAtLeast(1.dp)", swipe)
@@ -97,9 +99,9 @@ class NoraDesignContractTest(unittest.TestCase):
 
     def test_home_actions_open_real_destinations(self):
         for expected in (
-            "onOpenSettings = { tab = NoraTab.Settings }",
-            "onOpenSubscription = { tab = NoraTab.Subscription }",
-            "onOpenUpdate = { tab = NoraTab.Settings }",
+            "onOpenSettings = { openSettings() }", "tab = NoraTab.Settings",
+            "onOpenSubscription = {", "tab = NoraTab.Subscription", "showSubscriptionConfigs = false",
+            "onOpenUpdate = { openSettings(); settingsPage = NoraSettingsPage.Update }", "settingsList.requestScrollToItem(0)",
             "chooseRoute(\n                                            if (smartMode) NoraRouteSelector.bestInOrder(ranked, null)",
         ):
             self.assertIn(expected, self.ui)
@@ -110,14 +112,21 @@ class NoraDesignContractTest(unittest.TestCase):
             "val base = NoraRouteSelector.load(groupId)",
             'contentType = { "location" }',
             'contentType = { "subscription" }',
-            "NoraLocationTab.entries.forEach",
+            "NoraSegments(NoraLocationTab.entries, locationTab",
             "NoraQualityFilter.entries.toList()",
-            '"کیفیت زنده سرورها"',
+            '"کیفیت سرورهای گروه"',
             "NoraRouteSelector.searchLocations",
+            "preserveOrder = true, quality = qualityFilter",
+            "routesByCountry.values.map { matches ->",
+            "matches.firstOrNull { it.guid == pinnedRouteGuid } ?: matches.first()",
+        ):
+            self.assertIn(expected, self.ui)
+        for expected in (
+            "quality.matches(node)",
             "route.latencyMs in 1L..150L",
             "route.latencyMs in 151L..350L",
         ):
-            self.assertIn(expected, self.ui)
+            self.assertIn(expected, self.selector)
 
     def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
         for needle in (
@@ -160,19 +169,79 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_native_theme_and_distinct_ping_filters(self):
         for needle in ("LocalDarkTheme.current", "ThemeManager.dynamicColorEnabled",
                        "darkColorScheme() else lightColorScheme()",
-                       "NoraQualityFilter.Slow -> route.latencyMs > 350L",
+                       "NoraQualityOverview(routeCounts)"):
+            self.assertIn(needle, self.ui)
+        for needle in ("NoraQualityFilter.Slow -> route.latencyMs > 350L",
                        "NoraQualityFilter.NoResponse -> route.latencyMs < 0L",
                        "NoraQualityFilter.Unmeasured -> route.latencyMs == 0L"):
-            self.assertIn(needle, self.ui)
+            self.assertIn(needle, self.selector)
+
+    def test_import_never_truncates_and_secrets_are_not_saved(self):
+        self.assertIn("if (value.length > 65_536)", self.ui)
+        self.assertNotIn("subscription = it.take", self.ui)
+        self.assertIn('var subscription by remember { mutableStateOf("") }', self.ui)
+        self.assertIn("isError = error != null", self.ui)
+        self.assertIn("onDismiss = { closeImport() }", self.ui)
+
+    def test_home_and_groups_share_one_usage_scale(self):
+        self.assertIn("NoraUsageMeter(it)", self.home)
+        self.assertIn("NoraUsageMeter(percent,", self.ui)
+        self.assertNotIn("1f - used", self.home)
+        self.assertIn("progress = { used }", self.ui)
+        self.assertIn("loadingRoutes && !phase.isBusy", self.home)
+        self.assertIn("needsRepair", self.home)
+        self.assertIn("group.guid != appState.selectedGroupId", self.ui)
 
     def test_secondary_surfaces_keep_controls_compact(self):
         for needle in (
             "var showQualityFilters by remember",
             "if (showQualityFilters)",
             "NoraSettingsToggleRow(",
-            "Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))",
+            "Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))",
+            "NoraLatency(delay)",
         ):
             self.assertIn(needle, self.ui)
+
+    def test_initial_import_and_live_controls_have_distinct_actions(self):
+        for token in ("!connected && !canConnect && !waiting && !phase.isBusy",
+                      "val needsImport = needsRoute && !hasProfiles",
+                      "onClick = if (needsImport) onAdd else onChooseLocation",
+                      "NoraOrbit(accent", "liveRegion = LiveRegionMode.Polite",
+                      "connected && !phase.isBusy", "NoraProbeCard("):
+            self.assertIn(token, self.home)
+        self.assertIn("onAdd = { if (canImport) subscriptionImportVisible = true }", self.ui)
+        self.assertIn("if (selected == null) return", self.ads)
+        self.assertLess(self.ads.index("NoraPromotionRepository.loadOne(context, item)"),
+                        self.ads.index("if (selected == null) return"))
+
+    def test_settings_and_filters_do_not_reimplement_native_preferences(self):
+        self.assertIn("ThemeManager.themeMode.collectAsStateWithLifecycle()", self.visuals)
+        self.assertIn("ThemeManager::setThemeMode", self.visuals)
+        self.assertIn("BackHandler(enabled = tab != NoraTab.Home, onBack = navigateBack)", self.ui)
+        for page in ("Smart", "Privacy", "History", "Advanced"):
+            self.assertIn("settingsPage = NoraSettingsPage." + page, self.ui)
+            self.assertIn("NoraSettingsPage." + page + " ->", self.ui)
+        for state in ("locationList", "subscriptionList", "settingsList"):
+            self.assertIn("val " + state + " = rememberLazyListState()", self.ui)
+        self.assertIn("حذف فیلترها", self.ui)
+        self.assertIn('locationQuery = ""', self.ui)
+        self.assertIn("qualityFilter = NoraQualityFilter.All", self.ui)
+        self.assertIn("locationTab = NoraLocationTab.All", self.ui)
+        self.assertIn("NoraSearch(locationQuery", self.ui)
+        self.assertIn("NoraSearch(configSearch", self.ui)
+        self.assertIn("role = Role.Switch", self.ui)
+
+    def test_persian_fonts_are_bundled_with_license_and_local_fallback(self):
+        overlay = PREPARE.read_text(encoding="utf-8")
+        self.assertIn("typography = noraTypography", self.ui)
+        for weight in ("regular", "medium", "bold"):
+            name = "vazirmatn_" + weight
+            self.assertIn("Font(R.font." + name, self.visuals)
+            self.assertIn("res/font/" + name + ".ttf", overlay)
+            self.assertEqual((MAIN.parent / "assets/font" / (name + ".ttf")).read_bytes()[:4],
+                             bytes.fromhex("00010000"))
+        self.assertIn("assets/licenses/Vazirmatn-OFL.txt", overlay)
+        self.assertIn("SIL OPEN FONT LICENSE", (MAIN.parent / "assets/font/Vazirmatn-OFL.txt").read_text())
 
     def test_promotion_security_limits_and_pipeline(self):
         for expected in (
@@ -200,7 +269,11 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_subscription_rows_do_not_decode_profiles_during_draw(self):
         self.assertIn("var groupNodeCounts by remember", self.ui)
         self.assertIn("group.guid to runCatching {", self.ui)
-        self.assertIn("MmkvManager.decodeServerList(group.guid).size", self.ui)
+        self.assertIn("NoraRouteSelector.groupGuids(group.guid).size", self.ui)
+        self.assertIn("aggregate = group.guid.isEmpty()", self.ui)
+        self.assertIn("if (!aggregate) Box", self.ui)
+        self.assertIn("MmkvManager.decodeAllServerList()", self.selector)
+        self.assertIn("groupGuids(groupId).mapNotNull", self.selector)
         self.assertIn("numberOfNodes = groupNodeCounts[group.guid] ?: 0", self.ui)
         self.assertNotIn(
             "numberOfNodes = MmkvManager.decodeServerList(group.guid).size",
@@ -251,8 +324,8 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("if (banners.size in 2..8)", self.ads)
 
     def test_accessibility_and_navigation(self):
-        power = self.ui.split("private fun NoraPowerButton(", 1)[1].split(
-            "@Composable\nprivate fun NoraSubscriptionGroupCard", 1
+        power = self.ui.split("private fun NoraSwipeConnect(", 1)[1].split(
+            "internal fun NoraDirectionMark(", 1
         )[0]
         bottom = self.ui.split("private fun NoraBottomBar(", 1)[1]
         for term in (
