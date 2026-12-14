@@ -306,7 +306,7 @@ fun MainScreen(
         mutableStateOf(NoraMonitorRate.restore(smartPreferences.getString("monitor_rate", null)))
     }
     var conserveMobile by remember { mutableStateOf(smartPreferences.getBoolean("mobile_saver", false)) }
-    var hideWidgetName by remember { mutableStateOf(smartPreferences.getBoolean("widget_private", false)) }
+    var hideWidgetName by remember { mutableStateOf(NoraWidgetSnapshot.isPrivate()) }
     var failoverThreshold by remember {
         mutableIntStateOf(smartPreferences.getInt("failure_threshold", 2).coerceIn(2, 4))
     }
@@ -1194,7 +1194,8 @@ fun MainScreen(
                                 else -> "بدون لوکیشن"
                             }),
                         locationFlag = displayedRoute?.flag ?: "🌐",
-                        locationServerName = displayedRoute?.displayName.orEmpty(),
+                        locationServerName = listOfNotNull(displayedRoute?.protocol, displayedRoute?.displayName)
+                            .filter { it.isNotBlank() }.joinToString(" · "),
                         locationPing = if (appState.isRunning) widgetPing else displayedRoute?.latencyMs,
                         probe = activeProbe,
                         probeEnabled = probeEnabled,
@@ -1622,6 +1623,7 @@ fun MainScreen(
                             when (settingsPage) {
                             NoraSettingsPage.Index -> {
                                 item { NoraAppearance() }
+                                item { NoraNetworkShortcuts(onNavigate) }
                                 item {
                                     Column(Modifier.fillMaxWidth().clip(corner).background(surface)) {
                                         NoraActionRow(R.drawable.ic_flash_on_24dp, "اتصال هوشمند",
@@ -1705,8 +1707,8 @@ fun MainScreen(
                                         NoraSettingsToggleRow("پنهان‌کردن نام سرور در ویجت",
                                             "در صفحهٔ اصلی گوشی فقط وضعیت، پروتکل و پینگ نمایش داده می‌شود.",
                                             hideWidgetName) {
-                                            hideWidgetName = it
-                                            smartPreferences.edit().putBoolean("widget_private", it).apply()
+                                            if (NoraWidgetSnapshot.setPrivate(it)) hideWidgetName = it
+                                            else Toast.makeText(context, "ذخیرهٔ تنظیم ویجت انجام نشد", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -2074,6 +2076,10 @@ fun MainScreen(
             configDetails?.let { node ->
                 NoraSubscriptionConfigDialog(
                     node = node,
+                    visible = appVisible,
+                    quality = routeHealthHistory.quality(appState.selectedGroupId,
+                        if (networkAwareOptimization) networkTransport else "all",
+                        node.guid, System.currentTimeMillis()),
                     onDismiss = { configDetails = null },
                     onEdit = {
                         configDetails = null
@@ -2903,16 +2909,33 @@ private fun noraConfigDelay(delay: Long): String = when {
 }
 
 @Composable
-private fun NoraSubscriptionConfigDialog(node: NoraNode, onDismiss: () -> Unit, onEdit: () -> Unit) {
+private fun NoraSubscriptionConfigDialog(
+    node: NoraNode, visible: Boolean, quality: NoraRouteQuality?, onDismiss: () -> Unit, onEdit: () -> Unit
+) {
+    var reveal by remember(node.guid, visible) { mutableStateOf(false) }
+    if (reveal && visible) {
+        NoraPrivateQr(node.guid) { reveal = false }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = surface,
         title = { Text(node.displayName.ifBlank { node.countryName }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("لوکیشن: " + node.countryName, color = muted)
                 if (node.protocol.isNotBlank()) Text("پروتکل: " + node.protocol, color = muted)
                 Text("پینگ: " + noraConfigDelay(node.latencyMs), color = muted)
+                if (quality != null) {
+                    Text("پاسخ موفق در ۲۴ ساعت اخیر " + persianNumber("${quality.successCount} از ${quality.sampleCount}"),
+                        color = light, fontSize = 12.sp)
+                    quality.medianLatencyMs?.let { Text("میانهٔ پینگ " + noraConfigDelay(it), color = muted, fontSize = 12.sp) }
+                    quality.jitterMs?.let { Text("نوسان " + persianNumber(it.toString()) + " ms", color = muted, fontSize = 12.sp) }
+                }
+                if (node.protocol in setOf("VLESS", "VMESS", "SHADOWSOCKS", "SOCKS", "TROJAN", "WIREGUARD", "HYSTERIA2", "MASQUE")) {
+                    Text("کد QR شامل اطلاعات ورود است. فقط روی دستگاه مورد اعتماد اسکن کنید.", color = muted, fontSize = 12.sp)
+                    OutlinedButton(onClick = { reveal = true }, enabled = visible) { Text("نمایش کد QR خصوصی") }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onEdit) { Text("ویرایش کانفیگ") } },

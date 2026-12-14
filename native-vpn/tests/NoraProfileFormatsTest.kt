@@ -51,5 +51,27 @@ class NoraProfileFormatsTest {
         assertNull(NoraProfileFormats.convert(flat + "\n    port: 80"))
         assertNull(NoraProfileFormats.convert(flat + "\n    plugin: unsupported"))
         assertNull(NoraProfileFormats.convert(flat.replace("443", "65536")))
+        val duplicateTls = vless.replace("true", "true,\"enabled\":false")
+        assertNull(NoraProfileFormats.convert("""{"outbounds":[$duplicateTls]}"""))
+    }
+
+    @Test fun vmessTranslatesOnlyZeroAlterIdAndPreservesTls() {
+        val body = """{"outbounds":[$vless]}""".replace("vless", "vmess")
+        val link = requireNotNull(NoraProfileFormats.convert(body))
+        assertTrue(link.startsWith("vmess://"))
+        val json = com.google.gson.JsonParser.parseString(
+            Base64.Default.decode(link.substringAfter("://")).decodeToString()).asJsonObject
+        assertEquals("tls", json.get("tls").asString)
+        assertEquals("/path?a=2&b=3", json.get("path").asString)
+        assertEquals("ws", json.get("net").asString)
+        assertNull(NoraProfileFormats.convert(body.replace("abc", "xyz").replace("443,", "443,\"alter_id\":1,")))
+    }
+
+    @Test fun clashJsonRetainsRealityAndGrpc() {
+        val body = """{"proxies":[{"type":"vless","server":"node.example.org","port":443,"uuid":"abc","tls":true,"network":"grpc","grpc-opts":{"grpc-service-name":"example"},"reality-opts":{"public-key":"abc","short-id":"1234"}}]}"""
+        val link = URI(requireNotNull(NoraProfileFormats.convert(body)))
+        assertTrue(link.query.contains("security=reality"))
+        assertTrue(link.query.contains("serviceName=example"))
+        assertTrue(link.query.contains("sid=1234"))
     }
 }

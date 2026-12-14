@@ -1,6 +1,24 @@
 package com.v2ray.ang.ui.main
 
 import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.ui.mobile.main.component.MainDestination
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -151,6 +169,80 @@ internal fun NoraServiceChecks(guid: String, enabled: Boolean) {
                         value < 0 -> "بی‌پاسخ · تکرار"
                         else -> persianNumber(value.toString()) + " ms · تکرار"
                     })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NoraPrivateQr(guid: String, onClose: () -> Unit) {
+    var bitmap by remember(guid) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var finished by remember(guid) { mutableStateOf(false) }
+    LaunchedEffect(guid) {
+        bitmap = withContext(Dispatchers.IO) { AngConfigManager.share2QRCode(guid) }
+        finished = true
+    }
+    AlertDialog(
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        onDismissRequest = onClose,
+        title = { Text("انتقال به دستگاه دیگر") },
+        text = {
+            val image = bitmap
+            if (image != null) {
+                Image(image.asImageBitmap(), "کد خصوصی اتصال",
+                    Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).padding(12.dp))
+            } else Text(if (finished) "ساخت کد ممکن نشد. کانفیگ را بررسی کنید." else "در حال ساخت کد…")
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("پنهان کردن") } }
+    )
+}
+
+private data class NoraNetworkOptions(val mode: String, val dns: String, val perApp: String, val sharing: Boolean) {
+    companion object {
+        fun read(): NoraNetworkOptions {
+            val vpn = SettingsManager.isVpnMode()
+            val mode = when {
+                SettingsManager.isRootMode() -> "Root"
+                vpn -> "VPN"
+                else -> "Proxy"
+            }
+            val count = MmkvManager.decodeSettingsStringSet(AppConfig.PREF_PER_APP_PROXY_SET)?.size ?: 0
+            val perApp = when {
+                !MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY) -> "انتخاب برنامه‌ها خاموش است"
+                count == 0 -> "برنامه‌ای انتخاب نشده"
+                MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS) -> persianNumber("$count") + " برنامه خارج از تونل"
+                else -> persianNumber("$count") + " برنامه در فهرست تونل"
+            }
+            val dns = if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED))
+                "DNS محلی روشن" else "DNS محلی خاموش"
+            return NoraNetworkOptions(mode, dns, perApp, MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING))
+        }
+    }
+}
+
+@Composable
+internal fun NoraNetworkShortcuts(onNavigate: (MainDestination) -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var options by remember { mutableStateOf<NoraNetworkOptions?>(null) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            options = withContext(Dispatchers.IO) { runCatching { NoraNetworkOptions.read() }.getOrNull() }
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("تنظیمات شبکه", style = MaterialTheme.typography.titleMedium)
+            options?.let {
+                Text("${it.mode} · ${it.dns}", style = MaterialTheme.typography.bodyMedium)
+                Text(it.perApp, style = MaterialTheme.typography.bodySmall)
+                if (it.sharing) Text("اشتراک پراکسی روی شبکهٔ محلی روشن است.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("اتصال و DNS" to MainDestination.Settings, "برنامه‌ها" to MainDestination.PerAppProxy,
+                    "مسیریابی" to MainDestination.Routing).forEach { (text, destination) ->
+                    TextButton(onClick = { onNavigate(destination) }, modifier = Modifier.weight(1f)) { Text(text) }
                 }
             }
         }

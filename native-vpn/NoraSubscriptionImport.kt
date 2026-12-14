@@ -38,7 +38,7 @@ internal object NoraImportRouter {
     }
 
     fun classify(value: String): NoraImportPayload {
-        val text = value.trim()
+        val text = value.trim().removePrefix("\uFEFF").trimStart()
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
@@ -48,14 +48,12 @@ internal object NoraImportRouter {
                 ?: return NoraImportPayload.Invalid("فقط فهرست سرورهای سازگار پشتیبانی می‌شود. تنظیمات یا پروتکل ناشناخته است.")
             return NoraImportPayload.Raw(converted)
         }
-        val lines = expanded.lineSequence().map(::cleanLine).map { line ->
-            try {
-                cleanLine(NoraProfileFormats.unwrap(line))
-            } catch (_: IllegalArgumentException) {
-                ""
-            }.ifEmpty { if (line.isEmpty()) "" else "invalid" }
-        }.filter { it.isNotEmpty() }
-            .distinct().toList()
+        val lines = try {
+            expanded.lineSequence().map(::cleanLine).filter { it.isNotEmpty() }
+                .map { cleanLine(NoraProfileFormats.unwrap(it)) }.distinct().toList()
+        } catch (_: IllegalArgumentException) {
+            return NoraImportPayload.Invalid("کدگذاری لینک اشتراک معتبر نیست")
+        }
         if (lines.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         val links = lines.filter {
             it.startsWith("https://", true) || it.startsWith("http://", true)

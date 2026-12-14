@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
@@ -14,6 +15,10 @@ import com.v2ray.ang.core.LauncherManager
 
 /** Publishes a privacy-minimal snapshot from Nora's foreground UI to the widget. */
 object NoraWidgetSnapshot {
+    private const val HIDE_NAME = "nora_widget_private"
+    fun isPrivate() = MmkvManager.decodeSettingsBool(HIDE_NAME, false)
+    fun setPrivate(enabled: Boolean) = MmkvManager.encodeSettings(HIDE_NAME, enabled)
+
     const val ACTION_UPDATE = "app.noraproxy.action.WIDGET_SNAPSHOT"
 
     fun publish(context: Context, connected: Boolean, serverName: String, pingMs: Long?,
@@ -25,7 +30,6 @@ object NoraWidgetSnapshot {
                 action = ACTION_UPDATE
                 putExtra("connected", connected)
                 putExtra("server_name", if (hideName) "" else serverName.take(42))
-                putExtra("private", hideName)
                 putExtra("protocol", protocol.take(18))
                 putExtra("ping_ms", pingMs?.takeIf { it > 0L } ?: -1L)
             }
@@ -72,7 +76,7 @@ class WidgetProvider : AppWidgetProvider() {
                 state
             } else "قطع"
         )
-        val activeName = if (isRunning && !snapshot.getBoolean("private", false)) {
+        val activeName = if (isRunning && !NoraWidgetSnapshot.isPrivate()) {
             runCatching { CoreServiceManager.getRunningServerName() }.getOrDefault("").trim()
                 .ifBlank { snapshot.getString("server_name", "").orEmpty().trim() }
         } else ""
@@ -101,9 +105,9 @@ class WidgetProvider : AppWidgetProvider() {
             NoraWidgetSnapshot.ACTION_UPDATE -> {
                 val connected = intent.getBooleanExtra("connected", CoreServiceManager.isRunning())
                 context.getSharedPreferences("nora_widget_snapshot", Context.MODE_PRIVATE).edit()
-                    .putBoolean("private", intent.getBooleanExtra("private", true))
                     .putString("protocol", intent.getStringExtra("protocol").orEmpty().take(18))
-                    .putString("server_name", intent.getStringExtra("server_name").orEmpty().take(42))
+                    .putString("server_name", if (NoraWidgetSnapshot.isPrivate()) "" else
+                        intent.getStringExtra("server_name").orEmpty().take(42))
                     .putLong("ping_ms", intent.getLongExtra("ping_ms", -1L))
                     .apply()
                 val manager = AppWidgetManager.getInstance(context)

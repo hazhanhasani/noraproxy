@@ -2,6 +2,10 @@ package com.v2ray.ang.ui.main
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.StringReader
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -12,6 +16,36 @@ internal object NoraProfileFormats {
     private val base64Chars = Regex("[A-Za-z0-9+/_=-]+")
     private fun decode(s: String) = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    // Reject duplicate keys (including nested TLS fields) before Gson builds a map.
+    private fun checkedJson(text: String): JsonObject {
+        JsonReader(StringReader(text)).use { reader ->
+            reader.setStrictness(Strictness.STRICT)
+            fun visit(depth: Int) {
+                require(depth <= 12)
+                when (reader.peek()) {
+                    JsonToken.BEGIN_OBJECT -> {
+                        val names = mutableSetOf<String>()
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            require(names.add(reader.nextName()))
+                            visit(depth + 1)
+                        }
+                        reader.endObject()
+                    }
+                    JsonToken.BEGIN_ARRAY -> {
+                        reader.beginArray()
+                        while (reader.hasNext()) visit(depth + 1)
+                        reader.endArray()
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            visit(0)
+            require(reader.peek() == JsonToken.END_DOCUMENT)
+        }
+        return JsonParser.parseString(text).asJsonObject
+    }
 
     fun unwrap(line: String): String {
         val wrapped = when {
@@ -55,7 +89,7 @@ internal object NoraProfileFormats {
         val type = obj.required("type")
         val name = if (clash) "name" else "tag"
         val portKey = if (clash) "port" else "server_port"
-        val port = obj.get(portKey).asString.toInt()
+        val port = requireNotNull(obj.get(portKey)).asString.toInt()
         require(port in 1..65535)
         val rawHost = obj.required("server")
         val host = if (':' in rawHost && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
@@ -71,17 +105,19 @@ internal object NoraProfileFormats {
             val auth = Base64.UrlSafe.encode((method + ":" + obj.required("password")).encodeToByteArray())
             return "ss://$auth@$endpoint#$label"
         }
-        require(type in setOf("vless", "trojan", "hysteria2"))
-        val authKey = if (type == "vless") "uuid" else "password"
+        require(type in setOf("vless", "vmess", "trojan", "hysteria2"))
+        val authKey = if (type == "vless" || type == "vmess") "uuid" else "password"
         val auth = encode(obj.required(authKey))
         val query = linkedMapOf<String, String>()
         if (type == "vless") query["encryption"] = "none"
+        val vmessKeys = if (type != "vmess") emptyArray<String>() else
+            if (clash) arrayOf("cipher", "alterId") else arrayOf("security", "alter_id")
         val tls: Boolean
         if (clash) {
-            obj.only(*common, authKey, "tls", "servername", "sni", "skip-cert-verify", "network",
+            obj.only(*common, *vmessKeys, authKey, "tls", "servername", "sni", "skip-cert-verify", "network",
                 "ws-opts", "grpc-opts", "flow", "client-fingerprint", "reality-opts")
             require(!obj.flag("skip-cert-verify"))
-            tls = obj.flag("tls", type != "vless")
+            tls = obj.flag("tls", type == "trojan" || type == "hysteria2")
             require(!obj.has("sni") || !obj.has("servername"))
             (obj.value("sni") ?: obj.value("servername"))?.let { query["sni"] = it }
             obj.value("client-fingerprint")?.let { query["fp"] = it }
@@ -91,7 +127,7 @@ internal object NoraProfileFormats {
                 it.value("short-id")?.let { id -> query["sid"] = id }
             }
         } else {
-            obj.only(*common, authKey, "tls", "transport", "flow")
+            obj.only(*common, *vmessKeys, authKey, "tls", "transport", "flow")
             val options = obj.getAsJsonObject("tls")
             tls = options?.flag("enabled", type == "hysteria2") ?: (type == "hysteria2")
             options?.let {
@@ -111,7 +147,8 @@ internal object NoraProfileFormats {
                 }
             }
         }
-        require(tls || (type == "vless" && query.keys == setOf("encryption")))
+        require(tls || (type == "vless" && query.keys == setOf("encryption")) ||
+            (type == "vmess" && query.isEmpty()))
         query["security"] = if ("pbk" in query) "reality" else if (tls) "tls" else "none"
         obj.value("flow")?.takeIf { it.isNotEmpty() }?.let {
             require(tls && type == "vless")
@@ -138,6 +175,31 @@ internal object NoraProfileFormats {
             }
             else -> error("Unsupported transport")
         }
+        if (type == "vmess") {
+            require("pbk" !in query)
+            val alterId = obj.get(if (clash) "alterId" else "alter_id")
+            require(alterId == null || alterId.asString == "0")
+            val method = obj.value(if (clash) "cipher" else "security") ?: "auto"
+            require(method in setOf("auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"))
+            val data = JsonObject().apply {
+                addProperty("v", "2")
+                addProperty("ps", obj.value(name) ?: type)
+                addProperty("add", host.removeSurrounding("[", "]"))
+                addProperty("port", port.toString())
+                addProperty("id", obj.required("uuid"))
+                addProperty("aid", "0")
+                addProperty("scy", method)
+                addProperty("net", network)
+                addProperty("type", if (network == "grpc") "gun" else "none")
+                addProperty("host", query["host"].orEmpty())
+                addProperty("path", (query["serviceName"] ?: query["path"]).orEmpty())
+                addProperty("tls", if (tls) "tls" else "")
+                addProperty("sni", query["sni"].orEmpty())
+                addProperty("fp", query["fp"].orEmpty())
+                addProperty("insecure", "0")
+            }
+            return "vmess://" + Base64.Default.encode(data.toString().encodeToByteArray())
+        }
         if (type == "hysteria2") {
             require(network == "tcp" && "pbk" !in query && "fp" !in query && !obj.has("transport") && !obj.has("network"))
             query["type"] = "hysteria"
@@ -162,7 +224,7 @@ internal object NoraProfileFormats {
             } else require(line.startsWith(" "))
             val target = requireNotNull(row)
             val k = field.substringBefore(':')
-            require(k.matches(Regex("[a-z-]+")) && !target.has(k))
+            require((k == "alterId" || k.matches(Regex("[a-z_-]+"))) && !target.has(k))
             val v = field.substringAfter(':', "").trim()
             require(v.isNotEmpty() && v.first() !in "&*!{}[]|>" && " #" !in v)
             when {
@@ -181,7 +243,7 @@ internal object NoraProfileFormats {
     // Leave native Xray JSON (outbounds with "protocol") and share links to upstream.
     // An unsupported provider list fails before any replacement of the cached group.
     fun subscriptionBody(body: String): String? {
-        val text = body.trim()
+        val text = body.trim().removePrefix("\uFEFF").trimStart()
         if (text.startsWith("proxies:")) return convert(text)
         if (!text.startsWith("{") || text.length > 65_536) return body
         val root = try { JsonParser.parseString(text).asJsonObject } catch (_: Exception) { return body }
@@ -194,11 +256,11 @@ internal object NoraProfileFormats {
     fun convert(text: String): String? = try {
         require(text.length <= 65_536)
         val root = if (text.startsWith("proxies:")) flatClash(text)
-            else JsonParser.parseString(text).asJsonObject
+            else checkedJson(text)
         val clash = root.has("proxies")
         val field = if (clash) "proxies" else "outbounds"
         root.only(field)
-        val rows = root.getAsJsonArray(field)
+        val rows = requireNotNull(root.getAsJsonArray(field))
         require(rows.size() in 1..512)
         rows.map { node(it.asJsonObject, clash) }.distinct().joinToString("\n")
             .also { require(it.length <= 65_536) }
