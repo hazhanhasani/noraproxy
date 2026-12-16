@@ -151,18 +151,27 @@ string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool
     });
 }
 var installed = WindowsUpdateService.CurrentVersion;
-Assert(installed == new Version(0, 1, 5), "Windows updater and application version must match.");
-Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.6"), installed)?.Version
-    == new Version(0, 1, 6), "Discover a newer Windows-only release.");
+var assemblyVersion = typeof(WindowsUpdateService).Assembly.GetName().Version!;
+Assert(installed == new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build),
+    "Windows updater and application version must match.");
+const string windowsUiRelease = "windows-preview-v0.1.6";
+Assert(WindowsUpdateService.FindLatest(Fixture(windowsUiRelease), new Version(0, 1, 5))?.Version
+    == new Version(0, 1, 6), "Existing Windows 0.1.5 installs must find the UI update.");
+Assert(WindowsUpdateService.FindLatest(Fixture($"windows-preview-v{installed}"), installed) is null,
+    "Never offer a reinstall of the current app version.");
+var nextVersion = new Version(installed.Major, installed.Minor, installed.Build + 1);
+var nextTag = $"windows-preview-v{nextVersion}";
+Assert(WindowsUpdateService.FindLatest(Fixture(nextTag), installed)?.Version == nextVersion,
+    "Discover a newer Windows-only release.");
 Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.1"), installed) is null,
     "Never downgrade.");
 Assert(WindowsUpdateService.FindLatest(Fixture("v1.0.0"), installed) is null,
     "Never install an Android APK as a Windows update.");
-Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.6", tampered: true), installed) is null,
+Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, tampered: true), installed) is null,
     "Reject a release asset that points away from the official GitHub repository.");
-Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.6", withHash: false), installed) is null,
+Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false), installed) is null,
     "Reject a release without an integrity manifest.");
-var official = WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.6"), installed)!;
+var official = WindowsUpdateService.FindLatest(Fixture(nextTag), installed)!;
 Assert(WindowsUpdateService.IsOfficialDownload(official), "Official release download locator.");
 var sha = new string('a', 64);
 Assert(WindowsUpdateService.ParseChecksum(sha + "  " + official.FileName + "\n",
