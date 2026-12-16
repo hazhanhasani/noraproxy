@@ -16,12 +16,19 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch("emulator-[0-9
 
 
 def adb(*args, binary=False):
-    try:
-        data = subprocess.check_output(["adb", "-s", SERIAL, *args], timeout=70)
-    except subprocess.CalledProcessError as error:
-        if not binary:
-            print(error.output.decode(errors="replace")[-1200:])
-        raise
+    prefix = ["adb", "-s", SERIAL]
+    read_only = args[0] == "exec-out" or args[:2] in (("shell", "dumpsys"), ("shell", "uiautomator"))
+    for attempt in range(3):
+        try:
+            data = subprocess.check_output([*prefix, *args], timeout=70, stderr=subprocess.PIPE)
+            break
+        except subprocess.CalledProcessError as error:
+            # Never log a dumpsys payload or a profile passed to am. Replay reads only.
+            if not read_only or attempt == 2 or (error.returncode != 255 and b"offline" not in error.stderr):
+                raise AssertionError("Android command failed during " + args[0]) from None
+            print("ADB interrupted a read, waiting for the same disposable emulator.")
+            subprocess.run([*prefix, "wait-for-device"], timeout=25, check=True)
+            time.sleep(1)
     return data if binary else data.decode().strip()
 
 
@@ -41,6 +48,8 @@ def screen():
     def label(node):
         if node.get("class") == "android.widget.EditText":
             return "android.widget.EditText"
+        if node.get("content-desc") in ("اتصال NoraProxy", "قطع اتصال NoraProxy"):
+            return node.get("content-desc")
         return node.get("text") or node.get("content-desc", "")
     return [(label(n), n.get("bounds")) for n in nodes.iter("node") if n.get("package") == APP]
 
