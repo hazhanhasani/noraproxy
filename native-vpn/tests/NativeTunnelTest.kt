@@ -185,6 +185,27 @@ class NativeTunnelTest {
         }
     }
 
+    @Test fun sshDnsHealthProbeIsAValidRecursiveAQuery() {
+        val packet = sshDnsProbePacket(0x1234)
+        assertEquals(29, packet.size)
+        assertEquals(0x12, packet[0].toInt() and 0xff)
+        assertEquals(0x34, packet[1].toInt() and 0xff)
+        assertEquals(1, packet[2].toInt() and 0xff)
+        assertEquals(1, packet[5].toInt() and 0xff)
+        assertEquals("example.com", packet.copyOfRange(13, 26).let { bytes ->
+            var offset = 0
+            buildString {
+                while (offset < bytes.size && bytes[offset].toInt() != 0) {
+                    val size = bytes[offset++].toInt() and 0xff
+                    if (isNotEmpty()) append('.')
+                    append(bytes.copyOfRange(offset, offset + size).decodeToString())
+                    offset += size
+                }
+            }
+        })
+        assertContentEquals(byteArrayOf(0, 1, 0, 1), packet.copyOfRange(25, 29))
+    }
+
     @Test fun noFalsePositiveAndBoundedRecovery() {
         assertFalse(TunnelState("id", Stage.STARTING).online)
         assertFalse(TunnelState("id", Stage.RECOVERING).online)
