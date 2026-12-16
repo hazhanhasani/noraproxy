@@ -1,0 +1,110 @@
+package com.v2ray.ang.ui.main
+
+import com.jcraft.jsch.ChannelDirectTCPIP
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.JSchException
+import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
+import com.jcraft.jsch.UserInfo
+import java.io.Closeable
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+
+internal class PinnedHost(private val expected: ByteArray) : HostKeyRepository {
+    var mismatch = false
+        private set
+    override fun check(host: String, key: ByteArray): Int {
+        mismatch = !MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(key))
+        return if (mismatch) HostKeyRepository.CHANGED else HostKeyRepository.OK
+    }
+    override fun getHostKey() = emptyArray<HostKey>()
+    override fun getHostKey(host: String?, type: String?) = getHostKey()
+    override fun getKnownHostsRepositoryID() = "Nora"
+    override fun add(hostkey: HostKey?, ui: UserInfo?) = throw UnsupportedOperationException()
+    override fun remove(host: String?, type: String?) = throw UnsupportedOperationException()
+    override fun remove(host: String?, type: String?, key: ByteArray?) = throw UnsupportedOperationException()
+}
+
+internal class SshSession(private val spec: SshSpec, private val protect: (Socket) -> Boolean) : Closeable {
+    private val client = JSch()
+    private val pinned = PinnedHost(spec.pin)
+    private var session: Session? = null
+    @Volatile private var socket: Socket? = null
+    val alive get() = session?.isConnected == true
+
+    companion object {
+        private fun loadKey(client: JSch, spec: SshSpec) {
+            val key = spec.key?.copyOf() ?: return
+            val pass = spec.passphrase?.encodeToByteArray()
+            try {
+                client.addIdentity("Nora", key, null, pass)
+                check(client.identityRepository.identities.single().isEncrypted.not())
+            } catch (_: Exception) {
+                throw ProfileError("کلید خصوصی SSH یا عبارت عبور آن معتبر نیست")
+            } finally {
+                key.fill(0)
+                pass?.fill(0)
+            }
+        }
+
+        fun checkKey(spec: SshSpec) {
+            val temp = JSch()
+            try { loadKey(temp, spec) } finally { temp.removeAllIdentity() }
+        }
+    }
+
+    fun connect() {
+        client.setHostKeyRepository(pinned)
+        loadKey(client, spec)
+        val ssh = client.getSession(spec.user, spec.host, spec.port)
+        session = ssh
+        ssh.setConfig("StrictHostKeyChecking", "yes")
+        ssh.setConfig("PreferredAuthentications", if (spec.key == null) "password" else "publickey")
+        spec.password?.let { ssh.setPassword(it.encodeToByteArray()) }
+        ssh.setSocketFactory(object : SocketFactory {
+            override fun createSocket(host: String, port: Int) = Socket().apply {
+                socket = this
+                if (!protect(this)) throw java.io.IOException()
+                connect(InetSocketAddress(host, port), 12_000)
+            }
+            override fun getInputStream(socket: Socket) = socket.getInputStream()
+            override fun getOutputStream(socket: Socket) = socket.getOutputStream()
+        })
+        ssh.serverAliveInterval = 20_000
+        ssh.serverAliveCountMax = 3
+        try {
+            ssh.connect(15_000)
+        } catch (e: JSchException) {
+            throw TunnelFailure(when {
+                pinned.mismatch -> Failure.HOST
+                e.cause is java.net.UnknownHostException -> Failure.DNS
+                e.message?.contains("Auth fail", true) == true -> Failure.AUTH
+                else -> Failure.NETWORK
+            })
+        }
+        try {
+            spec.local?.let { ssh.setPortForwardingL("127.0.0.1", it.listen, it.host, it.target) }
+            spec.remote?.let { ssh.setPortForwardingR("127.0.0.1", it.listen, it.host, it.target) }
+        } catch (_: JSchException) {
+            throw TunnelFailure(Failure.FORWARD)
+        }
+    }
+
+    fun channel(host: String, port: Int): ChannelDirectTCPIP {
+        val ch = checkNotNull(session).openChannel("direct-tcpip") as ChannelDirectTCPIP
+        ch.setHost(host)
+        ch.setPort(port)
+        ch.setOrgIPAddress("127.0.0.1")
+        ch.setOrgPort(0)
+        return ch
+    }
+
+    override fun close() {
+        runCatching { socket?.close() }
+        runCatching { session?.disconnect() }
+        runCatching { client.removeAllIdentity() }
+    }
+}

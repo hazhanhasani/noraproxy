@@ -1,0 +1,161 @@
+package com.v2ray.ang.ui.main
+
+import java.io.DataInputStream
+import java.net.Socket
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.KeyGenerator
+import kotlin.io.encoding.Base64
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+
+class NativeTunnelTest {
+    private fun random() = Base64.Default.encode(ByteArray(32).apply { SecureRandom().nextBytes(this) })
+    private val wire = """
+        [Interface]
+        PrivateKey = ${random()}
+        Address = 10.1.1.2/32, fd01::2/128
+        DNS = 10.1.1.1, fd01::1
+        MTU = 1420
+        [Peer]
+        PublicKey = ${random()}
+        Endpoint = example.org:51820
+        PersistentKeepalive = 25
+        AllowedIPs = 0.0.0.0/0
+        [Peer]
+        PublicKey = ${random()}
+        PresharedKey = ${random()}
+        Endpoint = [2001:db8::1]:51820
+        AllowedIPs = ::/0
+    """.trimIndent()
+
+    private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
+
+    @Test fun wireGuardAndLegacyRouting() {
+        val spec = TunnelProfiles.parse("\uFEFF# comment\n$wire") as WireSpec
+        assertEquals(2, spec.peerCount)
+        assertEquals(wire, TunnelProfiles.parse(wire.replace("\n", "\r\n")).text)
+        assertEquals("WireGuard", spec.toString())
+        listOf("wireguard://abc", "vless://example", "https://example.org/a", "proxies:\n  - example",
+            "{\"outbounds\":[]}").forEach { assertNull(TunnelProfiles.detect(it)) }
+        listOf("PostUp = run", "PublicKey = " + random(), "AllowedIPs = 10.0.0.1/33",
+            "[Interface]", "AllowedIPs = fd00::/-1").forEach { bad(wire + "\n" + it) }
+        bad(wire.replace("1420", "99999"))
+        bad(wire.replace("fd01::1", "invalid dns"))
+        bad(wire.replace("51820", "0"))
+        bad(wire.replace("PrivateKey", "NotPrivateKey"))
+        bad(wire.substringBefore("[Peer]"))
+    }
+
+    @Test fun sshPinAndEscapedCredentials() {
+        val material = byteArrayOf(8, 1, 15, 23)
+        val digest = MessageDigest.getInstance("SHA-256").digest(material)
+        val uri = "ssh://alice:p%40ss+a%3Ab@[2001:db8::2]:2222?hostkey=SHA256:" +
+            Base64.Default.encode(digest).trimEnd('=') + "&local=9090:example.org:443&remote=8080:127.0.0.1:8081"
+        val ssh = TunnelProfiles.parse(uri) as SshSpec
+        assertEquals("p@ss+a:b", ssh.password)
+        assertEquals(8081, ssh.remote?.target)
+        assertEquals(443, ssh.local?.target)
+        assertEquals(2222, ssh.port)
+        assertEquals("SSH", ssh.toString())
+        val repo = PinnedHost(ssh.pin)
+        assertEquals(com.jcraft.jsch.HostKeyRepository.OK, repo.check("host", material))
+        assertEquals(com.jcraft.jsch.HostKeyRepository.CHANGED, repo.check("host", material + 2))
+        bad(uri.substringBefore('?'))
+        bad(uri.replace("2222", "65536"))
+        bad(uri.replace("127.0.0.1", "example.org"))
+        bad(uri + "&dns=localhost")
+        bad(uri + "&key=AA==")
+        assertFalse(bad(uri + "&unknown=a").hint.contains("alice"))
+    }
+
+    @Test fun realPemAndUnsupportedOpenVpnOptions() {
+        val store = KeyStore.getInstance(KeyStore.getDefaultType())
+        java.io.File(System.getProperty("java.home"), "lib/security/cacerts").inputStream().use { store.load(it, null) }
+        val cert = store.aliases().asSequence().map { store.getCertificate(it) as java.security.cert.X509Certificate }
+            .first { runCatching { it.checkValidity() }.isSuccess }
+        val block = Base64.Default.encode(cert.encoded).chunked(64).joinToString("\n")
+        val vpn = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
+            "dhcp-option DNS 10.0.0.1\nroute 10.0.0.0 255.0.0.0\nroute-ipv6 fd00::/8\n" +
+            "auth-user-pass\n<ca>\n-----BEGIN CERTIFICATE-----\n$block\n-----END CERTIFICATE-----\n</ca>"
+        assertEquals(vpn, TunnelProfiles.parse(vpn).text)
+        assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
+        listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
+            "management localhost 9999", "key ../other", "proto bogus", "verb 8", "config more.conf").forEach {
+            assertFalse(bad(vpn + "\n" + it).hint.contains(it))
+        }
+        bad(vpn.replace("1194", "65536"))
+        bad(vpn.removeSuffix("</ca>"))
+        bad(vpn.replace("remote-cert-tls server", ""))
+        bad(vpn.replace(block, "not a certificate"))
+    }
+
+    @Test fun boundedInputDuplicateAndCipher() {
+        assertThrows(ProfileError::class.java) { TunnelProfiles.read(ByteArray(65537).inputStream()) }
+        assertThrows(Exception::class.java) { TunnelProfiles.read(byteArrayOf(-1).inputStream()) }
+        bad(wire + "\u0000more")
+        val spec = TunnelProfiles.parse(wire)
+        val row = TunnelRow("1", "Test", spec.kind)
+        val entry = SavedTunnel(row, spec.text, spec.identity)
+        val another = TunnelProfiles.parse("# comment\n$wire")
+        val copy = SavedTunnel(row.copy(id = "2"), another.text, another.identity)
+        assertThrows(ProfileError::class.java) { revisedProfiles(listOf(entry), copy) }
+        assertEquals(1, revisedProfiles(listOf(entry), entry).size)
+        val generator = KeyGenerator.getInstance("AES").apply { init(256) }
+        val key = generator.generateKey()
+        val cipher = ProfileCipher.seal(key, wire.encodeToByteArray())
+        assertFalse(cipher.contentEquals(ProfileCipher.seal(key, wire.encodeToByteArray())))
+        assertEquals(wire, ProfileCipher.open(key, cipher).decodeToString())
+        assertThrows(Exception::class.java) { ProfileCipher.open(generator.generateKey(), cipher) }
+        cipher[14] = (cipher[14] + 1).toByte()
+        assertThrows(Exception::class.java) { ProfileCipher.open(key, cipher) }
+    }
+
+    @Test fun noFalsePositiveAndBoundedRecovery() {
+        assertFalse(TunnelState("id", Stage.STARTING).online)
+        assertFalse(TunnelState("id", Stage.RECOVERING).online)
+        assertEquals(Signal.WAITING, Recovery.wireSignal(listOf(0), 1, 500000))
+        assertEquals(Signal.WAITING, Recovery.wireSignal(listOf(490000), 2, 500000))
+        assertEquals(Signal.RECONNECTING, Recovery.wireSignal(listOf(1), 1, 500000))
+        assertEquals(Signal.HEALTHY, Recovery.wireSignal(listOf(480000, 490000), 2, 500000))
+        assertNull(Recovery.delayMs(Failure.HOST, 0, false))
+        assertNull(Recovery.delayMs(Failure.AUTH, 0, false))
+        assertNull(Recovery.delayMs(Failure.NETWORK, 1, true))
+        assertEquals(3000L, Recovery.delayMs(Failure.NETWORK, 1, false))
+        assertNull(Recovery.delayMs(Failure.NETWORK, 4, false))
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "NORA_LOOPBACK_SSH", matches = ".+")
+    fun authenticatedLoopbackAndWrongPin() {
+        val uri = System.getenv("NORA_LOOPBACK_SSH")
+        val spec = TunnelProfiles.parse(uri) as SshSpec
+        require(spec.host == "127.0.0.1")
+        SshSession(spec) { true }.use { session ->
+            session.connect()
+            SshBridge(session, spec.dns).use { bridge ->
+                bridge.start()
+                Socket("127.0.0.1", bridge.port).use { socket ->
+                    socket.soTimeout = 5000
+                    val input = DataInputStream(socket.getInputStream())
+                    val out = socket.getOutputStream()
+                    out.write(byteArrayOf(5, 1, 2))
+                    assertEquals(0x0502, input.readUnsignedShort())
+                    out.write(byteArrayOf(1, 4) + "nora".encodeToByteArray() + bridge.token.length.toByte() + bridge.token.encodeToByteArray())
+                    assertEquals(0x0100, input.readUnsignedShort())
+                    out.write(byteArrayOf(5, 1, 0, 1, 127, 0, 0, 1, 30, 1))
+                    assertEquals(0x0500, input.readUnsignedShort())
+                    input.readFully(ByteArray(8))
+                    out.write("hello".encodeToByteArray())
+                    assertEquals("hello", ByteArray(5).also(input::readFully).decodeToString())
+                }
+            }
+        }
+        val wrong = TunnelProfiles.parse(uri.substringBefore("hostkey=") + "hostkey=SHA256:" + random()) as SshSpec
+        assertEquals(Failure.HOST, assertThrows(TunnelFailure::class.java) {
+            SshSession(wrong) { true }.use { it.connect() }
+        }.issue)
+    }
+}
