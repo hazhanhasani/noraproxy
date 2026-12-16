@@ -192,17 +192,16 @@ class NativeTunnelTest {
         assertEquals(0x34, packet[1].toInt() and 0xff)
         assertEquals(1, packet[2].toInt() and 0xff)
         assertEquals(1, packet[5].toInt() and 0xff)
-        assertEquals("example.com", packet.copyOfRange(13, 26).let { bytes ->
-            var offset = 0
-            buildString {
-                while (offset < bytes.size && bytes[offset].toInt() != 0) {
-                    val size = bytes[offset++].toInt() and 0xff
-                    if (isNotEmpty()) append('.')
-                    append(bytes.copyOfRange(offset, offset + size).decodeToString())
-                    offset += size
-                }
-            }
-        })
+        var offset = 12
+        val labels = mutableListOf<String>()
+        while (packet[offset].toInt() != 0) {
+            val size = packet[offset++].toInt() and 0xff
+            labels += packet.copyOfRange(offset, offset + size).decodeToString()
+            offset += size
+        }
+        offset++
+        assertEquals("example.com", labels.joinToString("."))
+        assertEquals(25, offset)
         assertArrayEquals(byteArrayOf(0, 1, 0, 1), packet.copyOfRange(25, 29))
     }
 
