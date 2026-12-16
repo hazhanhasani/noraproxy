@@ -79,21 +79,50 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
     private volatile bool online;
     private volatile bool authFailed;
     private volatile bool tlsFailed;
+    private string? configPath;
+
+    // OpenVPN's --config option takes a file path, not stdin. Keep a per-session,
+    // randomly named file under the current user's LocalAppData and remove it on teardown.
+    // The profile parser rejects external file references and scripts before this point.
+    internal static string CreateSessionConfig(string value)
+    {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NoraProxy", "sessions");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "NoraProxy-OpenVPN-" + Guid.NewGuid().ToString("N") + ".ovpn");
+        var bytes = new UTF8Encoding(false, true).GetBytes(value);
+        try
+        {
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
+                4096, FileOptions.WriteThrough);
+            stream.Write(bytes);
+            stream.Flush(true);
+            File.SetAttributes(path, FileAttributes.Hidden);
+            return path;
+        }
+        catch
+        {
+            try { File.Delete(path); } catch { }
+            throw;
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
 
     public async Task StartAsync(CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         var binary = InstalledClient.Require(@"OpenVPN\bin\openvpn.exe");
+        configPath = CreateSessionConfig(config);
         var name = @"Global\NoraExit-" + Guid.NewGuid().ToString("N");
         exit = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        process = new Process { StartInfo = InstalledClient.Command(binary, "--config", "stdin",
-            "--service", name, "0", "--verb", "3", "--script-security", "1") };
+        process = new Process { StartInfo = InstalledClient.Command(binary, "--config", configPath,
+            "--service", name, "0", "--verb", "3") };
         process.OutputDataReceived += ObserveMessage;
         process.ErrorDataReceived += ObserveMessage;
         if (!process.Start()) throw new TunnelError("شروع OpenVPN ممکن نیست.");
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        await process.StandardInput.WriteLineAsync(config.AsMemory(), cancellation);
-        process.StandardInput.Close();
+        await Task.CompletedTask;
     }
 
     private void ObserveMessage(object sender, DataReceivedEventArgs args)
@@ -131,7 +160,14 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
                 }
             }
         }
-        finally { process?.Dispose(); exit?.Dispose(); }
+        finally
+        {
+            process?.Dispose();
+            exit?.Dispose();
+            try { if (configPath != null && File.Exists(configPath)) File.Delete(configPath); }
+            catch { throw new TunnelError("پاک‌سازی فایل موقت کانفیگ OpenVPN انجام نشد."); }
+            configPath = null;
+        }
     }
 }
 
