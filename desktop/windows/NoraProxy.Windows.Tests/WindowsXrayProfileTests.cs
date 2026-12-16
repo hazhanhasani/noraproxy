@@ -17,6 +17,34 @@ internal static class WindowsXrayProfileTests
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
         var reality = $"vless://{id}@{host}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni={host}&fp=chrome&pbk="+new string('A', 42)+"E&sid=1234";
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(reality))!["outbounds"]![0]!["streamSettings"]!["realitySettings"]!["shortId"] == "1234");
+        static string Enc(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
+        string rawVMess = "{\"v\":\"2\",\"add\":\"edge.example.invalid\",\"port\":443,\"id\":\"" + id +
+            "\",\"aid\":0,\"net\":\"ws\",\"tls\":\"tls\",\"path\":\"/demo\",\"ps\":\"private-label\"}";
+        var vmess = "vmess://" + Enc(rawVMess);
+        var trojan = $"trojan://fixture%3Apassword@{host}:443?security=tls&type=ws&path=%2Fdemo";
+        var ss = "ss://" + Enc("aes-128-gcm:fixture") + $"@{host}:8388#Private";
+        var oldSs = "ss://" + Enc($"aes-128-gcm:fixture@{host}:8388");
+        foreach (var (link, protocol) in new[] { (vmess, "vmess"), (trojan, "trojan"), (ss, "shadowsocks"), (oldSs, "shadowsocks") })
+        {
+            var outbound = JsonNode.Parse(WindowsXrayProfile.BuildTun(link))!["outbounds"]!.AsArray().Single()!;
+            Assert((string?)outbound["protocol"] == protocol);
+            Assert(!outbound.ToJsonString().Contains("allowInsecure") && !outbound.ToJsonString().Contains("private-label"));
+        }
+        Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(trojan))!["outbounds"]![0]!["settings"]!["servers"]![0]!["password"] == "fixture:password");
+        Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(ss))!["outbounds"]![0]!["settings"]!["servers"]![0]!["method"] == "aes-128-gcm");
+        foreach (var bad in new[] {
+            "vmess://" + Enc(rawVMess.Replace("\"aid\":0", "\"aid\":32")),
+            "vmess://" + Enc(rawVMess.Replace("\"aid\":0", "\"aid\":0,\"routing\":\"injection\"")),
+            "vmess://" + Enc(rawVMess.Replace("\"tls\":\"tls\"", "\"tls\":\"none\"")),
+            trojan + "&allowInsecure=1", trojan.Replace("security=tls", "security=none"),
+            ss.Replace("#Private", "?plugin=unsafe#Private"),
+            "ss://" + Enc("rc4-md5:fixture") + $"@{host}:8388",
+            "ss://" + Enc("aes-128-gcm:fixture") + $"@evil@{host}:8388"
+        })
+        {
+            try { WindowsXrayProfile.BuildTun(bad); throw new Exception("Accepted unsafe or unsupported input"); }
+            catch (ArgumentException ex) { Assert(!ex.Message.Contains(host)); }
+        }
         foreach (var invalid in new[] { sample.Replace("security=tls", "security=none"), sample.Replace("sni=", "allowInsecure=1&sni="), sample.Replace("type=ws", "type=grpc"), sample.Replace("type=ws", "type=ws&type=tcp"), sample.Replace(id, "not-a-valid-uuid") })
         {
             try { WindowsXrayProfile.BuildTun(invalid); throw new Exception("Accepted unsupported input"); }

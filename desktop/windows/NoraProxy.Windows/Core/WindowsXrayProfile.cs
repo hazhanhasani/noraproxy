@@ -5,20 +5,31 @@ using System.Text.Json.Nodes;
 namespace NoraProxy.Windows.Core;
 
 /// <summary>Builds one supported outbound without accepting arbitrary executable or routing settings.</summary>
-internal static class WindowsXrayProfile
+internal static partial class WindowsXrayProfile
 {
     internal const string CoreVersion = "26.11.9";
 
     internal static string BuildTun(string shareLink)
     {
-        if (shareLink.Length > 8192 || shareLink.Any(char.IsControl) ||
-            !Uri.TryCreate(shareLink, UriKind.Absolute, out var uri) ||
-            !uri.Scheme.Equals("vless", StringComparison.OrdinalIgnoreCase) ||
-            !Guid.TryParseExact(uri.UserInfo, "D", out var id) || id == Guid.Empty ||
+        if (shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
+        if (shareLink.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
+            return BuildConfig(BuildVMess(shareLink[8..]));
+        if (shareLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
+            return BuildConfig(BuildShadowsocks(shareLink[5..]));
+        return BuildConfig(BuildTlsOutbound(shareLink));
+    }
+
+    private static JsonObject BuildTlsOutbound(string shareLink)
+    {
+        if (!Uri.TryCreate(shareLink, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("vless" or "trojan") ||
             uri.Port is < 1 or > 65535 || uri.HostNameType == UriHostNameType.Unknown ||
             uri.Host.Length == 0 || uri.AbsolutePath is not ("" or "/"))
             throw Invalid();
 
+        bool trojan = uri.Scheme == "trojan";
+        var id = trojan ? Guid.Empty : UserId(uri.UserInfo);
+        string password = trojan ? Secret(Uri.UnescapeDataString(uri.UserInfo)) : "";
         var query = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var item in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -28,13 +39,14 @@ internal static class WindowsXrayProfile
             if (value.Any(char.IsControl) || !query.TryAdd(parts[0], value)) throw Invalid();
         }
         string Option(string key, string fallback = "") => query.Remove(key, out var value) ? value : fallback;
-        string security = Option("security"), transport = Option("type", "tcp");
+        string security = Option("security", trojan ? "tls" : ""), transport = Option("type", "tcp");
         if (Option("encryption", "none") != "none" || security is not ("tls" or "reality") ||
+            (trojan && security != "tls") ||
             transport is not ("tcp" or "raw" or "ws") || (transport == "ws" && security == "reality"))
             throw Invalid();
         bool ws = transport == "ws";
         string flow = Option("flow");
-        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws)) throw Invalid();
+        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || trojan)) throw Invalid();
 
         string sni = Option("sni", security == "tls" ? uri.IdnHost : "");
         if (!Host(sni)) throw Invalid();
@@ -80,14 +92,21 @@ internal static class WindowsXrayProfile
         }
         if (query.Count != 0) throw Invalid();
 
+        if (trojan)
+            return ServerOutbound("trojan", "password", password, uri, stream);
+
         var user = new JsonObject { ["id"] = id.ToString("D"), ["encryption"] = "none" };
         if (flow.Length > 0) user["flow"] = flow;
-        var outbound = new JsonObject {
+        return new JsonObject {
             ["protocol"] = "vless", ["tag"] = "vpn", ["streamSettings"] = stream,
             ["settings"] = new JsonObject { ["vnext"] = new JsonArray(new JsonObject {
                 ["address"] = uri.IdnHost.Trim('[', ']'), ["port"] = uri.Port, ["users"] = new JsonArray(user)
             }) }
         };
+    }
+
+    private static string BuildConfig(JsonObject outbound)
+    {
         // DNS packets from the Windows adapter are routed through this outbound, not a direct fallback.
         var tun = new {
             tag = "nora-tun", port = 0, protocol = "tun",
@@ -111,5 +130,5 @@ internal static class WindowsXrayProfile
         (Uri.CheckHostName(value) == UriHostNameType.Dns || IPAddress.TryParse(value, out _));
 
     private static ArgumentException Invalid() =>
-        new("کانفیگ VLESS یا تنظیمات انتقال آن در موتور ویندوز پشتیبانی نمی‌شود.");
+        new("کانفیگ Xray یا تنظیمات انتقال آن در موتور ویندوز پشتیبانی نمی‌شود.");
 }
