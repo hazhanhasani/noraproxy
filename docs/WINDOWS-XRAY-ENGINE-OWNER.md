@@ -15,3 +15,15 @@ not enabled by this step. Verify licenses and preserve their notices in the
 installer. An installer-supplied helper digest and a protected install location
 are both required before privileged launch; a mutable sidecar digest is not
 a substitute.
+
+The broker and desktop client now compile separately. The client requests
+Windows consent only for the broker in the protected Program Files path; it
+neither elevates the GUI nor moves profile data through command-line arguments.
+Both sides pin the pipe peer PID, the broker checks the pipe owner is the same
+Windows user, and only a bounded share link (not arbitrary engine JSON) crosses
+the pipe. The broker builds the configuration itself and owns its helper until
+stop or parent EOF. Runtime binaries and ancestor ACLs are checked before use.
+The installer does not install or activate the broker yet. Current tests include
+framing and standalone broker rejection of missing parameters; interactive UAC,
+setup ACL inheritance, mode-aware connected status and routing recovery still
+need a separate installed Windows test.

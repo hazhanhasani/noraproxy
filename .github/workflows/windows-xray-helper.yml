@@ -6,12 +6,14 @@ on:
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - '.github/workflows/windows-xray-helper.yml'
 
@@ -126,6 +128,20 @@ jobs:
           & 'desktop/windows/xray-helper/stage_runtime_windows.ps1' `
              -BuiltRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-test') `
              -StageDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-stage')
+      - name: Build the separate broker with the tested helper identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $env:RUNNER_TEMP 'nora-xray-stage'
+          $helper = Join-Path $stage 'nora-xray-helper.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $helper).Hash.ToLowerInvariant()
+          $broker = Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build'
+          dotnet publish desktop/windows/NoraProxy.TunnelBroker/NoraProxy.TunnelBroker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:NoraXrayHelperSha256=$hash" -o $broker
+          if (!(Test-Path (Join-Path $broker 'NoraProxy.TunnelBroker.exe'))) { throw 'Broker output missing.' }
+          # A default invocation must never start an engine or prompt for UAC.
+          $p = Start-Process -FilePath (Join-Path $broker 'NoraProxy.TunnelBroker.exe') -Wait -PassThru
+          if ($p.ExitCode -ne 2) { throw 'Broker did not reject the missing session parameters.' }
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:

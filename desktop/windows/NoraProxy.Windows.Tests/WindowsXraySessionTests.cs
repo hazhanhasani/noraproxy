@@ -7,6 +7,25 @@ internal static class WindowsXraySessionTests
 {
     internal static async Task RunAsync()
     {
+        string name = WindowsXrayBrokerProtocol.CreatePipeName();
+        if (!WindowsXrayBrokerProtocol.AllowedPipeName(name) ||
+            WindowsXrayBrokerProtocol.AllowedPipeName(name + "A") ||
+            WindowsXrayBrokerProtocol.AllowedPipeName("remote/pipe/foreign") ||
+            WindowsXrayBrokerProtocol.AllowedPipeName("NoraProxy-Tun-" + new string('G', 48)))
+            throw new Exception("Broker must accept only its local random-name format.");
+        const string link = "vless://11111111-1111-4111-8111-111111111111@edge.example.invalid:443?security=tls";
+        using var broker = new MemoryStream();
+        await WindowsXrayBrokerProtocol.WriteShareAsync(broker, link, CancellationToken.None);
+        broker.Position = 0;
+        if (await WindowsXrayBrokerProtocol.ReadShareAsync(broker, CancellationToken.None) != link)
+            throw new Exception("Broker profile framing changed data.");
+        try
+        {
+            await WindowsXrayBrokerProtocol.ReadShareAsync(new MemoryStream([0xff, 0xff, 0xff, 0xff]), CancellationToken.None);
+            throw new Exception("Accepted negative broker length.");
+        }
+        catch (InvalidDataException) { }
+
         const string payload = """{"tag":"نورا"}""";
         using var pipe = new MemoryStream();
         await WindowsXraySession.WriteProfileAsync(pipe, payload, CancellationToken.None);
