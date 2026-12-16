@@ -160,8 +160,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             title = { Text("اتصال به " + row.name) }, text = { Text(info ?: "در حال بررسی") },
             confirmButton = { TextButton(enabled = info != null && !status.active, onClick = {
                 controls.confirming = null
-                grants = 0
-                awaiting = false
+                // Keep the in-flight result bound to its original attempt. Reserving creates a fresh grant budget.
                 NativeSession.reserve(row.id)
             }) { Text("اتصال") } },
             dismissButton = { TextButton(onClick = { controls.confirming = null }) { Text("لغو") } })
