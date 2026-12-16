@@ -1,6 +1,8 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+WindowsXrayProfileTests.Run();
+
 static void Assert(bool value, string message)
 {
     if (!value) throw new Exception(message);
