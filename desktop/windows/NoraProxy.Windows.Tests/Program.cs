@@ -1,6 +1,14 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+if (args is ["--xray-owner-smoke", string testDirectory])
+{
+    await WindowsXraySessionTests.SmokeAsync(testDirectory);
+    return;
+}
+WindowsXrayProfileTests.Run();
+await WindowsXraySessionTests.RunAsync();
+
 static void Assert(bool value, string message)
 {
     if (!value) throw new Exception(message);
