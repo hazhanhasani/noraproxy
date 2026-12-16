@@ -10,7 +10,7 @@ static void Reject(string input)
 {
     try { SubscriptionImport.Parse(input); }
     catch (ArgumentException) { return; }
-    throw new Exception($"Invalid import was accepted: {input[..Math.Min(16, input.Length)]}");
+    throw new Exception("Invalid import was accepted");
 }
 
 var parsed = SubscriptionImport.Parse(
@@ -30,17 +30,99 @@ Reject("bad input");
 Reject(new string('a', 65_537));
 Assert(!new UnavailableVpnEngine().IsAvailable, "Unimplemented engine must fail closed");
 
+// Disposable values only. Test failures must not print configuration snippets.
+static string MakeKey() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}\nDNS=10.10.0.1\nMTU=1400\n" +
+    $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
+    $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
+var native = SubscriptionImport.Parse(wg).Single();
+Assert(native.CanTunnel && native.Kind == "wireguard" && native.Value == wg && !native.ToString().Contains("PrivateKey"),
+    "Windows WireGuard multi-peer roundtrip or redaction failed");
+Reject(wg + "\nPostUp=untrusted");
+Reject(wg.Replace("1400", "99999"));
+Reject(wg.Replace("::/0", "::/129"));
+Reject(wg.Replace("10.10.0.1", "invalid address"));
+Reject(wg.Replace("PublicKey", "Unsupported"));
+var ssh = $"ssh://u:PRIVATE@example.org:2222?hostkey=SHA256:{MakeKey().TrimEnd('=')}&local=8080:example.org:443";
+var sshEntry = SubscriptionImport.Parse(ssh).Single();
+Assert(sshEntry.CanTunnel && sshEntry.Kind == "ssh" && !sshEntry.ToString().Contains("PRIVATE"), "SSH redaction");
+Reject(ssh.Split('?')[0]);
+Reject(ssh.Replace("2222", "99999"));
+Reject(ssh + "&remote=2222:external.example:22");
+Reject(ssh + "&command=invalid");
+using var rsa = System.Security.Cryptography.RSA.Create(2048);
+var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+    "CN=fixture", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256,
+    System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+using var ca = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
+    "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
+var open = SubscriptionImport.Parse(inline).Single();
+Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+// OpenVPN --config consumes a file path; it does not read its config from stdin.
+// Verify the session-scoped handoff is complete and stays under the current user's data folder.
+var sessionConfig = WindowsOpenVpn.CreateSessionConfig(inline);
+try
+{
+    var expectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "NoraProxy", "sessions") + Path.DirectorySeparatorChar;
+    Assert(sessionConfig.StartsWith(expectedRoot, StringComparison.OrdinalIgnoreCase),
+        "OpenVPN session config escaped the per-user session directory");
+    Assert(File.ReadAllText(sessionConfig) == inline, "OpenVPN session config was truncated or changed");
+}
+finally { File.Delete(sessionConfig); }
+Assert(SubscriptionImport.Parse(inline.Replace("1194 udp", "443 tcp-client")).Single().Kind == "openvpn", "OpenVPN TCP");
+Reject(inline + "\nup bad");
+Reject(inline + "\nmanagement localhost 55");
+Reject(inline + "\nkey other.pem");
+Reject(inline + "\nscript-security 2");
+Reject(inline + "\nroute-ipv6 fd00::/8 invalid");
+Reject(inline + "\nroute 10.1.0.0 255.255.0.0 invalid");
+Reject(inline + "\n<tls-auth>\ninvalid\n</tls-auth>");
+Reject(inline.Replace("remote-cert-tls server", ""));
+Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Preview Xray routes stay offline");
+
+if (Environment.GetEnvironmentVariable("NORA_LOOPBACK_SSH") is string uri)
+{
+    Assert(new Uri(uri).Host == "127.0.0.1", "Integration tests may only use loopback");
+    using var timeout = new CancellationTokenSource(15000);
+    await using (var engine = new WindowsSsh(uri))
+    {
+        await engine.StartAsync(timeout.Token);
+        Assert(await engine.ObserveAsync(timeout.Token) != null, "SSH server was not ready");
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", engine.ProxyPort, timeout.Token);
+        using var stream = tcp.GetStream();
+        stream.ReadTimeout = 5000;
+        stream.Write([5,1,0]);
+        Assert(stream.ReadByte() == 5 && stream.ReadByte() == 0, "SOCKS negotiation");
+        stream.Write([5,1,0,1,127,0,0,1,30,1]);
+        var result = new byte[10];
+        stream.ReadExactly(result);
+        Assert(result[1] == 0, "SOCKS forwarding");
+        stream.Write("hello"u8);
+        stream.ReadExactly(result.AsSpan(0,5));
+        Assert("hello"u8.SequenceEqual(result.AsSpan(0,5)), "SOCKS echo");
+    }
+    var changed = uri.Split("hostkey=")[0] + "hostkey=SHA256:" + MakeKey();
+    await using var wrong = new WindowsSsh(changed);
+    bool mismatch = false;
+    try { await wrong.StartAsync(timeout.Token); }
+    catch (TunnelError error) when (error.Message.Contains("اثر انگشت")) { mismatch = true; }
+    Assert(mismatch, "Wrong SSH fingerprint was accepted");
+}
+
 var folder = Path.Combine(Path.GetTempPath(), "noraproxy-test-" + Guid.NewGuid().ToString("N"));
 try
 {
     var path = Path.Combine(folder, "profiles.dpapi");
     var store = new UserSecretStore(path);
     Assert(store.Load().Count == 0, "New local encrypted store must be empty");
-    store.Save(parsed);
+    store.Save(parsed.Concat([native, sshEntry, open]));
     var ciphertext = File.ReadAllBytes(path);
     Assert(!Encoding.UTF8.GetString(ciphertext).Contains("PRIVATE"), "Subscription token exposed in disk bytes");
     var restored = store.Load();
-    Assert(restored.Count == 3 && restored[0].Value.Contains("PRIVATE"), "DPAPI roundtrip failed");
+    Assert(restored.Count == 6 && restored[0].Value.Contains("PRIVATE") && restored[3].Value == wg && restored[4].Value == ssh, "DPAPI roundtrip failed");
     ciphertext[^1] ^= 0x7f;
     File.WriteAllBytes(path, ciphertext);
     var tamperRejected = false;

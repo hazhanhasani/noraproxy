@@ -16,12 +16,19 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch("emulator-[0-9
 
 
 def adb(*args, binary=False):
-    try:
-        data = subprocess.check_output(["adb", "-s", SERIAL, *args], timeout=70)
-    except subprocess.CalledProcessError as error:
-        if not binary:
-            print(error.output.decode(errors="replace")[-1200:])
-        raise
+    prefix = ["adb", "-s", SERIAL]
+    read_only = args[0] == "exec-out" or args[:2] in (("shell", "dumpsys"), ("shell", "uiautomator"))
+    for attempt in range(3):
+        try:
+            data = subprocess.check_output([*prefix, *args], timeout=70, stderr=subprocess.PIPE)
+            break
+        except subprocess.CalledProcessError as error:
+            # Never log a dumpsys payload or a profile passed to am. Replay reads only.
+            if not read_only or attempt == 2 or (error.returncode != 255 and b"offline" not in error.stderr):
+                raise AssertionError("Android command failed during " + args[0]) from None
+            print("ADB interrupted a read, waiting for the same disposable emulator.")
+            subprocess.run([*prefix, "wait-for-device"], timeout=25, check=True)
+            time.sleep(1)
     return data if binary else data.decode().strip()
 
 
@@ -29,7 +36,7 @@ def capture(name):
     (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
-def screen():
+def screen(include_system=False):
     for attempt in range(3):
         status = adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
         if "dumped" in status.lower():
@@ -41,8 +48,11 @@ def screen():
     def label(node):
         if node.get("class") == "android.widget.EditText":
             return "android.widget.EditText"
+        if node.get("content-desc") in ("اتصال NoraProxy", "قطع اتصال NoraProxy"):
+            return node.get("content-desc")
         return node.get("text") or node.get("content-desc", "")
-    return [(label(n), n.get("bounds")) for n in nodes.iter("node") if n.get("package") == APP]
+    return [(label(n), n.get("bounds")) for n in nodes.iter("node")
+            if include_system or n.get("package") == APP]
 
 
 def find(text, tap=False):
@@ -99,6 +109,66 @@ def reveal_update():
         adb("shell", "input", "swipe", x, start, x, end, "400")
         time.sleep(1)
     find("به‌روزرسانی برنامه", tap=True)
+
+
+def native_profile_check():
+    # Keep airplane mode on. This intentionally unusable loopback profile never receives VPN consent.
+    # No real keys, imported files, clipboard content, screenshots of secrets or server traffic.
+    import base64
+    import secrets
+    pin = base64.b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+    sample = "ssh://example:offline@127.0.0.1:2222?hostkey=SHA256:" + pin
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "wm", "size", "1080x2340")
+    for _ in range(2):
+        adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
+            "-a", "android.intent.action.SEND", "-t", "text/plain", "--es", "android.intent.extra.TEXT", sample)
+        find("وارد کردن", tap=True)
+        time.sleep(2)
+        find("انتخاب لوکیشن")
+        adb("shell", "am", "force-stop", APP)
+    launch()
+    find("انتخاب لوکیشن", tap=True)
+    nodes = find("SSH · ")
+    profiles = [label for label, _ in nodes if re.fullmatch(r"SSH · [0-9a-f]{6}", label)]
+    assert len(profiles) == 1, "Duplicate or missing profile after process recreation"
+    data = adb("exec-out", "run-as", APP, "cat", "no_backup/nora-tunnels.v1", binary=True)
+    assert len(data) > 28 and b"example:offline" not in data and pin.encode() not in data
+    find("انتخاب", tap=True)
+    def tap_exact(*labels):
+        for attempt in range(5):
+            for label, bounds in screen():
+                if label in labels:
+                    x, y, u, v = map(int, re.findall(r"\d+", bounds))
+                    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                    time.sleep(.8)
+                    return
+            time.sleep(.6)
+        raise AssertionError("Native power or confirmation control missing")
+    tap_exact("اتصال NoraProxy", "اتصال")
+    find("اتصال به SSH")
+    # Tap the app confirmation, then explicitly decline Android's system VPN prompt.
+    tap_exact("اتصال")
+    time.sleep(2)
+    # Android's system VPN consent dialog is outside the app package. Back is
+    # not reliable on every emulator image; explicitly tap its visible Cancel button.
+    cancelled = False
+    for _ in range(6):
+        nodes = screen(include_system=True)
+        for label, bounds in nodes:
+            if label.strip().lower() in ("cancel", "لغو", "عدم اجازه"):
+                x, y, u, v = map(int, bounds.replace("][", ",").strip("[]").split(","))
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                cancelled = True
+                break
+        if cancelled:
+            break
+        time.sleep(.5)
+    assert cancelled, "Android VPN consent dialog did not expose a cancel control"
+    time.sleep(1)
+    nodes = find("مجوز اتصال صادر نشد")
+    assert not any("سرویس روشن است" in label for label, _ in nodes)
+    print("Native share, duplicate, encrypted vault, process recreation and denied VPN permission passed.")
 
 
 def run():
@@ -168,6 +238,7 @@ def run():
     find("افزودن اشتراک یا کانفیگ")
     capture("10-compact-import")
     print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
+    native_profile_check()
 
 
 try:

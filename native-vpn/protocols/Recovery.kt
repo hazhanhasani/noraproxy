@@ -1,0 +1,59 @@
+package com.v2ray.ang.ui.main
+
+internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
+    PERMISSION("مجوز اتصال صادر نشد"),
+    BUSY("ابتدا اتصال قبلی را قطع کنید"),
+    VAULT("خواندن پروفایل رمزگذاری‌شده ممکن نیست"),
+    AUTH("نام کاربری، رمز عبور یا کلید پذیرفته نشد"),
+    HOST("اثر انگشت SSH با سرور مطابقت ندارد"),
+    FORWARD("انتقال پورت در دسترس نیست"),
+    OPENVPN("نسخه معتبر OpenVPN for Android از F-Droid لازم است"),
+    TLS("گواهی یا تنظیمات TLS پذیرفته نشد"),
+    NETWORK("ارتباط شبکه قطع شد", true),
+    DNS("پاسخی از DNS دریافت نشد", true),
+    TIMEOUT("زمان تأیید اتصال تمام شد", true),
+    PEER("تبادل کلید WireGuard تأیید نشد", true),
+    ENGINE("راه‌اندازی تونل انجام نشد"),
+    LOST("ارتباط تونل قطع شد", true),
+    STOP("قطع اتصال تأیید نشد. وضعیت VPN را در اندروید بررسی کنید")
+}
+internal class TunnelFailure(val issue: Failure) : Exception(issue.name)
+internal enum class Signal { WAITING, HEALTHY, RECONNECTING, DOWN }
+internal enum class Stage { IDLE, AUTHORIZING, STARTING, ONLINE, RECOVERING, STOPPING, FAILED }
+internal data class TunnelState(
+    val id: String? = null, val stage: Stage = Stage.IDLE, val issue: Failure? = null, val since: Long? = null
+) {
+    val active get() = id != null && stage !in listOf(Stage.IDLE, Stage.FAILED)
+    val online get() = stage == Stage.ONLINE
+
+    fun reserveFor(next: String) = if (active) null else TunnelState(next, Stage.AUTHORIZING)
+
+    // A previous engine must never advance a replacement profile or resurrect a stopped session.
+    fun advance(next: TunnelState): TunnelState {
+        if (id == null || next.id != id || !active) return this
+        val allowed = when (stage) {
+            Stage.AUTHORIZING -> next.stage == Stage.STARTING || next.stage == Stage.FAILED
+            Stage.STARTING, Stage.RECOVERING, Stage.ONLINE ->
+                next.stage == Stage.ONLINE || next.stage == Stage.RECOVERING || next.stage == Stage.STOPPING
+            else -> false
+        }
+        return if (allowed) next else this
+    }
+
+    fun finishFor(owner: String, reason: Failure?) = when {
+        id != owner || !active -> this
+        reason == null -> TunnelState()
+        else -> TunnelState(owner, Stage.FAILED, reason)
+    }
+}
+
+internal object Recovery {
+    fun delayMs(reason: Failure, attempts: Int, stopping: Boolean): Long? =
+        if (stopping || !reason.retry || attempts !in 0..3) null else 1500L shl attempts
+
+    fun wireSignal(handshakes: List<Long>, expected: Int, now: Long): Signal = when {
+        expected < 1 || handshakes.size != expected || handshakes.any { it <= 0L } -> Signal.WAITING
+        handshakes.any { now - it !in 0L..180_000L } -> Signal.RECONNECTING
+        else -> Signal.HEALTHY
+    }
+}

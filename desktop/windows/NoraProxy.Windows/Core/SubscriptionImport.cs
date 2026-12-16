@@ -15,6 +15,15 @@ public static class SubscriptionImport
         if (input.Length > 65_536)
             throw new ArgumentException("متن ورودی بیش از حد طولانی است.");
 
+        var text = input.TrimStart('\uFEFF').Replace("\r\n", "\n").Trim();
+        if (NativeProfile.Detect(text) is { } native)
+        {
+            NativeProfile.Validate(native, text);
+            var id = Guid.NewGuid();
+            var title = native switch { "openvpn" => "OpenVPN", "wireguard" => "WireGuard", _ => "SSH" };
+            return [new SubscriptionEntry(id, native, title + " · " + id.ToString("N")[..6], text, DateTimeOffset.UtcNow)];
+        }
+
         var lines = input.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length > 500)
             throw new ArgumentException("در هر بار حداکثر ۵۰۰ ورودی پشتیبانی می‌شود.");

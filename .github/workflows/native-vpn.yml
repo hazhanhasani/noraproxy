@@ -350,6 +350,15 @@ jobs:
         working-directory: upstream/V2rayNG
         run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest
 
+      - name: Exercise SSH password and key tunnels against a disposable loopback server
+        working-directory: upstream/V2rayNG
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'paramiko==5.1.0'
+          python3 "$GITHUB_WORKSPACE/tests/ssh_loopback.py" ./gradlew --no-daemon \
+            :app:testPlaystoreDebugUnitTest --tests '*NativeTunnelTest*' --rerun-tasks
+
       - name: Verify trusted debug APK uses permanent production certificate
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         shell: bash

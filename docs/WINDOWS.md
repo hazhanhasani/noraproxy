@@ -1,126 +1,63 @@
-# NoraProxy for Windows — bootstrap
+# NoraProxy for Windows — multi-protocol preview
 
 ## Current status
 
-This folder introduces a **native Windows WPF desktop application** using .NET 10
-LTS and a dedicated Windows CI runner. It is **NOT yet a VPN client**. The
-Connect button is intentionally disabled until a tested native Windows tunnel
-is available. No fake server list, fake delay or fake Connected status.
+The native WPF client now has working connection engines for **SSH, OpenVPN and WireGuard**. This is a Windows x64 preview, not yet a signed public release. The Android app, Android signing and Android release pipeline remain separate.
 
-The Windows client is a separate product target. Android's Java/Kotlin UI,
-`VpnService`, `libv2ray.aar`, and Android-specific TUN device cannot be copied
-into an EXE. Existing Android builds and signing remain unchanged.
+The three protocols do not have identical routing semantics:
 
-## What the preview does
+- **SSH:** establishes a pinned SSH session and a local SOCKS5 proxy on 127.0.0.1 with a dynamically assigned port. It supports TCP forwarding and configured local/remote port forwards. It does **not** capture all Windows traffic, route UDP, or install a TUN adapter. Applications must explicitly use the displayed SOCKS5 endpoint.
+- **OpenVPN:** invokes the official OpenVPN Community executable installed at %ProgramFiles%\\OpenVPN\\bin\\openvpn.exe. The app validates the inline profile, starts the official client and monitors its actual initialization, authentication and TLS state. Administrative rights are required.
+- **WireGuard:** uses the official WireGuard for Windows manager and wg.exe under %ProgramFiles%\\WireGuard. A temporary configuration is handed to the manager's protected configuration directory for DPAPI conversion, then a tunnel service is installed and peer handshakes are monitored. Administrative rights are required.
 
-- Persian RTL dark desktop navigation (Home, Locations, Subscriptions, Settings).
-- Offline import of per-user HTTPS subscription URLs and raw VLESS, VMess,
-  Trojan, Shadowsocks, Hysteria2 and TUIC share URIs (one per line).
-- Reject unknown/insecure link schemes; no network downloads or core execution.
-- Store imported bearer URLs and credentials in Windows user-scoped DPAPI
-  encrypted storage under `%LOCALAPPDATA%\NoraProxy\profiles.dpapi`.
-  The UI deliberately hides raw share links after importing them.
-- Fail closed on a corrupted/unreadable encrypted profile rather than silently
-  overwriting it. Imports are committed to storage before the UI confirms them.
-- Run Windows-only smoke/integration tests and produce a portable, unsigned,
-  self-contained `win-x64` preview ZIP as a **GitHub Actions artifact**, not an
-  official signed release or Telegram update.
+OpenVPN and WireGuard route according to their own validated profile directives and installed official clients. SSH remains an application-level TCP proxy; it must never be described as a system-wide VPN.
+
+## What is implemented
+
+- Persian RTL WPF interface with Home, Locations, Subscriptions and Settings.
+- Offline import and protected DPAPI storage for supported share links and native profiles.
+- Bounded parsers for SSH, OpenVPN and WireGuard. Unknown directives, shell hooks, plugins, management endpoints, arbitrary file references and unsupported options fail closed.
+- SSH host-key SHA-256 pinning, password or private-key authentication, local and remote TCP port forwarding, local SOCKS5, bounded connection recovery and cleanup.
+- OpenVPN profile validation, inline certificate/key/auth blocks, isolated temporary config/log files, official-client signature verification, process lifecycle monitoring and cleanup.
+- WireGuard multi-peer validation, official-manager handoff, protected configuration conversion, service lifecycle management and handshake-based health checks.
+- No fake connected state: the app reports success only after protocol-specific runtime evidence is observed.
+- Windows x64 portable ZIP and per-user Inno Setup installer artifacts. The installer itself is unsigned and is not an Android OTA release.
+
+## Required software and privileges
+
+1. Install the official **OpenVPN Community** Windows client for OpenVPN profiles.
+2. Install the official **WireGuard for Windows** client for WireGuard profiles.
+3. Run NoraProxy elevated when connecting OpenVPN or WireGuard profiles; the installed services and routes require administrator privileges.
+4. SSH does not require either client above. It exposes a local SOCKS5 TCP endpoint; configure the target application to use that endpoint.
+
+NoraProxy checks the installed executable's Windows Authenticode trust before invoking it. It does not download VPN executables, run arbitrary profile scripts, or accept untrusted command paths.
+
+## Profile constraints
+
+- Maximum profile size is 64 KiB.
+- SSH requires a SHA-256 host-key fingerprint supplied by the server administrator. Never disable host-key validation to make a connection work.
+- OpenVPN requires a supported client profile with inline certificate/key/authentication material. External file paths must be resolved and embedded by the user before import. Scripts, plugins, management interfaces and arbitrary file references are rejected.
+- WireGuard accepts standard interface/peer keys, addresses, DNS, MTU, endpoint, allowed IPs and keepalive fields. Unsupported directives are rejected.
+- SSH UDP forwarding is not implemented. DNS through the SSH bridge is carried over its authenticated TCP channel; arbitrary UDP application traffic is not tunneled.
+
+## Verification
+
+The CI pipeline builds the WPF app, runs import/parser, DPAPI tamper-detection and updater tests, publishes the portable executable, builds the installer, and smoke-tests install/uninstall. A disposable in-process SSH server exercises password and private-key authentication, host-key pinning and SOCKS forwarding on both Android and Windows CI.
+
+The CI does not have the user's private VPN endpoints. End-to-end interoperability against a real OpenVPN or WireGuard provider, ISP-specific routing/DNS behavior, sleep/wake, and physical-device leak testing remain release-acceptance checks and must not be inferred from a successful compile.
 
 ## Build (Windows 10/11 x64)
 
 Requires Visual Studio 2026 or .NET SDK 10 with WPF targeting components.
 
-```powershell
-dotnet build desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release
-dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
-dotnet publish desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -o out/windows/win-x64
-```
+    dotnet build desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release
+    dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+    dotnet publish desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -o out/windows/win-x64
 
-Alternatively run GitHub Actions → `NoraProxy Windows Desktop Preview`. The
-ZIP contains `NoraProxy.exe` and an explicit non-VPN disclosure. The executable
-is not code-signed; Windows SmartScreen may warn on unknown publishers.
+The CI workflow additionally compiles the Inno Setup per-user installer and smoke-tests installation and removal. Windows preview binaries are unsigned; SmartScreen may warn. Verify SHA-256 manifests where provided. Do not treat an unsigned preview as a publisher-authenticated production release.
 
-## Next milestones before a public VPN build
+## Security
 
-1. **Core interface:** select/pin a Windows-compatible Xray-core version,
-   verify its release integrity and license notices; implement a process
-   supervisor with controlled exit, restart, lifecycle and safe redacted logs.
-2. **Import:** safely fetch HTTPS subscriptions and parse proxy profiles and
-   provider quota metadata, without exposing private subscription tokens.
-3. **Windows tunneling:** integrate a vetted and signed Windows TUN implementation
-   with appropriately scoped privileged helper; implement DNS, routes,
-   kill-switch/leak protections and rollback on crashes. Never download or
-   invoke arbitrary admin commands from untrusted subscription data.
-4. **Connectivity:** actual measured latency, one-country grouping, favorite
-   locations, connect/disconnect UX, controlled failover and network-change
-   detection. Only report VPN-connected after verified runtime state.
-5. **Distribution:** multi-arch `win-x64`/`win-arm64` validation, signed binaries,
-   installer, auto-updates with signature verification, rollback, integration
-   and physical Windows device testing.
+Treat imported subscription URLs, SSH credentials, OpenVPN inline secrets and WireGuard private keys as bearer credentials. DPAPI protects saved Windows profiles for the current user. Temporary OpenVPN material is created under the current user's LocalAppData and removed on teardown; WireGuard handoff uses the official manager's protected configuration flow. Do not publish profile contents, passwords, private keys, host addresses or screenshots containing them.
 
-**Security:** Treat subscription URLs as bearer credentials. Avoid telemetry of
-raw links, passwords, server addresses, private account tokens or config blobs.
-DPAPI is tied to the Windows user profile: encrypted files cannot be moved to
-another user/machine as an export without a separately designed opt-in process.
-No Windows-only code or unsigned preview should replace the signed Android APK.
-
-
-## Windows installable setup (v0.1.1)
-
-The Windows-only CI now produces **NoraProxy-Setup-0.1.1-win-x64.exe**
-using Inno Setup. Double-click to install on Windows 10/11 x64. The
-setup contains the self-contained .NET 10 desktop app: no separate .NET
-runtime or administrator permission is required. The installer adds a
-Start Menu shortcut, optional Desktop shortcut and Windows Apps uninstaller.
-
-A Windows runner verifies installing and uninstalling the EXE. Upgrades
-preserve per-user encrypted subscriptions under
-`%LOCALAPPDATA%\\NoraProxy\\profiles.dpapi`, even after uninstall.
-This installer is **unsigned** and **does not provide VPN connectivity yet**.
-No Xray, TUN driver, DNS changes or Windows routing changes are installed.
-Only use files from the official repository; Windows SmartScreen may warn.
-
-To build with Inno Setup 6 on Windows after `dotnet publish`, compile
-`desktop/windows/installer/NoraProxy.iss` using ISCC.exe and point output
-to `out/windows/installer/`.
-
-## Windows UI 3.0 and integrated installer updater (v0.1.2)
-
-The Windows Preview `0.1.2` uses the same graphite/mint visual identity
-as Android UI 3.0, and organizes Home, Locations, Subscriptions and Settings
-in a cohesive RTL WPF desktop shell. Home shows actual local subscription count;
-ping, country, quota and connection status are never fabricated. The Windows
-VPN toggle and location search remain disabled until the independently verified
-native Windows tunnel, server discovery and latency engine exist.
-
-In Settings, users can **check for newer Windows preview releases, download
-the Inno Setup per-user installer, verify its exact-name SHA-256 manifest, and
-explicitly approve opening the installer**. The updater accepts only newer
-`windows-preview-vX.Y.Z` tags and the matching assets from the official
-`hazhanhasani/noraproxy` GitHub repository. Android APK releases are ignored.
-Incomplete, oversize and hash-mismatched downloads are rejected; the app
-never silently executes a downloaded installer. The old app exits after
-starting the installer so Inno Setup can replace files. The same per-user
-Inno Setup AppId and installation path preserve encrypted profiles.
-
-**Security boundary:** Release-provided SHA-256 checks detect incomplete or
-altered bytes but are *not* equivalent to code signing. The Windows Preview
-installer is currently unsigned; Microsoft SmartScreen may warn, and it is
-not yet a fully publisher-authenticated automatic update system.
-
-
-## UI parity with Android (Windows Preview 0.1.5)
-
-Windows now uses the real **same NoraProxy icon bytes** from the Android
-project, the four Android vector tab icons in a **bottom bar** (not a sidebar),
-and the same graphite/mint/violet visual palette. The Home page follows the
-same Android layout order: connection pill, circular gradient power button,
-selected location/latency card, remaining traffic and time, then quick country
-selection. Windows is shown as a portrait-proportioned, desktop-resizable app
-rather than a generic desktop admin dashboard. Subscription entry and the
-GitHub Windows updater remain on their respective Android-equivalent tabs.
-
-Only the visual language is aligned: the Windows Xray/TUN engine is still
-unfinished. This preview never fabricates a country, measured ping, remaining
-traffic, remaining time or working VPN connection. The Connect button remains
-disabled until native functionality can be validated.
+A passing CI build proves compilation and the tests listed above; it does not prove a connection to an arbitrary third-party VPN server or system-wide leak protection.

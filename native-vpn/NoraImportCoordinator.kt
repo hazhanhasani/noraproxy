@@ -22,6 +22,23 @@ internal object NoraImportCoordinator {
         }
         when (val input = NoraImportRouter.classify(payload)) {
             is NoraImportPayload.Invalid -> message(input.reason)
+            is NoraImportPayload.Native -> activity.lifecycleScope.launch {
+                try {
+                    val reference = withContext(Dispatchers.IO) { OpenAttachment.next(input.text) }
+                    if (reference != null) {
+                        SharedTunnel.attachment.value = reference
+                        return@launch
+                    }
+                    val row = withContext(Dispatchers.IO) { TunnelVault.save(activity, input.text) }
+                    message(row.kind.label + " در لوکیشن‌ها ذخیره شد")
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: ProfileError) {
+                    message(e.hint)
+                } catch (_: Exception) {
+                    message("ذخیره امن پروفایل انجام نشد")
+                }
+            }
             is NoraImportPayload.Raw -> {
                 activity.lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) {
