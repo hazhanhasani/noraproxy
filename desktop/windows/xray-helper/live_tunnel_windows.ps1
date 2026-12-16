@@ -115,7 +115,8 @@ $tunnel = $null
 $originSource = Join-Path $PSScriptRoot 'live_origin.py'
 $portFile = Join-Path $runtime ($marker + '.port')
 try {
-    $origin = Open-Process (Get-Command python -CommandType Application).Source @('-u', $originSource, $portFile, $marker) $runtime
+    $python = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $origin = Open-Process $python.Source @('-u', $originSource, $portFile, $marker) $runtime
     for ($i = 0; !(Test-Path $portFile); $i++) {
         if ($origin.HasExited -or $i -ge 40) { throw 'Local HTTP origin did not listen.' }
         Start-Sleep -Milliseconds 125
