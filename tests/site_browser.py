@@ -81,7 +81,10 @@ with sync_playwright() as pw:
         assert panel.locator("select").count() == 4
         assert panel.locator('.bin').count() == 7
         assert panel.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-        assert panel.locator('.bin i').first.evaluate('e=>e.getBoundingClientRect().height>2')
+        # Measure the rendered bars once the initial scale animation has settled.
+        panel.evaluate('Promise.all(document.getAnimations().map(a => a.finished))')
+        heights = panel.locator('.bin i').evaluate_all('bars=>bars.map(b=>b.getBoundingClientRect().height)')
+        assert heights[0] > 2 and heights[2] <= 2 and heights[1] > heights[0], heights
         panel.locator('details summary').click()
         assert panel.locator('tbody tr').count() == 7
         panel.screenshot(path=f'previews/panel{w}.png', full_page=True)

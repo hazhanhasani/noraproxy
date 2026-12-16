@@ -25,7 +25,13 @@ def capture(name):
 
 
 def screen():
-    adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
+    for attempt in range(3):
+        status = adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
+        if "dumped" in status.lower():
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Android did not return a view hierarchy")
     nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
     return [(n.get("text") or n.get("content-desc", ""), n.get("bounds"))
             for n in nodes.iter("node") if n.get("package") == APP]
@@ -48,7 +54,7 @@ def find(text, tap=False):
 def launch():
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
         "-c", "android.intent.category.LAUNCHER", "-p", APP)
-    time.sleep(2)
+    time.sleep(3)
 
 
 def install(*flags):
@@ -58,10 +64,11 @@ def install(*flags):
 
 def decline_reports():
     # Report consent is optional and disabled in forks without an endpoint.
-    for label, _ in screen():
-        if "بدون ارسال" in label:
+    for _ in range(3):
+        if any("بدون ارسال" in label for label, _ in screen()):
             find("بدون ارسال", tap=True)
             return True
+        time.sleep(.5)
     return False
 
 
@@ -88,7 +95,8 @@ def run():
                                        ("اشتراک", "افزودن اشتراک یا کانفیگ"),
                                        ("تنظیمات", "ظاهر برنامه")], 3):
         # Match the exact tab label; the home CTA also contains the word اشتراک.
-        target = next(b for label, b in reversed(screen()) if label == tab)
+        target = max((b for label, b in screen() if label == tab),
+                     key=lambda b: int(re.findall(r"\d+", b)[1]))
         x, y, u, v = map(int, re.findall(r"\d+", target))
         adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
         time.sleep(.8)

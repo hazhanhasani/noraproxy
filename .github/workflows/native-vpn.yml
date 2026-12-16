@@ -546,10 +546,17 @@ jobs:
             sudo chgrp "$(id -gn)" /dev/kvm
             sudo chmod g+rw /dev/kvm
           fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager --install "emulator" "platform-tools" "$image"
-          echo no | avdmanager create avd --name nora --package "$image" --force
-          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
+          test -s "$ANDROID_AVD_HOME/nora.avd/config.ini"
+          # Some command-line tools write the AVD index to a different XDG home.
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
+          emulator -list-avds | grep -Fx nora
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
           for i in {1..120}; do
@@ -557,6 +564,10 @@ jobs:
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
             sleep 2
           done
+          if ! adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1; then
+            tail -40 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
