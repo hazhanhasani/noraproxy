@@ -147,7 +147,7 @@ def native_profile_check():
         raise AssertionError("Native power or confirmation control missing")
     tap_exact("اتصال NoraProxy", "اتصال")
     find("اتصال به SSH")
-    # Tap only the app's own confirmation. Deny Android's system prompt with Back.
+    # Tap the app confirmation, then explicitly decline Android's system VPN prompt.
     tap_exact("اتصال")
     time.sleep(2)
     # Android's system VPN consent dialog is outside the app package. Back is
