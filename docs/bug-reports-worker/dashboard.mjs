@@ -33,10 +33,12 @@ export function filters(params) {
   const app = params.get("version");
   const api = params.get("api");
   const code = params.get("code");
+  const platform = params.get("platform") === "windows" ? "windows" : "android";
   return {
     days: [1, 7, 14, 30].includes(days) ? days : 7,
     version: isVersion(app) ? app : "",
-    api: isApi(api) ? api : "",
+    platform,
+    api: platform === "android" && isApi(api) ? api : "",
     code: hasCode(code) ? code : ""
   };
 }
@@ -45,7 +47,8 @@ export async function renderDashboard(url, db, now = Date.now()) {
   const f = filters(url.searchParams);
   const today = Math.floor(now / DAY) * DAY;
   const dates = Array.from({ length: f.days }, (_, i) => iso(today - (f.days - 1 - i) * DAY));
-  const terms = ["day BETWEEN ? AND ?"];
+  const platformSql = f.platform === "windows" ? "api = 0" : "api BETWEEN 24 AND 100";
+  const terms = ["day BETWEEN ? AND ?", platformSql];
   const values = [dates[0], dates.at(-1)];
   // Only constant column names enter SQL. All query values go through D1 bindings.
   for (const [column, value] of [["app", f.version], ["api", Number(f.api)], ["code", f.code]]) {
@@ -57,13 +60,13 @@ export async function renderDashboard(url, db, now = Date.now()) {
   ).bind(...values);
   const [series, kinds, versions, levels, options, apiList] = await db.batch([
     group("day", 30), group("code", 10), group("app", 10), group("api", 77),
-    db.prepare("SELECT DISTINCT app FROM report_daily WHERE day BETWEEN ? AND ? ORDER BY app DESC LIMIT 100")
+    db.prepare(`SELECT DISTINCT app FROM report_daily WHERE day BETWEEN ? AND ? AND ${platformSql} ORDER BY app DESC LIMIT 100`)
       .bind(iso(today - 29 * DAY), iso(today)),
-    db.prepare("SELECT DISTINCT api FROM report_daily WHERE day BETWEEN ? AND ? ORDER BY api DESC LIMIT 77")
+    db.prepare("SELECT DISTINCT api FROM report_daily WHERE day BETWEEN ? AND ? AND api BETWEEN 24 AND 100 ORDER BY api DESC LIMIT 77")
       .bind(iso(today - 29 * DAY), iso(today))
   ]);
   let daily = null;
-  try {
+  if (f.platform === "android") try {
     const row = await db.prepare("SELECT COUNT(*) AS n FROM activity_receipts WHERE day = ?")
       .bind(today / DAY).first();
     if (Number.isSafeInteger(row?.n) && row.n >= 0) daily = row.n;
@@ -116,7 +119,7 @@ function page({ f, trend, total, latest, daily, apps, apis, kinds, versions, lev
   const table = trend.slice().reverse().map(({ date, count }) =>
     `<tr><th scope="row">${day(date)}</th><td dir="ltr">${date}</td><td>${num(count)}</td></tr>`).join("");
   const selection = [
-    num(f.days) + " روز", f.version, f.api && "API " + f.api, labels[f.code]
+    f.platform === "windows" ? "ویندوز" : "اندروید", num(f.days) + " روز", f.version, f.api && "API " + f.api, labels[f.code]
   ].filter(Boolean).map(s => `<bdi>${esc(s)}</bdi>`).join(" ‌·‌ ");
   const dayOptions = [1, 7, 14, 30].map(n => option(n, n === 1 ? "امروز" : num(n) + " روز اخیر", f.days)).join("");
   const versionsList = apps.map(v => option(v, v, f.version)).join("");
@@ -132,7 +135,8 @@ function page({ f, trend, total, latest, daily, apps, apis, kinds, versions, lev
 <form action="/" method="get" class="card">
 <label>بازهٔ زمانی<select name="days">${dayOptions}</select></label>
 <label>نسخهٔ نورا<select name="version"><option value="">همهٔ نسخه‌ها</option>${versionsList}</select></label>
-<label>اندروید<select name="api"><option value="">همهٔ سطوح API</option>${apiOptions}</select></label>
+<label>پلتفرم<select name="platform">${option("android", "اندروید", f.platform)}${option("windows", "ویندوز", f.platform)}</select></label>
+${f.platform === "android" ? `<label>اندروید<select name="api"><option value="">همهٔ سطوح API</option>${apiOptions}</select></label>` : ""}
 <label>نوع خطا<select name="code"><option value="">همهٔ خطاها</option>${codes}</select></label>
 <button>${icon("tune")} اعمال فیلتر</button><a href="/">پاک کردن</a>
 </form>
@@ -150,7 +154,7 @@ ${total ? `<div class="analysis"><section class="card">
 <table><thead><tr><th>روز</th><th>تاریخ UTC</th><th>رخدادها</th></tr></thead><tbody>${table}</tbody></table></details></section>
 ${rank("سهم هر خطا", kinds, x => hasCode(x.code) ? labels[x.code] : "سایر", total)}
 ${rank("نسخه‌های پرتکرار ‌·‌ حداکثر ۱۰ مورد", versions, x => isVersion(x.app) ? x.app : "نامشخص", total)}
-${rank("سطح API اندروید", levels, x => isApi(x.api) ? "API " + x.api : "نامشخص", total)}
+${f.platform === "android" ? rank("سطح API اندروید", levels, x => isApi(x.api) ? "API " + x.api : "نامشخص", total) : ""}
 </div>` : `<section class="card empty">${icon("pulse")}<h2>در این بازه گزارشی پیدا نشد</h2>
 <p>بازه یا فیلترها را تغییر بده.</p><a href="/?days=30">نمایش ۳۰ روز گذشته</a></section>`}
 <footer>آمار فقط شامل گزارش‌های اختیاری است. درصدها سهم هر دسته از کل رخدادهای فیلترشده را نشان می‌دهند.

@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         InitializeAppearance();
+        RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         ShowPage(HomePage);
@@ -161,7 +162,7 @@ public partial class MainWindow : Window
             ImportFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
         }
-        catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
+        catch (ArgumentException ex) { TrackWindowsInvalidConfiguration(); ImportFeedback.Text = ex.Message; }
         catch (Exception)
         {
             ImportFeedback.Text = "ذخیره امن ناموفق بود؛ هیچ تغییری در فهرست ایجاد نشد.";

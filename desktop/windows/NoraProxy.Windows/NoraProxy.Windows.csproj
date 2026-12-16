@@ -15,6 +15,7 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <AssemblyMetadata Include="NoraWindowsReportsEnabled" Value="true" Condition="'$(NoraWindowsReportsEnabled)' == 'true'" />
     <Resource Include="Assets/nora_icon.jpg" />
     <Resource Include="Assets/NoraProxy.ico" />
     <Resource Include="../../../native-vpn/assets/font/vazirmatn_regular.ttf" Link="Assets/Fonts/vazirmatn_regular.ttf" />
