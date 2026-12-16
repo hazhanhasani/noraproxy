@@ -30,6 +30,28 @@ internal sealed record LocationCountry(string Code, string Name)
         catch (ArgumentException) { return null; }
     }
 
+    private static readonly Lazy<IReadOnlyDictionary<string, LocationCountry>> ExplicitNames = new(() =>
+    {
+        // Match a complete country name only, not fragments of an arbitrary server title.
+        var names = new Dictionary<string, List<LocationCountry>>(StringComparer.OrdinalIgnoreCase);
+        void Add(string label, LocationCountry region)
+        {
+            if (!names.TryGetValue(label, out var values)) names.Add(label, values = []);
+            if (!values.Any(item => item.Code == region.Code)) values.Add(region);
+        }
+        for (char first = 'A'; first <= 'Z'; first++)
+        for (char second = 'A'; second <= 'Z'; second++)
+        {
+            string code = $"{first}{second}";
+            var region = FromCode(code);
+            if (region is null) continue;
+            Add(region.Name, region);
+            if (code != "XK") Add(new RegionInfo(code).EnglishName, region);
+        }
+        return names.Where(pair => pair.Value.Count == 1)
+            .ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.OrdinalIgnoreCase);
+    });
+
     public static LocationCountry? Identify(string label)
     {
         if (string.IsNullOrWhiteSpace(label) || label.Length > 512 || label.Contains("://", StringComparison.Ordinal))
@@ -58,6 +80,6 @@ internal sealed record LocationCountry(string Code, string Name)
             if (token is not null && token.Code != candidate.Code) return null;
             token = candidate;
         }
-        return token;
+        return token ?? ExplicitNames.Value.GetValueOrDefault(label.Trim());
     }
 }

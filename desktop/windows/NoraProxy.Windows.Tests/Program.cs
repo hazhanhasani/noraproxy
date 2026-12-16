@@ -34,6 +34,12 @@ finally { File.Delete(cacheFixture); }
 
 Assert(LocationCountry.Identify("FR") is { Code: "FR", Name: "فرانسه" }, "France ISO token");
 Assert(LocationCountry.Identify("Relay 🇫🇷 #2")?.Code == "FR", "Country flag metadata");
+Assert(LocationCountry.Identify("JP")?.Code == "JP" &&
+    LocationCountry.Identify("🇧🇷 São Paulo")?.Code == "BR" &&
+    LocationCountry.Identify("ZA")?.Code == "ZA" && LocationCountry.Identify("NZ")?.Code == "NZ",
+    "Country coverage should not be limited to France or Europe.");
+Assert(LocationCountry.Identify("Germany")?.Code == "DE" &&
+    LocationCountry.Identify("ژاپن")?.Code == "JP", "A complete country name can be explicit metadata.");
 Assert(LocationCountry.Identify("server-france-01") is null, "Do not guess from a substring");
 Assert(LocationCountry.Identify("router in failover") is null, "Do not guess from ordinary words");
 Assert(LocationCountry.Identify("FR / DE") is null, "Do not guess from competing countries");
