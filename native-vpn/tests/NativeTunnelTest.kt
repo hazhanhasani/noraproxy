@@ -39,6 +39,20 @@ class NativeTunnelTest {
 
     private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
 
+    @Test fun permissionBudgetIsScopedToConnectionAttempt() {
+        val initial = requireNotNull(TunnelState().reserveFor("same-profile", "first"))
+        val twoGrants = initial.permissionResult("first", true).permissionResult("first", true)
+        assertEquals(2, twoGrants.permissionGrants)
+        val failed = twoGrants.permissionResult("first", false)
+        assertEquals(Stage.FAILED, failed.stage)
+
+        val retry = requireNotNull(failed.reserveFor("same-profile", "second"))
+        assertEquals(0, retry.permissionGrants)
+        assertEquals(retry, retry.permissionResult("first", true))
+        assertEquals(retry, retry.permissionResult("first", false))
+        assertEquals(1, retry.permissionResult("second", true).permissionGrants)
+    }
+
     @Test fun wireGuardAndLegacyRouting() {
         val spec = TunnelProfiles.parse("\uFEFF# comment\n$wire") as WireSpec
         assertEquals(2, spec.peerCount)
@@ -168,7 +182,7 @@ class NativeTunnelTest {
     }
 
     @Test fun switchingRequiresConfirmedTeardownAndIgnoresStaleResults() {
-        val request = requireNotNull(TunnelState().reserveFor("ssh"))
+        val request = requireNotNull(TunnelState().reserveFor("ssh", "attempt"))
         val late = TunnelState("ssh", Stage.ONLINE)
         assertEquals(request, request.advance(late))
         val started = request.advance(TunnelState("ssh", Stage.STARTING))
@@ -178,15 +192,15 @@ class NativeTunnelTest {
         assertFalse(retry.online)
         assertTrue(retry.advance(late).online)
         val stopping = retry.advance(TunnelState("ssh", Stage.STOPPING))
-        for (stage in listOf(request, started, active, retry, stopping)) assertNull(stage.reserveFor("wg"))
+        for (stage in listOf(request, started, active, retry, stopping)) assertNull(stage.reserveFor("wg", "attempt"))
         assertEquals(stopping, stopping.advance(late))
-        val next = requireNotNull(stopping.finishFor("ssh", null).reserveFor("wg"))
+        val next = requireNotNull(stopping.finishFor("ssh", null).reserveFor("wg", "attempt"))
         assertEquals(next, next.advance(late))
         assertEquals(next, next.finishFor("ssh", Failure.AUTH))
         val denied = next.advance(TunnelState("wg", Stage.FAILED, Failure.PERMISSION))
         assertFalse(denied.active)
         assertEquals(denied, denied.advance(TunnelState("wg", Stage.ONLINE)))
-        assertNotNull(denied.reserveFor("openvpn"))
+        assertNotNull(denied.reserveFor("openvpn", "attempt"))
     }
 
     @Test fun disconnectInterruptsStalledHandshake() = runBlocking {
