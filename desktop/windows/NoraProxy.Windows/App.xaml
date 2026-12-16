@@ -3,27 +3,53 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
   <Application.Resources>
-    <SolidColorBrush x:Key="CanvasBrush" Color="#041B25"/>
-    <SolidColorBrush x:Key="SurfaceBrush" Color="#102C39"/>
-    <SolidColorBrush x:Key="Surface2Brush" Color="#1C3B47"/>
-    <SolidColorBrush x:Key="CardBrush" Color="#102C39"/>
-    <SolidColorBrush x:Key="MutedBrush" Color="#A5BEC2"/>
-    <SolidColorBrush x:Key="AccentBrush" Color="#18B8A9"/>
-    <SolidColorBrush x:Key="VioletBrush" Color="#66D9C8"/>
+    <SolidColorBrush x:Key="CanvasBrush" Color="#08111F"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#111E2F"/>
+    <SolidColorBrush x:Key="Surface2Brush" Color="#1A2B41"/>
+    <SolidColorBrush x:Key="CardBrush" Color="#111E2F"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#ADC1D8"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#82C6FF"/>
+    <SolidColorBrush x:Key="VioletBrush" Color="#56E4BF"/>
     <Style TargetType="TextBlock">
-      <Setter Property="Foreground" Value="#F1FCFC"/>
+      <Setter Property="Foreground" Value="#F3F8FF"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
     </Style>
     <Style TargetType="Button">
       <Setter Property="Padding" Value="12,9"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Foreground" Value="#F1FCFC"/>
-      <Setter Property="Background" Value="#17413F"/>
-      <Setter Property="BorderBrush" Value="#345862"/>
+      <Setter Property="Foreground" Value="#F3F8FF"/>
+      <Setter Property="Background" Value="#163B58"/>
+      <Setter Property="BorderBrush" Value="#283B53"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Margin" Value="0,0,0,7"/>
+      <Setter Property="MinHeight" Value="38"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Plate" CornerRadius="12" Background="{TemplateBinding Background}"
+                    Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#254B70"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Plate" Property="BorderBrush" Value="#56E4BF"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Plate" Property="Opacity" Value=".78"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Plate" Property="Opacity" Value=".56"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="BottomTabStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Padding" Value="5,7"/>
@@ -34,15 +60,15 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="NavPlate" CornerRadius="17" Background="{TemplateBinding Background}"
-                    BorderThickness="1" BorderBrush="#345862">
+                    BorderThickness="1" BorderBrush="#283B53">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="NavPlate" Property="BorderBrush" Value="#18B8A9"/>
+                <Setter TargetName="NavPlate" Property="BorderBrush" Value="#82C6FF"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="NavPlate" Property="BorderBrush" Value="#66D9C8"/>
+                <Setter TargetName="NavPlate" Property="BorderBrush" Value="#56E4BF"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -83,11 +109,11 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Ellipse Stroke="#24675F" StrokeThickness="1">
+              <Ellipse Stroke="#367198" StrokeThickness="1">
                 <Ellipse.Fill>
                   <RadialGradientBrush>
-                    <GradientStop Color="#134843" Offset="0"/>
-                    <GradientStop Color="#0E2A36" Offset="1"/>
+                    <GradientStop Color="#164974" Offset="0"/>
+                    <GradientStop Color="#091B33" Offset="1"/>
                   </RadialGradientBrush>
                 </Ellipse.Fill>
               </Ellipse>
@@ -104,11 +130,11 @@
       </Setter>
     </Style>
     <Style x:Key="InputStyle" TargetType="TextBox">
-      <Setter Property="Background" Value="#0B2831"/>
-      <Setter Property="Foreground" Value="#F1FCFC"/>
-      <Setter Property="CaretBrush" Value="#18B8A9"/>
+      <Setter Property="Background" Value="#0A1728"/>
+      <Setter Property="Foreground" Value="#F3F8FF"/>
+      <Setter Property="CaretBrush" Value="#82C6FF"/>
       <Setter Property="Padding" Value="10"/>
-      <Setter Property="BorderBrush" Value="#345862"/>
+      <Setter Property="BorderBrush" Value="#283B53"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="FontSize" Value="13"/>
     </Style>

@@ -40,7 +40,7 @@ nav a:hover,.github:hover,.text-link:hover{color:var(--sea)}
 /* Hero */
 .hero{position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse 43% 64% at 27% 44%,#0b467a80,transparent),radial-gradient(ellipse at 86% 16%,#10213952,transparent 58%)}
 .hero:before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(#569ad044 1px,transparent 1.15px);background-size:23px 23px;mask-image:linear-gradient(115deg,#000 15%,transparent 67%)}
-.ribbons{position:absolute;inset:0;z-index:-1;pointer-events:none}
+.ribbons{mask-image:linear-gradient(to right,#000 38%,transparent 86%);position:absolute;inset:0;z-index:-1;pointer-events:none}
 .ribbons svg{width:100%;height:100%}
 .split{min-height:700px;display:grid;grid-template-columns:1fr 1.07fr;align-items:center;gap:4%;padding:44px 0 52px}
 .intro{animation:appear .72s var(--ease) both;padding-bottom:15px}
@@ -71,16 +71,16 @@ h1 span{display:inline-block;padding:0 0 .1em .13em;background:linear-gradient(1
 .rings i:nth-child(3){inset:11%;border-color:#52ead955;transform:rotate(160deg)}
 .rings i:last-child{inset:-25%;opacity:.43;transform:rotate(228deg)}
 .rings i:after{content:"";width:8px;height:8px;border-radius:50%;background:#98ffff;position:absolute;top:24.9%;left:6.7%;box-shadow:0 0 0 5px #34dee31c,0 0 22px 4px #23d9ff}
-.device{position:relative;transform:perspective(1200px) rotateY(9deg) rotateZ(-6deg);width:18.9em;height:36.4em;background:linear-gradient(140deg,#91ccdd,#234269 22%,#8297ac 51%,#365371 67%,#07111d 88%,#5caec3);border-radius:2.9em;box-shadow:-5px 5px 0 #081829,-7px 7px 0 #275372,0 34px 72px #000b,0 0 52px #4bdcff14;padding:.2em;animation:arrive .9s var(--ease) both}
+.device{position:relative;transform:perspective(1200px) rotateY(9deg) rotateZ(-6deg);width:18.9em;height:37em;background:linear-gradient(140deg,#91ccdd,#234269 22%,#8297ac 51%,#365371 67%,#07111d 88%,#5caec3);border-radius:2.9em;box-shadow:-5px 5px 0 #081829,-7px 7px 0 #275372,0 34px 72px #000b,0 0 52px #4bdcff14;padding:.2em;animation:arrive .9s var(--ease) both}
 .glass{height:100%;display:flex;flex-direction:column;background:#08121f;box-shadow:inset 0 0 0 .4em #010711;border-radius:2.75em;padding:.95em 1.04em .8em;overflow:hidden}
-.glass:after{content:"";display:block;width:34%;height:.18em;border-radius:12px;align-self:center;background:#f1f7ffb0;margin-top:.7em}
+.glass:after{content:"";display:block;width:34%;height:.18em;flex:none;border-radius:12px;align-self:center;background:#f1f7ffb0;margin-top:.7em}
 .system,.app-head,.system span,.app-head span,.state,.state>span,.power,.power i,.mini,.mini bdi,.graph>div,.tabs,.tabs button,.float,.float i{display:flex;align-items:center}
 .system{font:700 .61em Arial;justify-content:space-between;padding:0 1.35em}
 .system i{position:absolute;left:calc(50% - .61em);width:1.22em;height:1.22em;border-radius:50%;box-shadow:0 0 0 .25em #020407;background:radial-gradient(at 66% 30%,#273750,#030610 53%)}
 .system span{gap:.65em}
 .system .icon{height:1.15em;width:1.15em}
 .system u{width:1.6em;height:.8em;border:1px solid currentColor;border-radius:.2em;background:linear-gradient(to right,#fff 78%,transparent 78%)}
-.app-head{margin:1.15em 0 .9em;font-size:1em;letter-spacing:-.5px;gap:.45em}
+.app-head{margin:.92em 0 .7em;font-size:1em;letter-spacing:-.5px;gap:.45em}
 .app-head img{height:1.95em;width:1.95em;border-radius:.66em}
 .app-head span{margin-inline-start:auto;gap:.55em}
 .app-head .icon{width:2em;height:2em;background:#142639;border-radius:50%;padding:.46em}
@@ -109,10 +109,10 @@ h1 span{display:inline-block;padding:0 0 .1em .13em;background:linear-gradient(1
 .mini bdi,.graph span{margin-inline-start:auto;color:#64f5d0;background:#133a3f;font:bold .81em Arial;padding:.55em .75em;gap:.45em;border-radius:2em}
 .mini bdi{margin-left:0;margin-right:auto}
 .mini bdi .icon{width:1em;height:1em}
-.graph{display:block}
+.graph{display:block;padding-block:.56em}
 .graph>div{justify-content:space-between}
 .graph span{background:#193656;color:#92cfff;font:.77em Vazir;padding:.28em 1em}
-.graph svg{margin:.35em 0 .1em;width:100%;height:auto;display:block}
+.graph svg{margin:.2em 0 .05em;width:100%;height:3.52em;display:block}
 .trace{stroke-dasharray:310;animation:measure 1.5s var(--ease)}
 .tabs{margin-top:auto;border-top:1px solid #25374a;padding-top:.45em}
 .tabs button{align-self:stretch;width:25%;flex-direction:column;gap:.28em;font-size:.67em;padding:.45em .2em .15em;color:#a6bfd4;min-height:44px;border-radius:1em}
@@ -126,11 +126,11 @@ h1 span{display:inline-block;padding:0 0 .1em .13em;background:linear-gradient(1
 .float small{color:#c8d7e9;font-size:.77em}
 .latency bdi{font:bold 1.33em Arial}
 .latency span{color:var(--sea);font-size:.72em}
-.smart{right:1%;bottom:23%;font-size:.9em;font-weight:700;animation-delay:-4s}
+.smart{right:-2%;bottom:23%;font-size:.9em;font-weight:700;animation-delay:-4s}
 .smart i{color:#7ac4ff;background:#59abff22}
-.caption{position:absolute;font-size:.7em;bottom:-2em;color:#8da5bc}
+.caption{position:absolute;font-size:.7em;bottom:-2.7em;color:#8da5bc}
 /* Content and download controls */
-.section{padding-block:82px;border-top:1px solid #1a2a3e}
+.section{padding-block:68px;border-top:1px solid #1a2a3e}
 #features{margin-top:30px}
 .kicker{gap:10px;font-size:14px;color:var(--sea);margin-bottom:13px}
 .kicker:before{content:"";background:var(--sea);width:26px;height:2px}
@@ -194,7 +194,7 @@ footer nav{margin-right:auto;gap:21px}
   .split{display:block;padding:65px 0 60px}.intro{display:flex;flex-direction:column;align-items:center;text-align:center}
   .showcase{width:min(500px,100%);margin:38px auto 0;font-size:16px;min-height:625px}
   .latency{left:0}.smart{right:0}.hero{background:radial-gradient(ellipse 70% 48% at 50% 70%,#0a4376a8,transparent)}
-  .hero:before,.ribbons{top:35%}
+  .hero:before,.ribbons{top:35%;mask-image:linear-gradient(to bottom,transparent,#000 40%)}
   h1{font-size:clamp(52px,9vw,72px);line-height:1.35;margin:19px 0 12px}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .section{padding-block:54px}.two,.download{grid-template-columns:1fr;gap:28px}
@@ -210,6 +210,7 @@ footer nav{margin-right:auto;gap:21px}
   .btn{min-height:52px;font-size:14px;border-radius:14px;padding:11px 15px}
   .compat{font-size:11.5px;gap:6px;margin-top:15px}.compat i{margin:0}
   .showcase{font-size:clamp(12.5px,3.38vw,15px);min-height:39em;margin-top:27px}
+  .app-head{margin-block:.72em .55em}.graph svg{height:3.05em}
   .latency{font-size:.9em;left:-2%;top:19%}.smart{right:-2%;font-size:.85em;bottom:22%}
   .float{padding:.75em .86em;gap:.55em}.caption{font-size:11px;bottom:-1.85em}
   .section{padding-block:40px}#features{margin-top:10px}

@@ -143,6 +143,10 @@
       }
     }
     field.hidden = packages.length < 2;
+    if (!field.hidden) {
+      document.getElementById("download-help").textContent =
+        "اگر معماری گوشی را می‌دانی، بستهٔ کوچک‌تر مخصوص آن را بگیر. اگر مطمئن نیستی، نسخهٔ جامع را انتخاب کن.";
+    }
     picker.addEventListener("change", updatePackage);
     updatePackage();
     if (typeof data.body === "string" && /[\u0600-\u06ff]/.test(data.body)) {
