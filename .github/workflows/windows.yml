@@ -132,7 +132,7 @@ jobs:
         with:
           endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
           signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
-          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROout\windows\win-x64\NoraProxy.exe }}
+          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
           files: ${{ github.workspace }}\out\windows\win-x64\NoraProxy.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
@@ -170,7 +170,7 @@ jobs:
         with:
           endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
           signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
-          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROout\windows\installer\NoraProxy-Setup-0.1.8-win-x64.exe }}
+          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
           files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.1.8-win-x64.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
