@@ -39,7 +39,7 @@ public sealed class WindowsUpdateService : IDisposable
             MaxAutomaticRedirections = 5
         });
         _http.Timeout = TimeSpan.FromMinutes(8);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NoraProxy-Windows-Updater/0.1.5");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NoraProxy-Windows-Updater/0.1.6");
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
     }
 

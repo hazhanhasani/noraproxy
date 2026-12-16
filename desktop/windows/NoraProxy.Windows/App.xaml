@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
   <Application.Resources>
+    <FontFamily x:Key="NoraFont">./Assets/Fonts/#Vazirmatn</FontFamily>
     <SolidColorBrush x:Key="CanvasBrush" Color="#08111F"/>
     <SolidColorBrush x:Key="SurfaceBrush" Color="#111E2F"/>
     <SolidColorBrush x:Key="Surface2Brush" Color="#1A2B41"/>
@@ -12,11 +13,11 @@
     <SolidColorBrush x:Key="VioletBrush" Color="#56E4BF"/>
     <Style TargetType="TextBlock">
       <Setter Property="Foreground" Value="#F3F8FF"/>
-      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
     </Style>
     <Style TargetType="Button">
       <Setter Property="Padding" Value="12,9"/>
-      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Foreground" Value="#F3F8FF"/>
       <Setter Property="Background" Value="#163B58"/>
@@ -130,6 +131,7 @@
       </Setter>
     </Style>
     <Style x:Key="InputStyle" TargetType="TextBox">
+      <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
       <Setter Property="Background" Value="#0A1728"/>
       <Setter Property="Foreground" Value="#F3F8FF"/>
       <Setter Property="CaretBrush" Value="#82C6FF"/>
