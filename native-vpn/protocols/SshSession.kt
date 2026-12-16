@@ -33,15 +33,19 @@ internal class PinnedHost(private val expected: ByteArray) : HostKeyRepository {
 
 internal class SshSession(private val spec: SshSpec, private val protect: (Socket) -> Boolean) : Closeable {
     private val client = JSch()
-    private val pinned = PinnedHost(spec.pin)
+    // Each reconnect gets fresh copies from the in-memory parsed profile. A session
+    // must clear only its own working material, never the retry source.
+    private val expectedPin = spec.pin.copyOf()
+    private val sessionKey = spec.key?.copyOf()
+    private val pinned = PinnedHost(expectedPin)
     private var session: Session? = null
     @Volatile private var socket: Socket? = null
     private val aborted = AtomicBoolean()
     val alive get() = session?.isConnected == true
 
     companion object {
-        private fun loadKey(client: JSch, spec: SshSpec) {
-            val key = spec.key?.copyOf() ?: return
+        private fun loadKey(client: JSch, spec: SshSpec, material: ByteArray? = spec.key) {
+            val key = material?.copyOf() ?: return
             val pass = spec.passphrase?.encodeToByteArray()
             try {
                 client.addIdentity("Nora", key, null, pass)
@@ -51,7 +55,7 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
             } finally {
                 key.fill(0)
                 pass?.fill(0)
-                spec.key?.fill(0)
+                material?.fill(0)
             }
         }
 
@@ -70,11 +74,11 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
 
     fun connect() {
         client.setHostKeyRepository(pinned)
-        loadKey(client, spec)
+        loadKey(client, spec, sessionKey)
         val ssh = client.getSession(spec.user, spec.host, spec.port)
         session = ssh
         ssh.setConfig("StrictHostKeyChecking", "yes")
-        ssh.setConfig("PreferredAuthentications", if (spec.key == null) "password" else "publickey")
+        ssh.setConfig("PreferredAuthentications", if (sessionKey == null) "password" else "publickey")
         val password = spec.password?.encodeToByteArray()
         try { if (password != null) ssh.setPassword(password) }
         finally { password?.fill(0) }
@@ -129,7 +133,7 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         try { session?.disconnect() } catch (_: Exception) { }
         try { client.removeAllIdentity() } catch (_: Exception) { }
         pinned.clear()
-        spec.pin.fill(0)
-        spec.key?.fill(0)
+        expectedPin.fill(0)
+        sessionKey?.fill(0)
     }
 }
