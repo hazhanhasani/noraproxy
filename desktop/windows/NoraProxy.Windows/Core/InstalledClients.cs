@@ -80,6 +80,8 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
     private volatile bool authFailed;
     private volatile bool tlsFailed;
     private string? configPath;
+    private string? logPath;
+    private long logPosition;
 
     // OpenVPN's --config option takes a file path, not stdin. Keep a per-session,
     // randomly named file under the current user's LocalAppData and remove it on teardown.
@@ -113,10 +115,11 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
         cancellation.ThrowIfCancellationRequested();
         var binary = InstalledClient.Require(@"OpenVPN\bin\openvpn.exe");
         configPath = CreateSessionConfig(config);
+        logPath = Path.ChangeExtension(configPath, ".log");
         var name = @"Global\NoraExit-" + Guid.NewGuid().ToString("N");
         exit = new EventWaitHandle(false, EventResetMode.ManualReset, name);
         process = new Process { StartInfo = InstalledClient.Command(binary, "--config", configPath,
-            "--service", name, "0", "--verb", "3") };
+            "--log", logPath, "--service", name, "0", "--verb", "3") };
         process.OutputDataReceived += ObserveMessage;
         process.ErrorDataReceived += ObserveMessage;
         if (!process.Start()) throw new TunnelError("شروع OpenVPN ممکن نیست.");
@@ -128,16 +131,36 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
     private void ObserveMessage(object sender, DataReceivedEventArgs args)
     {
         // Never forward console text to a log, exception, analytics event or view.
-        if (args.Data is not { } line) return;
+        if (args.Data is { } line) ObserveLine(line);
+    }
+
+    private void ObserveLine(string line)
+    {
         if (line.Contains("AUTH_FAILED", StringComparison.Ordinal)) authFailed = true;
         if (line.Contains("VERIFY ERROR:", StringComparison.Ordinal)) tlsFailed = true;
-        if (line.Contains("SIGUSR1") || line.Contains("Restart pause") || line.Contains("SIGTERM")) online = false;
-        else if (Regex.IsMatch(line, @"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d )?Initialization Sequence Completed$"))
+        if (line.Contains("SIGUSR1", StringComparison.Ordinal) ||
+            line.Contains("Restart pause", StringComparison.Ordinal) ||
+            line.Contains("SIGTERM", StringComparison.Ordinal)) online = false;
+        else if (line.Contains("Initialization Sequence Completed", StringComparison.Ordinal))
             online = true;
+    }
+
+    private void ReadLog()
+    {
+        if (logPath == null || !File.Exists(logPath)) return;
+        using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        if (stream.Length < logPosition) logPosition = 0;
+        stream.Position = logPosition;
+        using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);
+        while (reader.ReadLine() is { } line) ObserveLine(line);
+        logPosition = stream.Position;
     }
 
     public Task<string?> ObserveAsync(CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
+        ReadLog();
         if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.");
         if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.");
         if (process == null || process.HasExited) throw new IOException();
@@ -164,9 +187,14 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
         {
             process?.Dispose();
             exit?.Dispose();
-            try { if (configPath != null && File.Exists(configPath)) File.Delete(configPath); }
-            catch { throw new TunnelError("پاک‌سازی فایل موقت کانفیگ OpenVPN انجام نشد."); }
+            try
+            {
+                if (configPath != null && File.Exists(configPath)) File.Delete(configPath);
+                if (logPath != null && File.Exists(logPath)) File.Delete(logPath);
+            }
+            catch { throw new TunnelError("پاک‌سازی فایل‌های موقت OpenVPN انجام نشد."); }
             configPath = null;
+            logPath = null;
         }
     }
 }
