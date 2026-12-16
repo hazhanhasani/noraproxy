@@ -36,7 +36,7 @@ def capture(name):
     (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
-def screen():
+def screen(include_system=False):
     for attempt in range(3):
         status = adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
         if "dumped" in status.lower():
@@ -51,7 +51,8 @@ def screen():
         if node.get("content-desc") in ("اتصال NoraProxy", "قطع اتصال NoraProxy"):
             return node.get("content-desc")
         return node.get("text") or node.get("content-desc", "")
-    return [(label(n), n.get("bounds")) for n in nodes.iter("node") if n.get("package") == APP]
+    return [(label(n), n.get("bounds")) for n in nodes.iter("node")
+            if include_system or n.get("package") == APP]
 
 
 def find(text, tap=False):
@@ -149,7 +150,22 @@ def native_profile_check():
     # Tap only the app's own confirmation. Deny Android's system prompt with Back.
     tap_exact("اتصال")
     time.sleep(2)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    # Android's system VPN consent dialog is outside the app package. Back is
+    # not reliable on every emulator image; explicitly tap its visible Cancel button.
+    cancelled = False
+    for _ in range(6):
+        nodes = screen(include_system=True)
+        for label, bounds in nodes:
+            if label.strip().lower() in ("cancel", "لغو", "عدم اجازه"):
+                x, y, u, v = map(int, re.findall(r"\\d+", bounds))
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                cancelled = True
+                break
+        if cancelled:
+            break
+        time.sleep(.5)
+    assert cancelled, "Android VPN consent dialog did not expose a cancel control"
+    time.sleep(1)
     nodes = find("مجوز اتصال صادر نشد")
     assert not any("سرویس روشن است" in label for label, _ in nodes)
     print("Native share, duplicate, encrypted vault, process recreation and denied VPN permission passed.")
