@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_packages.py"
+      - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - "scripts/enable_release_signing.py"
@@ -20,6 +22,9 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_packages.py"
+      - "tests/test_nora_packages.py"
+      - "scripts/nora_ui_smoke.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
@@ -54,6 +59,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_packages.py' -v
           bash -n scripts/post_telegram_release.sh
 
       - name: Checkout pinned official v2rayNG runtime and native submodules
@@ -337,6 +343,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
 
+      - name: Compare standalone Android package sizes
+        run: python3 scripts/nora_packages.py upstream/V2rayNG/app/build/outputs/apk/playstore/debug --compare
+
       - name: Run full upstream and Nora Android unit tests
         working-directory: upstream/V2rayNG
         run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest
@@ -419,6 +428,10 @@ jobs:
           VERSION="${{ steps.nora_version.outputs.version }}"
           cp "$UNIVERSAL" "signed/NoraProxy-$VERSION.apk"
           (cd signed && sha256sum "NoraProxy-$VERSION.apk" > "NoraProxy-$VERSION.apk.sha256")
+          # Every output above passed the same certificate check. Keep old updaters
+          # on NoraProxy-*.apk, regardless of the order returned by the Releases API.
+          python3 scripts/nora_packages.py "$OUTPUT" signed "$VERSION"
+          (cd signed && sha256sum --check ./*.apk.sha256)
           echo "All release APK signatures and fixed NoraProxy certificate verified."
 
       - name: Upload fixed-signature release APK
@@ -470,12 +483,14 @@ jobs:
                       raise SystemExit("Refusing OTA release older than a published version: " + tag)
           PY
 
+          NOTES="release-notes/$NORA_TAG.fa.txt"
+          test -s "$NOTES"
           gh release create "$NORA_TAG" \
-            "$APK" "$CHECKSUM" \
+            "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NoraProxy $NORA_VERSION" \
-            --notes "Verified signed NoraProxy Android APK. Download and install updates inside NoraProxy; Android requires installation confirmation." \
+            --notes-file "$NOTES" \
             --latest
           echo "New signed release $NORA_TAG is now available to the Android updater."
           echo "published=true" >> "$GITHUB_OUTPUT"
@@ -501,3 +516,65 @@ jobs:
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/nora-release.jks" "$RUNNER_TEMP/nora-release.signing.properties"
+
+  android-interface:
+    name: Offline Android UI and upgrade smoke test
+    if: github.event_name == 'pull_request'
+    needs: build-native-vpn
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      contents: read
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NoraProxy-Native-VPN-Debug-*
+          path: debug
+          merge-multiple: true
+      - name: Boot a disposable Android 15 phone and check Nora without network access
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
+          test -s "$ANDROID_AVD_HOME/nora.avd/config.ini"
+          # Some command-line tools write the AVD index to a different XDG home.
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
+          emulator -list-avds | grep -Fx nora
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            sleep 2
+          done
+          if ! adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1; then
+            tail -40 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
+      - name: Keep review images from the empty offline emulator
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Android-UI
+          path: android-previews/*.png
+          retention-days: 7

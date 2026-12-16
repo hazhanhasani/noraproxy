@@ -31,6 +31,8 @@ data class NoraUpdateState(
     val downloaded: Boolean = false,
     val version: String = "",
     val notes: String = "",
+    val sizeBytes: Long = 0,
+    val compact: Boolean = false,
     val message: String = "بررسی نسخه جدید"
 )
 
@@ -39,7 +41,7 @@ class NoraUpdater(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val data = MutableStateFlow(NoraUpdateState())
     val state = data.asStateFlow()
-    private data class Release(val version: String, val notes: String, val url: String, val sha: String, val size: Long)
+    private data class Release(val version: String, val notes: String, val url: String, val sha: String, val size: Long, val compact: Boolean)
     private var candidate: Release? = null
     private var downloaded: File? = null
 
@@ -56,6 +58,8 @@ class NoraUpdater(private val context: Context) {
                 data.value = NoraUpdateState(
                     available = candidate != null, version = candidate?.version.orEmpty(),
                     notes = candidate?.notes.orEmpty(),
+                    sizeBytes = candidate?.size ?: 0L,
+                    compact = candidate?.compact == true,
                     message = if (candidate != null) "نسخه جدید برای دانلود آماده است."
                     else "NoraProxy به‌روز است."
                 )
@@ -193,36 +197,31 @@ class NoraUpdater(private val context: Context) {
         val version = response.getString("tag_name").removePrefix("v")
         require(version.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) { "نسخه نامعتبر است." }
         val assets = response.getJSONArray("assets")
-        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .firstOrNull {
-                it.optString("name").startsWith("NoraProxy-") &&
-                it.optString("name").endsWith(".apk") &&
-                !it.optString("name").contains("debug", ignoreCase = true)
-            } ?: error("APK امضاشده NoraProxy هنوز منتشر نشده است.")
-        // Some GitHub API responses omit asset.digest. In that case use our
-        // separately published, matching .sha256 asset. Never bypass integrity checks.
-        val expectedApkName = asset.getString("name")
-        var sha = asset.optString("digest").removePrefix("sha256:").lowercase()
-        if (!sha.matches(Regex("[a-f0-9]{64}"))) {
-            val checksum = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name") == expectedApkName + ".sha256" }
-                ?: error("فایل SHA-256 نسخه منتشر نشده است.")
-            val checksumUrl = checksum.getString("browser_download_url")
-            validateUrl(checksumUrl)
-            val manifest = readLimited(checksumUrl, 4096)
-                .toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
-            require(manifest.size >= 2 &&
-                manifest[1].removePrefix("*") == expectedApkName) {
-                "فایل SHA-256 به نسخه APK تعلق ندارد."
+        val tag = response.getString("tag_name")
+        val prefix = "https://github.com/hazhanhasani/noraproxy/releases/download/$tag/"
+        val uploaded = (0 until assets.length()).map { assets.getJSONObject(it) }.filter {
+            it.optString("state") == "uploaded" &&
+                it.optString("browser_download_url") == prefix + it.optString("name")
+        }.associateBy { it.getString("name") }
+        val digest = Regex("[a-f0-9]{64}")
+        for (name in NoraReleasePolicy.packageNames(version, Build.SUPPORTED_ABIS.toList())) {
+            val asset = uploaded[name] ?: continue
+            val size = asset.optLong("size")
+            if (size !in 1_000_000L..MAX_APK) continue
+            val apiDigest = asset.optString("digest").removePrefix("sha256:").lowercase()
+            val sha = if (apiDigest.matches(digest)) apiDigest else {
+                val checksum = uploaded[name + ".sha256"] ?: continue
+                val manifest = readLimited(checksum.getString("browser_download_url"), 4096)
+                    .toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
+                if (manifest.size != 2 || manifest[1].removePrefix("*") != name) continue
+                manifest[0].lowercase()
             }
-            sha = manifest[0].lowercase()
+            if (!sha.matches(digest)) continue
+            val url = asset.getString("browser_download_url")
+            validateUrl(url)
+            return Release(version, response.optString("body"), url, sha, size, name.startsWith("NoraLite-"))
         }
-        require(sha.matches(Regex("[a-f0-9]{64}"))) { "SHA-256 رسمی معتبر نیست." }
-        val size = asset.getLong("size")
-        require(size in 1_000_000L..MAX_APK) { "اندازه دانلود غیرمجاز است." }
-        val url = asset.getString("browser_download_url")
-        validateUrl(url)
-        return Release(version, response.optString("body").take(2500), url, sha, size)
+        error("بستهٔ سازگار با امضا و اطلاعات بررسی فایل پیدا نشد.")
     }
 
     private fun isNewer(remote: String): Boolean {

@@ -71,4 +71,19 @@ class NoraBugReportPolicyTest {
         assertFalse(disabled.dailyActivity)
         assertFalse(disabled.mobileDailyActivity)
     }
+
+    @Test fun onlyConfirmedReportsLeaveQueue() {
+        val policy = NoraBugReportPolicy
+        for (attempt in 0..6) {
+            assertEquals(NoraBugReportPolicy.Delivery.Accepted, policy.delivery(202, attempt))
+            for (status in listOf(200, 201, 204, 301, 307, 400, 403, 413, 422)) {
+                assertEquals(NoraBugReportPolicy.Delivery.Pending, policy.delivery(status, attempt))
+            }
+            for (status in listOf(0, 408, 429, 500, 503)) {
+                val expected = if (attempt < 4) NoraBugReportPolicy.Delivery.Retry else NoraBugReportPolicy.Delivery.Pending
+                assertEquals(expected, policy.delivery(status, attempt))
+            }
+        }
+        assertFalse(policy.isRecent(1L, 1L + policy.TTL_MS))
+    }
 }

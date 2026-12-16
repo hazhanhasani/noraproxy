@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows;
 using System.Windows.Controls;
 using NoraProxy.Windows.Core;
@@ -52,23 +53,28 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
         UpdateCounts();
-        SetNavigationState();
-    }
+        var tabs = new (Button Button, FrameworkElement Page)[] {
+            (HomeNavButton, HomePage), (LocationsNavButton, LocationsPage),
+            (SubscriptionsNavButton, SubscriptionsPage), (SettingsNavButton, SettingsPage)
+        };
+        foreach (var tab in tabs)
+        {
+            var selected = tab.Page == page;
+            tab.Button.Background = selected ? (Brush)FindResource("Surface2Brush") : Brushes.Transparent;
+            tab.Button.Foreground = (Brush)FindResource(selected ? "AccentBrush" : "MutedBrush");
+        }
 
-    private void SetNavigationState()
-    {
-        HomeNavButton.Background = HomePage.IsVisible
-            ? new SolidColorBrush(Color.FromRgb(42, 78, 118))
-            : new SolidColorBrush(Color.FromRgb(22, 40, 62));
-        LocationsNavButton.Background = LocationsPage.IsVisible
-            ? new SolidColorBrush(Color.FromRgb(42, 78, 118))
-            : new SolidColorBrush(Color.FromRgb(22, 40, 62));
-        SubscriptionsNavButton.Background = SubscriptionsPage.IsVisible
-            ? new SolidColorBrush(Color.FromRgb(42, 78, 118))
-            : new SolidColorBrush(Color.FromRgb(22, 40, 62));
-        SettingsNavButton.Background = SettingsPage.IsVisible
-            ? new SolidColorBrush(Color.FromRgb(42, 78, 118))
-            : new SolidColorBrush(Color.FromRgb(22, 40, 62));
+        page.BeginAnimation(OpacityProperty, null);
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var time = TimeSpan.FromMilliseconds(210);
+        var slide = new TranslateTransform();
+        page.RenderTransform = slide;
+        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(9, 0, time)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        });
+        page.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, time) { FillBehavior = FillBehavior.Stop });
     }
 
     private void Home_Click(object sender, RoutedEventArgs e) => ShowPage(HomePage);
@@ -207,6 +213,7 @@ public partial class MainWindow : Window
 
     private void UpdateCounts()
     {
+        HomeCount.Text = Entries.Count.ToString().Aggregate("", (text, c) => text + (char)('۰' + c - '0')) + " اشتراک";
         GroupCounter.Text = Entries.Count == 0 ? "هنوز اشتراکی افزوده نشده" : $"{Entries.Count} ورودی ذخیره‌شده";
     }
 }

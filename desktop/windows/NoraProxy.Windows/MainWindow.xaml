@@ -17,7 +17,7 @@
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="62"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <Border Width="60" Height="60" CornerRadius="20" HorizontalAlignment="Right" BorderBrush="#345862" BorderThickness="1">
+      <Border Width="60" Height="60" CornerRadius="20" HorizontalAlignment="Right" BorderBrush="#283B53" BorderThickness="1">
         <Border.Background>
           <ImageBrush ImageSource="/NoraProxy;component/Assets/nora_icon.jpg" Stretch="UniformToFill"/>
         </Border.Background>
@@ -25,10 +25,10 @@
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
         <TextBlock Text="NoraProxy" FontSize="25" FontWeight="ExtraBold" FlowDirection="LeftToRight"
                    HorizontalAlignment="Right"/>
-        <TextBlock Text="امنیت ساده، کنترل هوشمند" Foreground="{StaticResource MutedBrush}" FontSize="11"
+        <TextBlock Text="مدیریت اشتراک در ویندوز" Foreground="{StaticResource MutedBrush}" FontSize="11"
                    HorizontalAlignment="Right" Margin="0,4,0,0"/>
       </StackPanel>
-      <Border Grid.Column="2" CornerRadius="30" Background="{StaticResource Surface2Brush}" BorderBrush="#345862" BorderThickness="1"
+      <Border Grid.Column="2" CornerRadius="30" Background="{StaticResource Surface2Brush}" BorderBrush="#283B53" BorderThickness="1"
               Padding="12,8" VerticalAlignment="Center">
         <TextBlock x:Name="HeaderStatus" Text="○ خاموش" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
       </Border>
@@ -49,38 +49,40 @@
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Grid.Row="1" Background="#1C3B47" CornerRadius="35" BorderBrush="#345862" BorderThickness="1"
+        <Border Grid.Row="1" Background="#1A2B41" CornerRadius="35" BorderBrush="#283B53" BorderThickness="1"
                 Padding="14,7" HorizontalAlignment="Center">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Ellipse Width="7" Height="7" Fill="{StaticResource MutedBrush}" Margin="0,0,8,0"/>
             <TextBlock Text="VPN خاموش است" FontSize="12" FontWeight="Medium"/>
           </StackPanel>
         </Border>
-        <TextBlock Grid.Row="2" Text="امنیت در یک نگاه"
+        <TextBlock Grid.Row="2" Text="پیش‌نمایش نورا برای ویندوز"
                    FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"
                    Margin="0,13,0,0"/>
-        <Grid Grid.Row="3" MinHeight="173" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Viewbox Grid.Row="3" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,6">
+          <Grid Width="198" Height="198">
           <!-- Android's mint/violet sweep-glow power button, inactive honestly. -->
-          <Ellipse Width="198" Height="198" Fill="#0B343A" Opacity="0.95"/>
-          <Ellipse Width="183" Height="183" Stroke="#345862" StrokeThickness="1.5"/>
+          <Ellipse Width="198" Height="198" Fill="#0A1E37" Opacity="0.95"/>
+          <Ellipse Width="183" Height="183" Stroke="#283B53" StrokeThickness="1.5"/>
           <Ellipse Width="160" Height="160" StrokeThickness="9">
             <Ellipse.Stroke>
               <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#18B8A9" Offset="0"/>
-                <GradientStop Color="#66D9C8" Offset="0.54"/>
+                <GradientStop Color="#82C6FF" Offset="0"/>
+                <GradientStop Color="#56E4BF" Offset="0.54"/>
                 <GradientStop Color="#29D8B9" Offset="1"/>
               </LinearGradientBrush>
             </Ellipse.Stroke>
           </Ellipse>
           <Button x:Name="ConnectButton" Width="126" Height="126"
-                  Style="{StaticResource NoraPowerStyle}" IsEnabled="False" ToolTip="موتور VPN ویندوز هنوز آماده نیست"/>
-        </Grid>
-        <TextBlock Grid.Row="4" Text="نسخه پیش‌نمایش ویندوز · اتصال VPN پس از تکمیل موتور Xray/TUN فعال می‌شود"
+                  Style="{StaticResource NoraPowerStyle}" IsEnabled="False" AutomationProperties.Name="اتصال در پیش‌نمایش غیرفعال است" ToolTip="موتور VPN ویندوز هنوز آماده نیست"/>
+          </Grid>
+        </Viewbox>
+        <TextBlock Grid.Row="4" Text="در این نسخه می‌توانی اشتراک‌ها را ذخیره کنی. اتصال VPN هنوز فعال نیست."
                    Foreground="{StaticResource MutedBrush}" FontSize="11"
                    HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,12"/>
         <Grid Grid.Row="5" Margin="0,0,0,8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="Selected Location" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock Text="لوکیشن انتخابی" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <Button Grid.Column="1" Click="Locations_Click" Content="همه لوکیشن‌ها  ←"
                   Style="{StaticResource FlatLinkStyle}"/>
         </Grid>
@@ -99,12 +101,12 @@
             <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left">
               <TextBlock Text="پینگ نامشخص" Foreground="{StaticResource MutedBrush}" FontSize="12"
                          FontWeight="SemiBold"/>
-              <TextBlock Text="پینگ واقعی" Foreground="{StaticResource MutedBrush}" FontSize="10"
+              <TextBlock Text="بدون سنجش" Foreground="{StaticResource MutedBrush}" FontSize="10"
                          HorizontalAlignment="Left" Margin="0,3,0,0"/>
             </StackPanel>
           </Grid>
         </Button>
-        <Border Grid.Row="7" Background="{StaticResource SurfaceBrush}" CornerRadius="22" BorderBrush="#345862" BorderThickness="1"
+        <Border Grid.Row="7" Background="{StaticResource SurfaceBrush}" CornerRadius="22" BorderBrush="#283B53" BorderThickness="1"
                 Padding="15,13" Margin="0,0,0,10">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -121,14 +123,14 @@
         </Border>
         <Grid Grid.Row="8" Margin="0,0,0,7">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="انتخاب سریع کشور" FontSize="14" FontWeight="SemiBold"/>
-          <TextBlock Grid.Column="1" Text="۰ لوکیشن" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
+          <TextBlock Text="اشتراک‌های ذخیره‌شده" FontSize="14" FontWeight="SemiBold"/>
+          <TextBlock Grid.Column="1" x:Name="HomeCount" Text="۰ اشتراک" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
         </Grid>
-        <Button Grid.Row="9" Click="Locations_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
+        <Button Grid.Row="9" Click="Subscriptions_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
           <Grid Margin="12,9">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="🌍" FontSize="18" VerticalAlignment="Center" Margin="0,0,9,0"/>
-            <TextBlock Grid.Column="1" Text="برای نمایش کشورها، موتور اتصال را فعال کنید"
+            <TextBlock Text="＋" FontSize="18" VerticalAlignment="Center" Margin="0,0,9,0"/>
+            <TextBlock Grid.Column="1" Text="افزودن و مدیریت اشتراک‌ها"
                        Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="2" Text="‹" Foreground="{StaticResource AccentBrush}"
                        FontSize="20" Margin="6,0,0,0"/>
@@ -169,9 +171,11 @@
           <TextBlock Text="اشتراک" Style="{StaticResource TitleStyle}"/>
           <Expander Header="＋ افزودن کانفیگ یا اشتراک" IsExpanded="True"
                     Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource AccentBrush}"
-                    BorderBrush="#33505A" Padding="13" Margin="0,8,0,12">
+                    BorderBrush="#354E6E" Padding="13" Margin="0,8,0,12">
             <StackPanel>
-              <TextBox x:Name="ImportInput" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
+              <TextBlock Text="هر لینک یا کانفیگ را در یک خط جداگانه وارد کن." Margin="0,0,0,8"
+                         Style="{StaticResource MutedStyle}" FontSize="12"/>
+              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
                        FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
               <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
@@ -186,7 +190,7 @@
                      Foreground="{StaticResource MutedBrush}"/>
         </StackPanel>
         <ListBox Grid.Row="2" ItemsSource="{Binding Entries}" Background="Transparent"
-                 BorderThickness="0" Foreground="#F1FCFC">
+                 BorderThickness="0" Foreground="#F3F8FF">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -200,8 +204,8 @@
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding DisplayName}" FontSize="15" FontWeight="Bold"/>
-                    <TextBlock Text="ذخیره امن · هنوز متصل نیست" FontSize="11"
+                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="Bold"/>
+                    <TextBlock Text="ذخیره‌شده روی این دستگاه" FontSize="11"
                                Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"/>
                   </StackPanel>
                   <Expander Grid.Column="1" Header="مدیریت گروه" Padding="4"
@@ -266,7 +270,7 @@
     </Grid>
 
     <!-- Exact Android tabs and icons, fixed at the bottom (not a Windows sidebar). -->
-    <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" CornerRadius="24" BorderBrush="#345862" BorderThickness="1"
+    <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" CornerRadius="24" BorderBrush="#283B53" BorderThickness="1"
             Padding="7,8,7,8" Margin="-4,7,-4,3">
       <UniformGrid Columns="4" FlowDirection="RightToLeft">
         <Button x:Name="HomeNavButton" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
@@ -274,11 +278,11 @@
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M3,10 L12,3 L21,10 M5.5,9.5 L5.5,21 L18.5,21 L18.5,9.5 M10,21 L10,14 L14,14 L14,21"
-                      Stroke="{StaticResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="خانه" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock Text="خانه" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
         <Button x:Name="LocationsNavButton" Click="Locations_Click" Style="{StaticResource BottomTabStyle}">
@@ -286,11 +290,11 @@
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M12,2 A10,10 0,1 0,12,22 A10,10 0,1 0,12,2 M2,12 L22,12 M12,2 C6.8,7 6.8,17 12,22 M12,2 C17.2,7 17.2,17 12,22"
-                      Stroke="{StaticResource MutedBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="لوکیشن‌ها" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock Text="لوکیشن‌ها" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
         <Button x:Name="SubscriptionsNavButton" Click="Subscriptions_Click" Style="{StaticResource BottomTabStyle}">
@@ -298,11 +302,11 @@
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M6,3 L15,3 L19,7 L19,21 L6,21 Z M14.8,3 L14.8,7.5 L19,7.5 M9,11 L16,11 M9,15 L16,15 M9,19 L14,19"
-                      Stroke="{StaticResource MutedBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="اشتراک" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock Text="اشتراک" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
         <Button x:Name="SettingsNavButton" Click="Settings_Click" Style="{StaticResource BottomTabStyle}">
@@ -310,11 +314,11 @@
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M12,3 L13.8,3.5 L14.4,5.7 L16.4,6.5 L18.5,5.5 L20,7 L19,9.1 L19.5,11 L21.8,12 L21.2,14 L18.9,14.4 L18,16.2 L19,18.4 L17.4,19.9 L15.1,18.9 L13.3,19.4 L12.5,21.7 L10.3,21.7 L9.5,19.4 L7.7,18.9 L5.4,19.9 L3.8,18.4 L4.8,16.2 L3.9,14.4 L1.6,14 L1,12 L3.3,11 L3.8,9.1 L2.8,7 L4.3,5.5 L6.4,6.5 L8.4,5.7 L9,3.5 Z M11.5,9 A3,3 0,1 0,11.5,15 A3,3 0,1 0,11.5,9"
-                      Stroke="{StaticResource MutedBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="تنظیمات" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock Text="تنظیمات" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
       </UniformGrid>

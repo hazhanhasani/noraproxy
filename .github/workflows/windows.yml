@@ -46,7 +46,7 @@ jobs:
               $main.Contains('NavButtonStyle')) {
             throw 'Windows home and bottom navigation no longer match Android UI.'
           }
-          $tokens = @('#041B25','#102C39','#1C3B47','#18B8A9','#66D9C8')
+          $tokens = @('#08111F','#111E2F','#1A2B41','#82C6FF','#56E4BF')
           $theme = Get-Content 'desktop/windows/NoraProxy.Windows/App.xaml' -Raw
           foreach ($color in $tokens) {
             if (!$android.Contains($color.Replace('#','0xFF')) -or !$theme.Contains($color)) {

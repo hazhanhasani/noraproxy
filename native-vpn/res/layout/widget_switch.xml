@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/layout_switch"
+    android:background="@drawable/nora_widget"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_gravity="center"
@@ -50,7 +52,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="برای اتصال لمس کنید"
-            android:textColor="#FFD5D9E5"
+            android:textColor="#FFBDE7FC"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

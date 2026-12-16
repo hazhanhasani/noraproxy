@@ -2,6 +2,9 @@ package com.v2ray.ang.ui.main
 
 import android.content.ClipData
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
@@ -160,7 +163,7 @@ private val corner = RoundedCornerShape(21.dp)
 
 private enum class NoraSettingsPage(val title: String) {
     Index("تنظیمات"), Smart("اتصال هوشمند"), Privacy("حریم خصوصی"),
-    History("سابقه و عیب‌یابی"), Advanced("مدیریت پیشرفته"), Update("به‌روزرسانی")
+    Reports("مرکز گزارش‌ها"), History("سابقه و عیب‌یابی"), Advanced("مدیریت پیشرفته"), Update("به‌روزرسانی")
 }
 
 private enum class NoraLocationTab(val label: String) {
@@ -197,6 +200,7 @@ fun MainScreen(
     val updateState by updater.state.collectAsStateWithLifecycle()
     DisposableEffect(updater) { onDispose { updater.dispose() } }
     LaunchedEffect(updater) { updater.check() }
+    var browseChanges by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(NoraTab.Home) }
     var settingsPage by rememberSaveable { mutableStateOf(NoraSettingsPage.Index) }
     val locationList = rememberLazyListState()
@@ -1032,9 +1036,14 @@ fun MainScreen(
             noraTone(0xFF0B2049, 0xFFFFFFFF),
         secondary = blue, background = ink, surface = surface, surfaceVariant = surface2,
         onSurface = light, onSurfaceVariant = muted, onBackground = light, outlineVariant = edge,
-        surfaceContainer = surface2
+        surfaceContainer = surface2, surfaceContainerLow = surface, surfaceContainerHigh = surface2,
+        surfaceContainerHighest = surface2, outline = muted,
+        primaryContainer = cyan.copy(alpha = .14f), onPrimaryContainer = light,
+        secondaryContainer = blue.copy(alpha = .16f), onSecondaryContainer = light
     )
-    MaterialTheme(colorScheme = noraColors, typography = noraTypography) {
+    MaterialTheme(colorScheme = noraColors, typography = noraTypography,
+        shapes = androidx.compose.material3.Shapes(small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp), large = corner, extraLarge = RoundedCornerShape(26.dp))) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             if (advancedProfilesVisible) {
                 NoraAdvancedProfiles(
@@ -1068,22 +1077,27 @@ fun MainScreen(
                 )
                 return@CompositionLocalProvider
             }
+            NoraChanges(
+                canDisplay = appVisible && !showReportConsent && !adShowing && !showDiagnostics &&
+                    !powerPending && !permissionPending && !subscriptionImportVisible && !editorVisible &&
+                    configDetails == null && deletingGroup == null && countryServerPicker == null,
+                manual = browseChanges, onClose = { browseChanges = false }
+            )
             if (showReportConsent && reportDestination != null && !adShowing && !showDiagnostics &&
                 !powerPending && !permissionPending) {
                 AlertDialog(
                     onDismissRequest = { if (!saveReportConsentBusy) setReportConsent(false) },
                     containerColor = surface,
-                    title = { Text("ارسال گزارش", color = light) },
+                    title = { NoraSectionTitle(R.drawable.nora_report, "ارسال گزارش") },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("با فعال‌سازی، نوع و تعداد خطاها، نسخهٔ نوراپروکسی و نسخهٔ اندروید به " +
-                                reportDestination.host + " ارسال می‌شود. گزارش خطا با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل، ارسال می‌شود.",
-                                color = light)
-                            Text("همچنین در اولین بازشدن برنامه در هر روز UTC، یک رسید تصادفی همان روز برای شمارش فعال‌ها ارسال می‌شود؛ این رسید نیز با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل، ارسال می‌شود و کد آن هر روز عوض می‌شود.",
-                                color = light)
-                            Text("لینک اشتراک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه ارسال نمی‌شود. رد کردن روی استفاده از برنامه اثری ندارد. هر وقت بخواهی خاموشش کن؛ صف گزارش خطا پاک می‌شود و شمارش‌های بعدی متوقف می‌شوند.",
-                                color = muted)
+                            Text("گزارش اختیاری به پیدا کردن مشکل‌های اتصال کمک می‌کند. با هر شبکهٔ متصل، از جمله اینترنت موبایل، این دو مورد ارسال می‌شوند.", color = light)
+                            Text("۱. نوع و تعداد خطا، نسخهٔ نورا و نسخهٔ اندروید", color = light)
+                            Text("۲. یک رسید تصادفی برای شمارش فعالیت روزانه که هر روز به وقت UTC عوض می‌شود.", color = light)
+                            Text("مقصد گزارش", color = muted, fontSize = 12.sp)
+                            Text(reportDestination.host, color = cyan, fontSize = 12.sp)
+                            Text("لینک، کانفیگ، ترافیک و شناسهٔ پایدار دستگاه در گزارش نیستند. انتخاب شما روی اتصال اثری ندارد. با خاموش کردن گزارش‌دهی، صف پاک می‌شود.", color = muted)
                         }
                     },
                     confirmButton = {
@@ -1117,6 +1131,11 @@ fun MainScreen(
                     serviceRoute = activeRoute?.takeIf { appVisible && !sessionClock.isSwitching &&
                         !powerPending && it.protocol !in setOf("CUSTOM", "POLICYGROUP", "PROXYCHAIN", "CUSTOM_OUTBOUND") },
                     networkRevision = networkRevision,
+                    onReports = if (reportDestination == null) null else ({
+                        showDiagnostics = false
+                        openSettings()
+                        settingsPage = NoraSettingsPage.Reports
+                    }),
                     onDismiss = { showDiagnostics = false }
                 )
             }
@@ -1159,7 +1178,7 @@ fun MainScreen(
             ) { inner ->
                 if (tab == NoraTab.Home) {
                     NoraHomeContent(
-                        modifier = Modifier.fillMaxSize().padding(inner),
+                        modifier = Modifier.fillMaxSize().padding(inner).noraEntrance(tab),
                         logo = originalLogo,
                         seller = brand,
                         connected = appState.isRunning,
@@ -1218,7 +1237,9 @@ fun MainScreen(
                         }
                     )
                 } else {
-                Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxSize().padding(inner)
+                    .noraEntrance(Triple(tab, settingsPage, showSubscriptionConfigs)),
+                    contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     state = when (tab) {
                         NoraTab.Locations -> locationList
@@ -1246,8 +1267,9 @@ fun MainScreen(
                                 var showQualityFilters by rememberSaveable { mutableStateOf(false) }
                                 val measured = routeCounts.responding
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                        .background(surface).padding(horizontal = 12.dp, vertical = 4.dp)
+                                    Modifier.fillMaxWidth().clip(corner).background(surface)
+                                        .border(1.dp, edge.copy(alpha = .45f), corner)
+                                        .animateContentSize(tween(225)).padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1413,7 +1435,7 @@ fun MainScreen(
                                     appState.isTesting -> "در انتظار سنجش"
                                     else -> "سنجش نشده"
                                 }
-                                Column {
+                                Column(Modifier.animateItem()) {
                                     NoraLocationCard(country.flag, country.countryName,
                                         "$label · $measuredLabel", country.latencyMs,
                                         selectedCountry == country.countryCode &&
@@ -1634,6 +1656,12 @@ fun MainScreen(
                                             "محافظت اتصال، شناسه و گزارش‌ها",
                                             { settingsPage = NoraSettingsPage.Privacy }, green)
                                         NoraRowDivider()
+                                        if (reportDestination != null) {
+                                            NoraActionRow(R.drawable.nora_report, "مرکز گزارش‌ها",
+                                                if (reportConsent?.enabled == true) "مشاهدهٔ صف و تأیید دریافت" else "مدیریت ارسال اختیاری",
+                                                { settingsPage = NoraSettingsPage.Reports }, cyan)
+                                            NoraRowDivider()
+                                        }
                                         NoraActionRow(R.drawable.ic_stopwatch_24dp, "سابقه و عیب‌یابی",
                                             "بررسی مسیر و تاریخچهٔ اتصال",
                                             { settingsPage = NoraSettingsPage.History }, amber)
@@ -1653,43 +1681,22 @@ fun MainScreen(
                             }
                             NoraSettingsPage.Update -> {
                                 item {
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text("به‌روزرسانی برنامه", color = light, fontSize = 14.sp,
-                                                        fontWeight = FontWeight.SemiBold)
-                                                    Text("نسخه " + com.v2ray.ang.BuildConfig.VERSION_NAME,
-                                                        color = muted, fontSize = 11.sp)
-                                                }
-                                                OutlinedButton(onClick = {
-                                                    if (updateState.downloaded) updater.install()
-                                                    else if (updateState.available) updater.download()
-                                                    else updater.check()
-                                                }, enabled = !updateState.busy,
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    contentPadding = PaddingValues(horizontal = 12.dp)) {
-                                                    Text(if (updateState.downloaded) "نصب"
-                                                        else if (updateState.available) "دانلود"
-                                                        else "بررسی", fontSize = 12.sp)
-                                                }
-                                            }
-                                            if (updateState.message.isNotBlank()) {
-                                                Text(updateState.message, color = muted, fontSize = 11.sp)
-                                            }
-                                            if (updateState.busy && (updateState.progress <= 0 || updateState.downloaded)) {
-                                                LinearProgressIndicator(Modifier.fillMaxWidth())
-                                            } else if (updateState.busy) {
-                                                LinearProgressIndicator(progress = { (updateState.progress / 100f).coerceIn(0f, 1f) },
-                                                    modifier = Modifier.fillMaxWidth())
-                                                Text(persianNumber(updateState.progress.toString()) + "٪", color = light, fontSize = 12.sp)
-                                            }
-                                        }
+                                    NoraUpdateCard(updateState, onAction = {
+                                        if (updateState.downloaded) updater.install()
+                                        else if (updateState.available) updater.download()
+                                        else updater.check()
+                                    })
+                                }
+                                item {
+                                    NoraActionRow(R.drawable.ic_stopwatch_24dp, "تاریخچهٔ تغییرات",
+                                        "تازه‌های نسخهٔ فعلی و نسخه‌های پیشین", { browseChanges = true },
+                                        blue, Modifier.clip(corner).background(surface))
+                                }
+                                if (updateState.available && updateState.notes.isNotBlank()) item {
+                                    Column(Modifier.fillMaxWidth().clip(corner).background(surface).padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        NoraSectionTitle(R.drawable.ic_about_24dp, "تازه‌های نسخهٔ بعد")
+                                        Text(updateState.notes, color = muted, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
                             }
@@ -1699,6 +1706,15 @@ fun MainScreen(
                                         onNavigate = onNavigate,
                                         onOpenProfiles = openAdvancedProfiles
                                     )
+                                }
+                            }
+                            NoraSettingsPage.Reports -> {
+                                item {
+                                    NoraReportCenter(reportConsent?.enabled == true, appVisible,
+                                        saveReportConsentBusy, reportDestination?.host.orEmpty(),
+                                        onEnable = { showReportConsent = true },
+                                        onDisable = { setReportConsent(false) },
+                                        onDiagnostics = { showDiagnostics = true })
                                 }
                             }
                             NoraSettingsPage.Privacy -> {
@@ -1714,30 +1730,10 @@ fun MainScreen(
                                 }
                                 if (reportDestination != null) {
                                     item {
-                                        val enabled = reportConsent?.enabled == true
-                                        Card(colors = CardDefaults.cardColors(containerColor = surface)) {
-                                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                                Text("ارسال گزارش", color = light, fontWeight = FontWeight.SemiBold)
-                                                Text(
-                                                    if (enabled) "فعال · گزارش خطا و شمارش روزانه"
-                                                    else "خاموش · بدون ارسال",
-                                                    color = muted, fontSize = 12.sp
-                                                )
-                                                Text(
-                                                    "گزارش خطا و رسید شمارش روزانه با هر شبکهٔ متصل، از جمله Wi-Fi و دیتای موبایل ارسال می‌شوند.",
-                                                    color = muted, fontSize = 12.sp
-                                                )
-                                                TextButton(
-                                                    onClick = {
-                                                        if (enabled) setReportConsent(false)
-                                                        else showReportConsent = true
-                                                    },
-                                                    enabled = !saveReportConsentBusy
-                                                ) {
-                                                    Text(if (enabled) "خاموش کن" else "شرایط ارسال را ببین", color = cyan)
-                                                }
-                                            }
-                                        }
+                                        NoraActionRow(R.drawable.nora_report, "مرکز گزارش‌ها",
+                                            if (reportConsent?.enabled == true) "روشن · مشاهده و توقف ارسال" else "خاموش · جزئیات حریم خصوصی",
+                                            { settingsPage = NoraSettingsPage.Reports }, cyan,
+                                            Modifier.clip(corner).background(surface))
                                     }
                                 }
                                 item {
@@ -1745,8 +1741,7 @@ fun MainScreen(
                                         colors = CardDefaults.cardColors(containerColor = surface)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text("محافظت در برابر نشت ترافیک", color = light,
-                                                fontWeight = FontWeight.SemiBold)
+                                            NoraSectionTitle(R.drawable.ic_privacy_24dp, "محافظت در برابر نشت ترافیک", green)
                                             Text(
                                                 "برای فعال‌کردن Kill Switch، در تنظیمات Android، NoraProxy را روی Always-on VPN بگذارید و گزینهٔ Block connections without VPN را روشن کنید. این قفل را خود Android اعمال می‌کند؛ با قطع تونل، اینترنت مسدود می‌شود.",
                                                 color = muted, fontSize = 12.sp
@@ -1965,6 +1960,8 @@ fun MainScreen(
                             NoraSettingsPage.History -> {
                                 item {
                                     OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(painterResource(R.drawable.nora_report), null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Text("عیب‌یابی اتصال", color = light)
                                     }
                                 }
@@ -1976,17 +1973,19 @@ fun MainScreen(
                                         colors = CardDefaults.cardColors(containerColor = surface)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("تاریخچهٔ اتصال و کیفیت شبکه", color = light,
-                                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                            NoraSectionTitle(R.drawable.ic_stopwatch_24dp, "تاریخچهٔ اتصال و کیفیت شبکه", amber)
                                             if (recentConnectionEvents.isEmpty()) {
                                                 Text("هنوز رویدادی ثبت نشده است.", color = muted, fontSize = 11.sp)
                                             } else {
                                                 recentConnectionEvents.forEach { event ->
-                                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(NoraConnectionHistory.displayLabel(event),
-                                                            color = light, fontSize = 11.sp)
-                                                        Text(noraLocalDateTime(event.atMillis),
-                                                            color = muted, fontSize = 10.sp)
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        Box(Modifier.padding(top = 7.dp).size(8.dp).background(cyan, CircleShape))
+                                                        Column(Modifier.weight(1f)) {
+                                                            Text(NoraConnectionHistory.displayLabel(event),
+                                                                color = light, style = MaterialTheme.typography.bodyMedium)
+                                                            Text(noraLocalDateTime(event.atMillis),
+                                                                color = muted, style = MaterialTheme.typography.bodySmall)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2245,6 +2244,11 @@ private fun NoraHomeContent(
         connected -> "برای قطع اتصال لمس کن"
         else -> "لمس کن یا به چپ بکش"
     }
+    val sky by animateColorAsState(when {
+        warning -> Color(0xFF72412C)
+        connected -> Color(0xFF06576A)
+        else -> Color(0xFF154B97)
+    }, tween(490), label = "connection sky")
     BoxWithConstraints(modifier = modifier) {
         val compact = maxHeight < 650.dp
         val tiny = maxHeight < 535.dp
@@ -2283,19 +2287,14 @@ private fun NoraHomeContent(
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                     .background(Brush.linearGradient(listOf(
-                        when {
-                            warning -> Color(0xFF72412C)
-                            connected -> Color(0xFF064B58)
-                            else -> Color(0xFF123C82)
-                        },
-                        Color(0xFF0B2048), Color(0xFF091934))))
+                        sky, Color(0xFF0B2048), Color(0xFF07152E))))
                     .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(28.dp))
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
-                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp))
+                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp), phase)
                     Column(
                         Modifier.align(Alignment.CenterStart)
                             .fillMaxWidth(if (narrow) .65f else .59f)
@@ -2312,7 +2311,7 @@ private fun NoraHomeContent(
                         }
                         Text(status, color = Color.White, fontWeight = FontWeight.Bold,
                             fontSize = if (status.length > 16 || narrow) 19.sp else 22.sp,
-                            lineHeight = 31.sp, modifier = Modifier.semantics {
+                            lineHeight = 31.sp, modifier = Modifier.noraEntrance(status).semantics {
                                 heading()
                                 liveRegion = LiveRegionMode.Polite
                             })
@@ -2433,7 +2432,7 @@ private fun NoraInfoTile(title: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun NoraUsageMeter(used: Float, modifier: Modifier = Modifier) {
-    val tint = if (used >= .8f) amber else cyan
+    val tint by animateColorAsState(if (used >= .8f) amber else cyan, label = "quota")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(persianNumber((used * 100).toInt().toString()) + "٪ مصرف شده",
             color = tint, style = MaterialTheme.typography.labelMedium)
@@ -2486,6 +2485,7 @@ private fun NoraSettingsToggleRow(
     title: String, subtitle: String, checked: Boolean,
     enabled: Boolean = true, onChange: (Boolean) -> Unit
 ) {
+    val marker by animateColorAsState(if (checked && enabled) green else edge, label = "setting")
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
@@ -2493,6 +2493,7 @@ private fun NoraSettingsToggleRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.width(3.dp).height(28.dp).background(marker, CircleShape))
         Column(Modifier.weight(1f)) {
             Text(title, color = light, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = muted, fontSize = 12.sp, lineHeight = 19.sp)
@@ -2519,10 +2520,12 @@ private fun NoraHeader(
         NoraConnectionPhase.DISCONNECTING -> "در حال قطع"
         NoraConnectionPhase.FAILED -> "تأیید نشد"
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+        .clip(corner).background(Brush.horizontalGradient(listOf(tint.copy(alpha = .11f), surface)))
+        .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.background(surface, CircleShape)
+        IconButton(onClick = onBack, modifier = Modifier.background(tint.copy(alpha = .12f), CircleShape)
             .semantics { contentDescription = "بازگشت" }) {
             NoraDirectionMark(light, Modifier.size(21.dp).rotate(180f))
         }
@@ -2623,7 +2626,11 @@ private fun NoraSwipeConnect(
                 if (!canToggle) {
                     CircularProgressIndicator(modifier = Modifier.size(23.dp), color = accent, strokeWidth = 2.dp)
                 } else {
-                    Canvas(Modifier.size(knobSize * .45f)) {
+                    Canvas(Modifier.size(knobSize * .45f).graphicsLayer {
+                        rotationZ = -progress * 80f
+                        scaleX = 1f + .14f * progress
+                        scaleY = scaleX
+                    }) {
                         val stroke = 2.4.dp.toPx()
                         val inset = stroke / 2f
                         drawArc(accent, -45f, 270f, false, topLeft = Offset(inset, inset),
@@ -2700,7 +2707,7 @@ private fun NoraSubscriptionImportDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = surface,
-        title = { Text("افزودن اشتراک یا کانفیگ", color = light, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        title = { NoraSectionTitle(R.drawable.ic_add_24dp, "افزودن اشتراک یا کانفیگ") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2752,8 +2759,8 @@ private fun NoraSubscriptionEmpty(title: String, message: String) {
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(title, color = light, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(message, color = muted, fontSize = 12.sp)
+        NoraSectionTitle(R.drawable.ic_search_24dp, title, muted)
+        Text(message, color = muted, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -2784,9 +2791,11 @@ private fun NoraSubscriptionGroupCard(
 ) {
     val shape = corner
     var menuOpen by remember { mutableStateOf(false) }
+    val groupTint by animateColorAsState(if (active) noraTone(0xFF102C49, 0xFFE5F1FF) else surface,
+        label = "active group")
     Column(
         modifier = Modifier.fillMaxWidth().clip(shape)
-            .background(if (active) noraTone(0xFF102C49, 0xFFE5F1FF) else surface)
+            .background(groupTint)
             .border(1.dp, if (active) cyan.copy(alpha = .45f) else edge.copy(alpha = .65f), shape)
             .selectable(selected = active, enabled = canSelect, role = Role.RadioButton, onClick = onSelect)
             .padding(start = 13.dp, end = 6.dp, top = 11.dp, bottom = if (remote) 14.dp else 11.dp),
@@ -3060,13 +3069,13 @@ private fun NoraProbeCard(
 private fun NoraDiagnosticsDialog(
     report: String, guidance: String?, active: Boolean, probe: NoraProbeState,
     probeEnabled: Boolean, onProbe: () -> Unit, serviceRoute: NoraNode?,
-    networkRevision: Int, onDismiss: () -> Unit
+    networkRevision: Int, onReports: (() -> Unit)?, onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = surface,
-        title = { Text("عیب‌یابی اتصال", color = light) },
+        title = { NoraSectionTitle(R.drawable.nora_report, "عیب‌یابی اتصال") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3082,7 +3091,8 @@ private fun NoraDiagnosticsDialog(
                 }
                 Text(report, color = light, fontSize = 13.sp)
                 guidance?.let { Text(it, color = muted, fontSize = 12.sp) }
-                Text("گزارش شامل لینک اشتراک، کانفیگ یا اطلاعات ورود نیست.",
+                onReports?.let { TextButton(onClick = it) { Text("مشاهدهٔ وضعیت ارسال گزارش‌ها") } }
+                Text("کپی گزارش فقط متن را در کلیپ‌بورد می‌گذارد. اطلاعات ورود و کانفیگ در متن نیست.",
                     color = muted, fontSize = 11.sp)
             }
         },
@@ -3110,7 +3120,7 @@ private fun NoraCountryServersDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = surface,
-        title = { Text(options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن", color = light) },
+        title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن") },
         text = {
             val recommended = options.firstOrNull()
             if (recommended == null) {
@@ -3162,10 +3172,13 @@ private fun NoraLocationCard(
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 365
     val favoriteColor = amber
     val favoriteOutline = muted
+    val scale by animateFloatAsState(if (favorite) 1.12f else 1f, label = "save location")
+    val cardTint by animateColorAsState(if (selected) noraTone(0xFF102C49, 0xFFE5F1FF) else surface,
+        label = "selected location")
     Row(
         modifier = Modifier.fillMaxWidth()
             .clip(shape)
-            .background(if (selected) noraTone(0xFF102C49, 0xFFE5F1FF) else surface)
+            .background(cardTint)
             .border(1.dp, if (selected) cyan.copy(alpha = .60f)
                 else edge.copy(alpha = .36f), shape)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
@@ -3193,14 +3206,14 @@ private fun NoraLocationCard(
             Box(
                 modifier = Modifier.size(48.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onFavorite)
+                    .clickable(role = Role.Button, onClick = onFavorite)
                     .semantics {
                         contentDescription = if (favorite)
                             "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها"
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(Modifier.size(21.dp)) {
+                Canvas(Modifier.size(21.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
                     val star = Path()
                     repeat(10) { point ->
                         val angle = -Math.PI / 2 + point * Math.PI / 5
@@ -3237,7 +3250,7 @@ private fun NoraBottomBar(
             NoraTab.entries.forEach { tab ->
                 val isActive = active == tab
                 val color by animateColorAsState(if (isActive) primary else muted, label = "navTint")
-                val progress by animateFloatAsState(if (isActive) 1f else 0f, label = "navPill")
+                val progress by animateFloatAsState(if (isActive) 1f else 0f, tween(240), label = "navPill")
                 Column(
                     modifier = Modifier.weight(1f).heightIn(min = 59.dp)
                         .clip(RoundedCornerShape(18.dp))
@@ -3250,7 +3263,11 @@ private fun NoraBottomBar(
                         .background(primary.copy(alpha = .13f * progress.coerceIn(0f, 1f)), CircleShape),
                         contentAlignment = Alignment.Center) {
                         Icon(painter = painterResource(tab.iconRes), contentDescription = null,
-                            modifier = Modifier.size(22.dp), tint = color)
+                            modifier = Modifier.size(22.dp).graphicsLayer {
+                                scaleX = .94f + progress * .12f
+                                scaleY = scaleX
+                                translationY = (-1.5).dp.toPx() * progress
+                            }, tint = color)
                     }
                     val shortLabel = tab == NoraTab.Locations && LocalDensity.current.fontScale > 1.2f
                     Text(if (shortLabel) "مسیرها" else tab.title, color = color, fontSize = 11.sp, lineHeight = 17.sp,
@@ -3278,9 +3295,10 @@ private fun NoraQualityOverview(counts: NoraRouteCounts) {
                 if (count > 0) Spacer(Modifier.weight(count.toFloat()).height(6.dp).background(tint))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             parts.forEach { (label, count, tint) ->
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(tint.copy(alpha = .08f)).padding(vertical = 6.dp).semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(persianNumber(count.toString()), color = tint,
                         style = MaterialTheme.typography.titleMedium)

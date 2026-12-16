@@ -1,6 +1,10 @@
 package com.v2ray.ang.ui.main
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,7 +65,13 @@ internal val noraTypography = Typography(
 
 /** Decorative network illustration. Nodes are abstract and never stand in for a measured route. */
 @Composable
-internal fun NoraOrbit(accent: Color, modifier: Modifier) {
+internal fun NoraOrbit(accent: Color, modifier: Modifier, phase: NoraConnectionPhase) {
+    // Animate the drawing only on entry/change, never run a permanent frame loop.
+    val signal = remember { Animatable(0f) }
+    LaunchedEffect(phase) {
+        signal.snapTo(0f)
+        signal.animateTo(1f, tween(if (phase.isBusy) 1200 else 880))
+    }
     Spacer(modifier.drawWithCache {
         val unit = size.minDimension / 140f
         val radius = 49f * unit
@@ -114,6 +124,16 @@ internal fun NoraOrbit(accent: Color, modifier: Modifier) {
                 drawCircle(accent, unit * 4f, pt)
                 drawCircle(Color.White, unit * if (index == 2) 3.2f else 2f, pt)
             }
+            val progress = signal.value
+            if (progress in 0f..0.999f) {
+                val angle = (progress * 300 - 140) * Math.PI / 180
+                val point = center + Offset(kotlin.math.cos(angle).toFloat(),
+                    kotlin.math.sin(angle).toFloat()) * (63 * unit)
+                drawCircle(accent.copy(alpha = .24f), unit * 7f, point)
+                drawCircle(Color.White, unit * 2.4f, point)
+                drawCircle(accent.copy(alpha = .85f * (1f - progress)),
+                    (8f + 36f * progress) * unit, nodes[2], style = Stroke(unit * 1.4f))
+            }
             drawCircle(Color.White, unit * 2f, p(-51, -37))
             drawCircle(accent, unit * 2f, p(49, 40))
         }
@@ -122,7 +142,10 @@ internal fun NoraOrbit(accent: Color, modifier: Modifier) {
 
 @Composable
 internal fun NoraIconTile(@DrawableRes icon: Int, tint: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = .11f)),
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier.size(40.dp).clip(shape).background(Brush.linearGradient(
+        listOf(tint.copy(alpha = .19f), tint.copy(alpha = .06f))))
+        .border(1.dp, tint.copy(alpha = .16f), shape),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(21.dp))
     }
@@ -182,11 +205,13 @@ internal fun <T> NoraSegments(options: List<T>, selected: T, title: (T) -> Strin
             val active = option == selected
             val background by animateColorAsState(if (active) colors.surface else Color.Transparent,
                 label = "segment")
+            val ink by animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant,
+                label = "segment text")
             Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(background)
                 .selectable(selected = active, role = Role.Tab, onClick = { onSelect(option) })
                 .heightIn(min = 48.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
-                Text(title(option), color = if (active) colors.primary else colors.onSurfaceVariant,
+                Text(title(option), color = ink,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
             }
@@ -204,5 +229,27 @@ internal fun NoraAppearance() {
         NoraSegments(listOf("0", "1", "2"), mode,
             { when (it) { "1" -> "روشن"; "2" -> "تاریک"; else -> "دستگاه" } },
             ThemeManager::setThemeMode)
+    }
+}
+
+
+// Motion is draw-only. Navigation, taps and state never wait for a transition.
+// Compose respects the system animator duration scale (including zero).
+@Composable
+internal fun Modifier.noraEntrance(destination: Any?): Modifier {
+    val progress = remember(destination) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(260)) }
+    return graphicsLayer {
+        alpha = .35f + .65f * progress.value
+        translationY = 12.dp.toPx() * (1f - progress.value)
+    }
+}
+
+@Composable
+internal fun NoraSectionTitle(icon: Int, title: String, tint: Color = MaterialTheme.colorScheme.primary) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        NoraIconTile(icon, tint)
+        Text(title, Modifier.weight(1f).semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
     }
 }

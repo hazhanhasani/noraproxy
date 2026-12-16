@@ -57,6 +57,14 @@ internal object NoraBugReportPolicy {
     /** Error batches use any connected network; daily receipts need their mobile-data grant. */
     fun mayUseMeteredNetwork(isDailyActivity: Boolean, dailyActivityMobileAllowed: Boolean): Boolean =
         !isDailyActivity || dailyActivityMobileAllowed
-    fun activityAcknowledged(status: Int): Boolean = status == 202
+    enum class Delivery { Accepted, Retry, Pending }
+
+    fun delivery(status: Int, attempt: Int): Delivery = when {
+        status == 202 -> Delivery.Accepted
+        (status == 0 || retryable(status)) && attempt < 4 -> Delivery.Retry
+        else -> Delivery.Pending
+    }
+
+    fun activityAcknowledged(status: Int): Boolean = delivery(status, 0) == Delivery.Accepted
     fun retryable(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
 }

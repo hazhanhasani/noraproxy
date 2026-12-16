@@ -49,6 +49,15 @@ internal object NoraBugReports {
     val destination: URI? = NoraBugReportPolicy.endpoint(BuildConfig.NORA_BUG_REPORT_ENDPOINT)
 
     data class Consent(val answered: Boolean = false, val enabled: Boolean = false)
+    data class Summary(
+        val pending: Map<NoraBugEvent, Int>,
+        val expiresAt: Long?,
+        val confirmedAt: Long,
+        val receiptConfirmed: Boolean,
+        val receiptPending: Boolean,
+        val errorStatus: Int?,
+        val receiptStatus: Int?
+    )
     internal data class Dispatch(val grant: Long, val body: String, val batch: String, val activityDay: Long? = null, val activityMobile: Boolean = false)
 
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "nora-bug-report-v1.json"))
@@ -133,6 +142,31 @@ internal object NoraBugReports {
         return changed
     }
 
+    // Display only counts from the closed event list. Never return receipt/batch IDs to UI.
+    suspend fun summary(context: Context): Summary? = withContext(Dispatchers.IO) {
+        transaction(context) {
+            val value = state(context)
+            if (grant(value) <= 0L) return@transaction null
+            val now = System.currentTimeMillis()
+            if (pruneExpired(value, now)) save(context, value)
+            val queued = value.optJSONObject("queue")
+            val inflight = value.optJSONObject("inflight")?.optJSONObject("events")
+            val pending = NoraBugEvent.entries.mapNotNull { event ->
+                fun count(obj: JSONObject?) = (obj?.optInt(event.code) ?: 0)
+                    .coerceIn(0, NoraBugReportPolicy.MAX_PER_EVENT)
+                val total = count(queued) + count(inflight)
+                if (total > 0) event to total else null
+            }.toMap()
+            val today = value.optLong("activity_day", -1L) == utcDay(now)
+            val delivered = today && value.optBoolean("activity_delivered")
+            val expiresAt = listOf(value.optLong("queued_at"), value.optLong("inflight_at"))
+                .filter { NoraBugReportPolicy.isRecent(it, now) }.minOrNull()?.plus(NoraBugReportPolicy.TTL_MS)
+            Summary(pending, expiresAt, value.optLong("confirmed_at"), delivered, today && !delivered,
+                value.optInt("error_status").takeIf { value.has("error_status") && inflight != null },
+                value.optInt("receipt_status").takeIf { value.has("receipt_status") && today && !delivered })
+        }
+    }
+
     private fun counts(value: JSONObject, now: Long): JSONObject =
         if (NoraBugReportPolicy.isRecent(value.optLong("queued_at"), now)) {
             value.optJSONObject("queue") ?: JSONObject()
@@ -199,6 +233,7 @@ internal object NoraBugReports {
                 }
                 val today = utcDay(now)
                 if (value.optBoolean("daily_activity") && value.optLong("activity_day", -1L) != today) {
+                    value.remove("receipt_status")
                     value.put("activity_day", today)
                         .put("activity_nonce", UUID.randomUUID().toString().replace("-", ""))
                         .put("activity_delivered", false)
@@ -215,7 +250,27 @@ internal object NoraBugReports {
         pending.second?.let { enqueue(context, it) }
     }
 
-    private fun enqueue(context: Context, kind: String = WORK) {
+    /** A manual retry only schedules already-consented work. Never synthesize a new report. */
+    suspend fun retryPending(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val jobs = transaction(context) {
+            val value = state(context)
+            if (grant(value) <= 0L) return@transaction emptyList<String>()
+            val now = System.currentTimeMillis()
+            if (pruneExpired(value, now)) save(context, value)
+            buildList {
+                if (value.has("queue") || value.has("inflight")) add(WORK)
+                if (value.optBoolean("daily_activity") && !value.optBoolean("activity_delivered") &&
+                    value.optLong("activity_day", -1L) == utcDay(now)) {
+                    add(if (value.optBoolean("activity_mobile")) ACTIVITY_MOBILE else ACTIVITY_WIFI)
+                }
+            }
+        }
+        // Keep existing work/backoff. Never hold the file lock while waiting for the scheduler.
+        jobs.forEach { enqueue(context, it, awaitScheduling = true) }
+        jobs.isNotEmpty()
+    }
+
+    private fun enqueue(context: Context, kind: String = WORK, awaitScheduling: Boolean = false) {
         val network = if (NoraBugReportPolicy.mayUseMeteredNetwork(
                 isDailyActivity = kind != WORK,
                 dailyActivityMobileAllowed = kind == ACTIVITY_MOBILE
@@ -226,7 +281,8 @@ internal object NoraBugReports {
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        RemoteWorkManager.getInstance(context).enqueueUniqueWork(kind, ExistingWorkPolicy.KEEP, request)
+        val scheduled = RemoteWorkManager.getInstance(context).enqueueUniqueWork(kind, ExistingWorkPolicy.KEEP, request)
+        if (awaitScheduling) scheduled.get(5, TimeUnit.SECONDS)
     }
 
     internal fun prepare(context: Context, kind: String?): Dispatch? = transaction(context) {
@@ -249,7 +305,10 @@ internal object NoraBugReports {
             return@transaction Dispatch(authorized, previous.toString(), previous.getString("batch"))
         }
         val events = JSONObject()
+        val created = value.optLong("queued_at")
         val queue = counts(value, now)
+        value.remove("inflight_at")
+        value.remove("error_status")
         NoraBugEvent.entries.forEach { event ->
             val count = queue.optInt(event.code).coerceIn(0, NoraBugReportPolicy.MAX_PER_EVENT)
             if (count > 0) events.put(event.code, count)
@@ -266,7 +325,7 @@ internal object NoraBugReports {
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("android_api", Build.VERSION.SDK_INT)
             .put("events", events)
-        value.put("inflight", payload).put("inflight_at", now)
+        value.put("inflight", payload).put("inflight_at", created)
         save(context, value)
         Dispatch(authorized, payload.toString(), batch)
     }
@@ -278,25 +337,31 @@ internal object NoraBugReports {
             !value.optBoolean("activity_delivered") &&
             dispatch.activityDay == utcDay() && value.optLong("activity_day", -1L) == dispatch.activityDay &&
             value.optString("activity_nonce") == dispatch.batch
-        grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch
+        grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch &&
+            NoraBugReportPolicy.isRecent(value.optLong("inflight_at"), System.currentTimeMillis())
     }
 
-    internal fun finish(context: Context, dispatch: Dispatch) = transaction(context) {
+    internal fun observe(context: Context, dispatch: Dispatch, status: Int) = transaction(context) {
         val value = state(context)
+        if (grant(value) != dispatch.grant) return@transaction
+        val accepted = NoraBugReportPolicy.delivery(status, 0) == NoraBugReportPolicy.Delivery.Accepted
         if (dispatch.activityDay != null) {
-            if (grant(value) == dispatch.grant && value.optBoolean("daily_activity") &&
-                value.optLong("activity_day", -1L) == dispatch.activityDay &&
-                value.optString("activity_nonce") == dispatch.batch) {
+            if (value.optLong("activity_day", -1L) != dispatch.activityDay ||
+                value.optString("activity_nonce") != dispatch.batch || value.optBoolean("activity_delivered")) return@transaction
+            if (accepted) {
                 value.put("activity_delivered", true)
-                save(context, value)
-            }
-            return@transaction
+                value.remove("receipt_status")
+            } else value.put("receipt_status", status)
+        } else {
+            if (value.optJSONObject("inflight")?.optString("batch") != dispatch.batch) return@transaction
+            if (accepted) {
+                value.remove("inflight")
+                value.remove("inflight_at")
+                value.remove("error_status")
+                value.put("confirmed_at", System.currentTimeMillis())
+            } else value.put("error_status", status)
         }
-        if (grant(value) == dispatch.grant && value.optJSONObject("inflight")?.optString("batch") == dispatch.batch) {
-            value.remove("inflight")
-            value.remove("inflight_at")
-            save(context, value)
-        }
+        save(context, value)
     }
 }
 
@@ -308,13 +373,15 @@ class NoraBugReportWorker(context: Context, params: WorkerParameters) : Coroutin
             repeat(if (kind == NoraBugReports.ACTIVITY_WIFI || kind == NoraBugReports.ACTIVITY_MOBILE) 1 else 2) {
                 val dispatch = NoraBugReports.prepare(applicationContext, kind) ?: return@withContext Result.success()
                 coroutineContext.ensureActive()
-                val status = upload(destination, dispatch)
-                if (status == null) return@withContext Result.success()
-                if (NoraBugReportPolicy.retryable(status) && runAttemptCount < 4) return@withContext Result.retry()
-                if (dispatch.activityDay == null || NoraBugReportPolicy.activityAcknowledged(status)) {
-                    NoraBugReports.finish(applicationContext, dispatch)
-                } else {
-                    return@withContext Result.failure()
+                val status = try {
+                    upload(destination, dispatch) ?: return@withContext Result.success()
+                } catch (_: java.io.IOException) { 0 }
+                coroutineContext.ensureActive()
+                NoraBugReports.observe(applicationContext, dispatch, status)
+                when (NoraBugReportPolicy.delivery(status, runAttemptCount)) {
+                    NoraBugReportPolicy.Delivery.Accepted -> Unit
+                    NoraBugReportPolicy.Delivery.Retry -> return@withContext Result.retry()
+                    NoraBugReportPolicy.Delivery.Pending -> return@withContext Result.failure()
                 }
             }
             Result.success()

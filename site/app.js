@@ -3,17 +3,22 @@
   "use strict";
 
   const repo = "hazhanhasani/noraproxy";
-  const releasePage = "https://github.com/" + repo + "/releases/latest";
   const releasePrefix = "https://github.com/" + repo + "/releases/download/";
   const menuButton = document.querySelector(".menu-toggle");
   const mobileMenu = document.getElementById("mobile-menu");
   const versionEl = document.getElementById("release-version");
   const sizeEl = document.getElementById("release-size");
   const dateEl = document.getElementById("release-date");
-  const downloadLinks = [
-    document.getElementById("hero-download"),
-    document.getElementById("release-download")
-  ];
+  const download = document.getElementById("release-download");
+  const field = document.getElementById("package-field");
+  const picker = document.getElementById("package");
+  const preview = document.querySelectorAll(".tabs button");
+  preview.forEach((tab) => tab.addEventListener("click", () => {
+    preview.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button === tab));
+      document.getElementById(button.getAttribute("aria-controls")).hidden = button !== tab;
+    });
+  }));
   const heroRelease = document.getElementById("hero-release");
   const noteEl = document.getElementById("release-note");
 
@@ -60,7 +65,7 @@
   }
 
   function safeGithubAsset(asset, tag, name) {
-    return asset?.state === "uploaded" &&
+    return asset?.state === "uploaded" && Number.isSafeInteger(asset.size) && asset.size > 0 &&
       asset.name === name &&
       asset.browser_download_url === releasePrefix + tag + "/" + name;
   }
@@ -95,53 +100,59 @@
 
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const version = data.tag_name.replace(/^v/, "");
-    const filename = "NoraProxy-" + version + ".apk";
-    const apk = assets.find((asset) => safeGithubAsset(asset, data.tag_name, filename));
-    const checksum = assets.find((asset) => safeGithubAsset(asset, data.tag_name, filename + ".sha256"));
-    const localizedVersion = version.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]).replaceAll(".", "٫");
-
-    versionEl.textContent = "نسخهٔ " + localizedVersion;
-    if (apk && heroRelease) {
-      heroRelease.textContent = "نسخهٔ رسمی " + localizedVersion;
+    const localized = version.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]).replaceAll(".", "٫");
+    const find = (name) => assets.find((asset) => safeGithubAsset(asset, data.tag_name, name));
+    const format = (bytes) => new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 })
+      .format(bytes / (1024 * 1024)) + " مگابایت";
+    const full = find("NoraProxy-" + version + ".apk");
+    if (!full) return;
+    const packages = [{ asset: full, label: "جامع · همهٔ پردازنده‌ها" }];
+    for (const abi of ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]) {
+      const asset = find("NoraLite-" + version + "-" + abi + ".apk");
+      if (asset && asset.size < full.size && find(asset.name + ".sha256")) {
+        packages.push({ asset, label: "\u2066" + abi + "\u2069" });
+      }
     }
-
-    if (apk) {
-      const fileSizeMb = (Number(apk.size) || 0) / (1024 * 1024);
-      sizeEl.textContent = fileSizeMb > 0
-        ? new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 }).format(fileSizeMb) + " مگابایت · APK"
-        : "فایل رسمی APK";
-
-      downloadLinks.forEach((link) => {
-        if (!link) return;
-        link.href = apk.browser_download_url;
-        link.title = "دانلود نسخه رسمی " + data.tag_name;
-      });
-    } else {
-      sizeEl.textContent = "مشاهده فایل‌های انتشار در GitHub";
-      downloadLinks.forEach((link) => {
-        if (link) link.href = releasePage;
-      });
-    }
-
+    versionEl.textContent = "نسخهٔ " + localized;
+    heroRelease.textContent = "نسخهٔ " + localized;
     if (dateEl && data.published_at) {
       const date = new Date(data.published_at);
       if (!Number.isNaN(date.getTime())) {
-        dateEl.textContent = "انتشار: " +
-          new Intl.DateTimeFormat("fa-IR", {
-            year: "numeric", month: "long", day: "numeric"
-          }).format(date);
+        dateEl.textContent = new Intl.DateTimeFormat("fa-IR", {
+          year: "numeric", month: "long", day: "numeric"
+        }).format(date);
       }
     }
-
-    if (apk && checksum && noteEl) {
-      const separator = document.createTextNode(" · ");
-      const checkLink = document.createElement("a");
-      checkLink.href = checksum.browser_download_url;
-      checkLink.target = "_blank";
-      checkLink.rel = "noopener noreferrer";
-      checkLink.textContent = "دریافت SHA-256";
-      checkLink.className = "checksum-link";
-      noteEl.append(separator, checkLink);
+    // Browser user agents are unreliable for ABI selection. Universal is the safe default.
+    packages.forEach(({ label, asset }, index) => {
+      picker.add(new Option(label + " · " + format(asset.size), String(index)));
+    });
+    function updatePackage() {
+      const { asset } = packages[picker.selectedIndex] || packages[0];
+      download.href = asset.browser_download_url;
+      document.getElementById("file-label").textContent = "دانلود APK";
+      sizeEl.textContent = format(asset.size);
+      noteEl.textContent = asset === full ? "اندروید ۷ یا بالاتر" :
+        format(full.size - asset.size) + " کمتر از بستهٔ جامع";
+      const checksum = find(asset.name + ".sha256");
+      if (checksum) {
+        const link = document.createElement("a");
+        link.href = checksum.browser_download_url;
+        link.textContent = "دریافت SHA-256";
+        noteEl.append(" · ", link);
+      }
+    }
+    field.hidden = packages.length < 2;
+    if (!field.hidden) {
+      document.getElementById("download-help").textContent =
+        "اگر معماری گوشی را می‌دانی، بستهٔ کوچک‌تر مخصوص آن را بگیر. اگر مطمئن نیستی، نسخهٔ جامع را انتخاب کن.";
+    }
+    picker.addEventListener("change", updatePackage);
+    updatePackage();
+    if (typeof data.body === "string" && /[\u0600-\u06ff]/.test(data.body)) {
+      const changes = document.getElementById("release-changes");
+      changes.querySelector("p").textContent = data.body;
+      changes.hidden = false;
     }
   }
 
