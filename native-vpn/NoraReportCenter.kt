@@ -1,12 +1,17 @@
 package com.v2ray.ang.ui.main
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import com.v2ray.ang.R
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -37,12 +42,15 @@ private fun deliveryText(status: Int?) = when (status ?: -1) {
     else -> "دریافت تأیید نشد · HTTP " + persianNumber(status.toString())
 }
 
+private fun reportTime(millis: Long) = persianNumber(DateFormat.getDateTimeInstance(
+    DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag("fa-IR")).format(Date(millis)))
+
 @Composable
-private fun ReportCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun ReportCard(title: String, icon: Int, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NoraSectionTitle(icon, title)
             content()
         }
     }
@@ -76,7 +84,7 @@ internal fun NoraReportCenter(
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ReportCard(if (enabled) "گزارش‌دهی روشن است" else "گزارش‌دهی خاموش است") {
+        ReportCard(if (enabled) "گزارش‌دهی روشن است" else "گزارش‌دهی خاموش است", R.drawable.ic_privacy_24dp) {
             Text("با رضایت شما، تعداد خطاها، نسخهٔ نورا، سطح API اندروید و یک رسید تصادفی روزانه با وای‌فای یا دیتای موبایل ارسال می‌شود.",
                 style = body, color = colors.onSurfaceVariant)
             Text(destination, color = colors.primary, style = MaterialTheme.typography.labelMedium)
@@ -90,25 +98,41 @@ internal fun NoraReportCenter(
                 }
             }
         }
-        if (enabled) ReportCard("وضعیت ارسال") {
+        if (enabled) ReportCard("وضعیت ارسال", R.drawable.nora_report) {
             val state = summary
             if (state == null) {
                 Text(if (unavailable) "خواندن وضعیت ممکن نشد." else "در حال خواندن صف…", style = body)
             } else {
-                Text(persianNumber(state.pending.values.sum().toString()) + " رخداد در صف",
-                    color = colors.primary, style = MaterialTheme.typography.headlineSmall)
-                state.pending.forEach { (event, count) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(event.label, Modifier.weight(1f), style = body)
-                        Text(persianNumber(count.toString()), color = colors.primary)
+                val total = state.pending.values.sum()
+                Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                    liveRegion = LiveRegionMode.Polite
+                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(46.dp).background(colors.primaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Text(persianNumber(total.toString()), color = colors.primary,
+                            style = MaterialTheme.typography.titleLarge)
                     }
+                    Text(if (total == 0) "صف خطاها خالی است" else "رخداد در صف ارسال",
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                }
+                state.pending.entries.sortedByDescending { it.value }.forEach { (event, count) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(event.label, Modifier.weight(1f), style = body)
+                            Text(persianNumber(count.toString()), color = colors.primary)
+                        }
+                        LinearProgressIndicator(progress = { count.toFloat() / total.coerceAtLeast(1) },
+                            modifier = Modifier.fillMaxWidth().height(5.dp))
+                    }
+                }
+                state.expiresAt?.let {
+                    Text("مهلت قدیمی‌ترین بسته تا " + reportTime(it),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 if (state.pending.isNotEmpty()) Text(deliveryText(state.errorStatus), style = body)
                 HorizontalDivider()
                 Text("آخرین تأیید گزارش خطا", style = MaterialTheme.typography.labelLarge)
-                Text(if (state.confirmedAt <= 0L) "هنوز تأییدی ثبت نشده" else persianNumber(
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT,
-                        Locale.forLanguageTag("fa-IR")).format(Date(state.confirmedAt))),
+                Text(if (state.confirmedAt <= 0L) "هنوز تأییدی ثبت نشده" else reportTime(state.confirmedAt),
                     color = colors.onSurfaceVariant, style = body)
                 Text("رسید فعالیت امروز · UTC", style = MaterialTheme.typography.labelLarge)
                 Text(when {
@@ -123,23 +147,24 @@ internal fun NoraReportCenter(
                         scheduling = true
                         scope.launch {
                             try {
-                                NoraBugReports.onForeground(context)
-                                note = "ارسال به زمان‌بندی اندروید سپرده شد. تأیید دریافت را اینجا بررسی کنید."
+                                note = if (NoraBugReports.retryPending(context))
+                                    "در صف اندروید است. زمان ارسال به اتصال و فاصلهٔ تلاش‌ها بستگی دارد."
+                                else "موردی برای ارسال باقی نمانده است."
                                 refresh++
                                 delay(4000L)
                             } catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { note = "زمان‌بندی انجام نشد. دوباره تلاش کنید." }
+                            catch (_: Exception) { note = "زمان‌بندی تأیید نشد. وضعیت را تازه کنید." }
                             finally { scheduling = false }
                         }
                     }, enabled = !busy && !scheduling, modifier = Modifier.fillMaxWidth()) {
                         Text(if (scheduling) "در حال پیگیری…" else "درخواست ارسال مجدد")
                     }
-                    if (note.isNotBlank()) Text(note, style = body)
+                    if (note.isNotBlank()) Text(note, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = body)
                 }
             }
             TextButton(onClick = { refresh++ }) { Text("تازه‌سازی وضعیت") }
         }
-        ReportCard("عیب‌یابی روی دستگاه") {
+        ReportCard("عیب‌یابی روی دستگاه", R.drawable.ic_stopwatch_24dp) {
             Text("گزارش اتصال را قبل از کپی بخوانید. متن گزارش دستی، لینک اشتراک، نام سرور و ترافیک وارد صف خودکار نمی‌شوند.",
                 color = colors.onSurfaceVariant, style = body)
             OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) { Text("مشاهدهٔ گزارش اتصال") }

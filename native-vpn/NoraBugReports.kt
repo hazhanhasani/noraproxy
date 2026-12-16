@@ -51,6 +51,7 @@ internal object NoraBugReports {
     data class Consent(val answered: Boolean = false, val enabled: Boolean = false)
     data class Summary(
         val pending: Map<NoraBugEvent, Int>,
+        val expiresAt: Long?,
         val confirmedAt: Long,
         val receiptConfirmed: Boolean,
         val receiptPending: Boolean,
@@ -158,7 +159,9 @@ internal object NoraBugReports {
             }.toMap()
             val today = value.optLong("activity_day", -1L) == utcDay(now)
             val delivered = today && value.optBoolean("activity_delivered")
-            Summary(pending, value.optLong("confirmed_at"), delivered, today && !delivered,
+            val expiresAt = listOf(value.optLong("queued_at"), value.optLong("inflight_at"))
+                .filter { NoraBugReportPolicy.isRecent(it, now) }.minOrNull()?.plus(NoraBugReportPolicy.TTL_MS)
+            Summary(pending, expiresAt, value.optLong("confirmed_at"), delivered, today && !delivered,
                 value.optInt("error_status").takeIf { value.has("error_status") && inflight != null },
                 value.optInt("receipt_status").takeIf { value.has("receipt_status") && today && !delivered })
         }
@@ -247,7 +250,27 @@ internal object NoraBugReports {
         pending.second?.let { enqueue(context, it) }
     }
 
-    private fun enqueue(context: Context, kind: String = WORK) {
+    /** A manual retry only schedules already-consented work. Never synthesize a new report. */
+    suspend fun retryPending(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val jobs = transaction(context) {
+            val value = state(context)
+            if (grant(value) <= 0L) return@transaction emptyList<String>()
+            val now = System.currentTimeMillis()
+            if (pruneExpired(value, now)) save(context, value)
+            buildList {
+                if (value.has("queue") || value.has("inflight")) add(WORK)
+                if (value.optBoolean("daily_activity") && !value.optBoolean("activity_delivered") &&
+                    value.optLong("activity_day", -1L) == utcDay(now)) {
+                    add(if (value.optBoolean("activity_mobile")) ACTIVITY_MOBILE else ACTIVITY_WIFI)
+                }
+            }
+        }
+        // Keep existing work/backoff. Never hold the file lock while waiting for the scheduler.
+        jobs.forEach { enqueue(context, it, awaitScheduling = true) }
+        jobs.isNotEmpty()
+    }
+
+    private fun enqueue(context: Context, kind: String = WORK, awaitScheduling: Boolean = false) {
         val network = if (NoraBugReportPolicy.mayUseMeteredNetwork(
                 isDailyActivity = kind != WORK,
                 dailyActivityMobileAllowed = kind == ACTIVITY_MOBILE
@@ -258,7 +281,8 @@ internal object NoraBugReports {
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        RemoteWorkManager.getInstance(context).enqueueUniqueWork(kind, ExistingWorkPolicy.KEEP, request)
+        val scheduled = RemoteWorkManager.getInstance(context).enqueueUniqueWork(kind, ExistingWorkPolicy.KEEP, request)
+        if (awaitScheduling) scheduled.get(5, TimeUnit.SECONDS)
     }
 
     internal fun prepare(context: Context, kind: String?): Dispatch? = transaction(context) {

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build-time NoraProxy UI overlay onto PINNED upstream; Xray/VpnService untouched."""
 from pathlib import Path
+import json
+import re
 import shutil
 import subprocess
 
@@ -250,6 +252,19 @@ def patch_subscription_identity(source_root):
             "        assertFalse(info.hasExpire)\n")
 
 
+def bundle_release_notes(source, destination, version):
+    """Ship complete curated notes even when GitHub is offline or the user skips a release."""
+    notes = {}
+    for path in source.glob("v*.fa.txt"):
+        match = re.fullmatch(r"v(\d{1,3}\.\d{1,3}\.\d{1,3})\.fa\.txt", path.name)
+        if match:
+            notes[match[1]] = path.read_text(encoding="utf-8").strip()
+    if not notes.get(version):
+        raise SystemExit("Missing Persian release notes for " + version)
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    destination.write_text(json.dumps(notes, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -270,6 +285,10 @@ def prepare():
     prepare_geo_asset_tests(APP)
 
     copies = (
+        ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
+        ("native-vpn/res/nora_widget.xml", "res/drawable/nora_widget.xml"),
+        ("native-vpn/NoraReleaseNotes.kt", "java/com/v2ray/ang/ui/main/NoraReleaseNotes.kt"),
+        ("native-vpn/NoraReleasePolicy.kt", "java/com/v2ray/ang/ui/main/NoraReleasePolicy.kt"),
         ("native-vpn/NoraProfileFormats.kt", "java/com/v2ray/ang/ui/main/NoraProfileFormats.kt"),
         ("native-vpn/NoraConnectionTools.kt", "java/com/v2ray/ang/ui/main/NoraConnectionTools.kt"),
         ("native-vpn/NoraVisuals.kt", "java/com/v2ray/ang/ui/main/NoraVisuals.kt"),
@@ -362,7 +381,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
+    for test_name in ("NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -374,7 +393,7 @@ def prepare():
     configure_kotlin_android_plugin(settings)
     replace(settings, '        mavenCentral()\\n        maven { url = uri("https://jitpack.io") }'.replace('\\n', '\n'),
             '        mavenCentral()\\n        maven { url = uri("https://maven.tapsell.ir") }\\n        maven { url = uri("https://jitpack.io") }'.replace('\\n', '\n'))
-    import os, re
+    import os
     app_id = os.getenv("NORA_TAPSELL_APP_ID", "").strip()
     zone = os.getenv("NORA_TAPSELL_INTERSTITIAL_ZONE_ID", "").strip()
     allowed = re.compile(r"^[a-zA-Z0-9_-]{4,128}$")
@@ -396,7 +415,6 @@ def prepare():
     if "ndkVersion =" not in gradle.read_text(encoding="utf-8"):
         replace(gradle, '    compileSdk {', '    ndkVersion = "30.0.16248370"\n    compileSdk {')
     replace(gradle, 'applicationId = "com.v2ray.ang"', 'applicationId = "app.noraproxy"')
-    import json
     report_url = os.getenv("NORA_BUG_REPORT_ENDPOINT", "").strip()
     if report_url and not re.fullmatch(
             r"https://(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+"
@@ -426,6 +444,8 @@ dependencies {
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
     replace(gradle, 'versionCode = 766', 'versionCode = 244')
     replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.2.44"')
+    bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
+                         re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):

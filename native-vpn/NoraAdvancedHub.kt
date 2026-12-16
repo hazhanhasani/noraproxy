@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -30,7 +28,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -83,7 +80,7 @@ internal fun NoraAdvancedHub(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         var query by rememberSaveable { mutableStateOf("") }
         NoraSearch(query, "جست‌وجوی تنظیمات، DNS یا بکاپ") { query = it }
-    val profileTitle = "مدیریت پروفایل‌های اتصال"
+        val profileTitle = "مدیریت پروفایل‌های اتصال"
         val profileSubtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال"
         val showProfiles = NoraSettingsSearch.matches(query, profileTitle, profileSubtitle, "کانفیگ profiles")
         val matchingSections = listOf(
@@ -163,26 +160,13 @@ private fun HubRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        HubIcon(icon)
+        NoraIconTile(icon, colors.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         HubChevron(colors.primary)
-    }
-}
-
-@Composable
-private fun HubIcon(@DrawableRes drawable: Int) {
-    val primary = MaterialTheme.colorScheme.primary
-    Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-            .background(primary.copy(alpha = .12f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(painterResource(drawable), contentDescription = null,
-            modifier = Modifier.size(21.dp), tint = primary)
     }
 }
 

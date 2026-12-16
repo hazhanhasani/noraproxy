@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_packages.py"
+      - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - "scripts/enable_release_signing.py"
@@ -20,6 +22,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_packages.py"
+      - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
@@ -54,6 +58,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_packages.py' -v
           bash -n scripts/post_telegram_release.sh
 
       - name: Checkout pinned official v2rayNG runtime and native submodules
@@ -337,6 +342,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
 
+      - name: Compare standalone Android package sizes
+        run: python3 scripts/nora_packages.py upstream/V2rayNG/app/build/outputs/apk/playstore/debug --compare
+
       - name: Run full upstream and Nora Android unit tests
         working-directory: upstream/V2rayNG
         run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest
@@ -419,6 +427,10 @@ jobs:
           VERSION="${{ steps.nora_version.outputs.version }}"
           cp "$UNIVERSAL" "signed/NoraProxy-$VERSION.apk"
           (cd signed && sha256sum "NoraProxy-$VERSION.apk" > "NoraProxy-$VERSION.apk.sha256")
+          # Every output above passed the same certificate check. Keep old updaters
+          # on NoraProxy-*.apk, regardless of the order returned by the Releases API.
+          python3 scripts/nora_packages.py "$OUTPUT" signed "$VERSION"
+          (cd signed && sha256sum --check ./*.apk.sha256)
           echo "All release APK signatures and fixed NoraProxy certificate verified."
 
       - name: Upload fixed-signature release APK
@@ -470,12 +482,14 @@ jobs:
                       raise SystemExit("Refusing OTA release older than a published version: " + tag)
           PY
 
+          NOTES="release-notes/$NORA_TAG.fa.txt"
+          test -s "$NOTES"
           gh release create "$NORA_TAG" \
-            "$APK" "$CHECKSUM" \
+            "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NoraProxy $NORA_VERSION" \
-            --notes "Verified signed NoraProxy Android APK. Download and install updates inside NoraProxy; Android requires installation confirmation." \
+            --notes-file "$NOTES" \
             --latest
           echo "New signed release $NORA_TAG is now available to the Android updater."
           echo "published=true" >> "$GITHUB_OUTPUT"
