@@ -105,7 +105,7 @@ class NativeTunnelTest {
         val originalKey = requireNotNull(keySpec.key).copyOf()
         repeat(2) {
             SshSession(keySpec) { true }.close()
-            assertArrayEquals(originalKey, keySpec.key, "Reconnect must retain the encrypted vault's key source")
+            assertArrayEquals(originalKey, requireNotNull(keySpec.key), "Reconnect must retain the encrypted vault's key source")
         }
     }
 
