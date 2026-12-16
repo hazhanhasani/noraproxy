@@ -264,11 +264,11 @@
       <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed"
                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
+          <StackPanel x:Name="SettingsIndex">
           <TextBlock Text="تنظیمات" Style="{StaticResource TitleStyle}"/>
           <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
             <StackPanel>
               <TextBlock Text="ظاهر برنامه" FontSize="16" FontWeight="Bold"/>
-              <TextBlock Text="رنگ‌بندی نورای اندروید" Style="{StaticResource MutedStyle}" Margin="0,4,0,6"/>
               <UniformGrid Columns="3" Margin="0,5,0,0" AutomationProperties.Name="ظاهر برنامه">
                 <RadioButton x:Name="AppearanceSystem" GroupName="Appearance" Tag="system"
                              Content="دستگاه" Checked="AppearanceMode_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
@@ -279,17 +279,37 @@
               </UniformGrid>
             </StackPanel>
           </Border>
-          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}"
-                  Margin="0,10,0,13">
+            <Border CornerRadius="21" Background="{DynamicResource SurfaceBrush}" Padding="8">
+              <StackPanel>
+                <Button Click="SettingsPrivacy_Click" AutomationProperties.Name="حریم خصوصی" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="محافظت از پروفایل‌های ذخیره‌شده" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
+                <Button Click="SettingsUpdate_Click" AutomationProperties.Name="به‌روزرسانی برنامه" HorizontalContentAlignment="Stretch">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="به‌روزرسانی برنامه" FontWeight="SemiBold"/><TextBlock x:Name="SettingsUpdateSummary" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsPrivacyPanel" Visibility="Collapsed">
+            <Button Click="SettingsBack_Click" HorizontalAlignment="Right" Content="بازگشت به تنظیمات" Margin="0,0,0,10"/>
+          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
             <StackPanel>
-              <TextBlock Text="اتصال هوشمند" FontSize="16" FontWeight="Bold"/>
-              <TextBlock Text="پس از تکمیل موتور VPN ویندوز فعال خواهد شد"
-                         Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                         TextWrapping="Wrap" Margin="0,6,0,0"/>
-              <CheckBox Content="بازیابی خودکار اتصال" IsEnabled="False" Margin="0,15,0,0"
-                        Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+              <TextBlock Text="حریم خصوصی" FontSize="15" FontWeight="Bold"/>
+              <TextBlock Text="اشتراک‌ها با DPAPI روی حساب ویندوز شما رمزگذاری می‌شوند."
+                         Style="{StaticResource MutedStyle}" FontSize="12" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsUpdatePanel" Visibility="Collapsed">
+            <Button Click="SettingsBack_Click" HorizontalAlignment="Right" Content="بازگشت به تنظیمات" Margin="0,0,0,10"/>
           <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}"
                   Margin="0,0,0,13">
             <StackPanel>
@@ -313,13 +333,7 @@
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
           </Border>
-          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
-            <StackPanel>
-              <TextBlock Text="حریم خصوصی" FontSize="15" FontWeight="Bold"/>
-              <TextBlock Text="اشتراک‌ها با DPAPI روی حساب ویندوز شما رمزگذاری می‌شوند."
-                         Style="{StaticResource MutedStyle}" FontSize="12" Margin="0,6,0,0"/>
-            </StackPanel>
-          </Border>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </Grid>

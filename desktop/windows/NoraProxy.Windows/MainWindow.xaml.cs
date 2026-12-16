@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         InitializeAppearance();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
+        RefreshSettingsUpdateSummary();
         ShowPage(HomePage);
         Loaded += (_, _) =>
         {
@@ -192,7 +193,27 @@ public partial class MainWindow : Window
     private void Home_Click(object sender, RoutedEventArgs e) => ShowPage(HomePage);
     private void Locations_Click(object sender, RoutedEventArgs e) => ShowPage(LocationsPage);
     private void Subscriptions_Click(object sender, RoutedEventArgs e) => ShowPage(SubscriptionsPage);
-    private void Settings_Click(object sender, RoutedEventArgs e) => ShowPage(SettingsPage);
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        ShowSettingsDetail(null);
+        ShowPage(SettingsPage);
+    }
+
+    private void SettingsBack_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(null);
+    private void SettingsPrivacy_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsPrivacyPanel);
+    private void SettingsUpdate_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsUpdatePanel);
+
+    private void ShowSettingsDetail(FrameworkElement? detail)
+    {
+        SettingsIndex.Visibility = detail is null ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPrivacyPanel.Visibility = detail == SettingsPrivacyPanel ? Visibility.Visible : Visibility.Collapsed;
+        SettingsUpdatePanel.Visibility = detail == SettingsUpdatePanel ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.ScrollToTop();
+    }
+
+    private void RefreshSettingsUpdateSummary() =>
+        SettingsUpdateSummary.Text = _verifiedInstaller is not null ? "آمادهٔ نصب" :
+            _availableUpdate is not null ? "نسخهٔ جدید موجود است" : "نسخهٔ " + WindowsUpdateService.CurrentVersion;
 
     private void OpenImport_Click(object sender, RoutedEventArgs e) => OpenImportDialog();
 
@@ -277,6 +298,7 @@ public partial class MainWindow : Window
     private void SetUpdateBusy(bool busy)
     {
         _updateBusy = busy;
+        RefreshSettingsUpdateSummary();
         CheckUpdateButton.IsEnabled = !busy;
         DownloadUpdateButton.IsEnabled = !busy && _availableUpdate is not null
             && _verifiedInstaller is null;
