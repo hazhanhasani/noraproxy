@@ -7,6 +7,8 @@ on:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
       - "scripts/verify_windows_publisher.ps1"
+      - "scripts/nora_release_version.py"
+      - "tests/test_nora_release_version.py"
       - "scripts/test_windows_window_layout.ps1"
       - "docs/WINDOWS.md"
       - ".github/workflows/windows.yml"
@@ -16,6 +18,8 @@ on:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
       - "scripts/verify_windows_publisher.ps1"
+      - "scripts/nora_release_version.py"
+      - "tests/test_nora_release_version.py"
       - "scripts/test_windows_window_layout.ps1"
       - "docs/WINDOWS.md"
       - ".github/workflows/windows.yml"
@@ -44,6 +48,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Test shared version policy
+        run: python -m unittest discover -s tests -p test_nora_release_version.py
+
       - name: Validate Android-style Windows UI parity
         shell: pwsh
         run: |
@@ -276,9 +283,11 @@ jobs:
           and physical-device DNS/leak testing are still required before a public
           production release.
           '@ | Set-Content -Path $notesFile -Encoding utf8
-          $existing = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json | Where-Object { $_.tagName -eq $tag })
+          $published = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect releases' }
-          if ($existing.Count -eq 0) {
+          if ($published -notcontains $tag) {
+            [string]::Join([Environment]::NewLine, [string[]]$published) | python scripts/nora_release_version.py validate $tag --prefix windows-preview-v
+            if ($LASTEXITCODE -ne 0) { throw 'Invalid or non-increasing Windows release version' }
             gh release create $tag $setup $checksum --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows UI Preview 0.2.0' --notes-file $notesFile --prerelease
             if ($LASTEXITCODE -ne 0) { throw 'Failed to publish preview installer' }
           } else {

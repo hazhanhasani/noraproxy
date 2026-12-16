@@ -7,6 +7,8 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_packages.py"
+      - "scripts/nora_release_version.py"
+      - "tests/test_nora_release_version.py"
       - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
@@ -23,6 +25,8 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_packages.py"
+      - "scripts/nora_release_version.py"
+      - "tests/test_nora_release_version.py"
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
       - "scripts/nora_subscription_privacy.py"
@@ -179,6 +183,9 @@ jobs:
           print("apk_filename=NoraProxy-" + version.group(1) + ".apk")
           PY
           echo "Android package version derived directly from signed build inputs."
+
+      - name: Test shared version policy
+        run: python3 -m unittest discover -s tests -p test_nora_release_version.py
 
       - name: Validate NoraProxy label and crash-safe resource overlay
         shell: bash
@@ -481,16 +488,7 @@ jobs:
           PUBLISHED_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
             --json tagName,isDraft,isPrerelease \
             --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
-          export PUBLISHED_TAGS NORA_VERSION
-          python3 - <<'PY'
-          import os, re
-          current = tuple(map(int, os.environ["NORA_VERSION"].split(".")))
-          for tag in os.environ.get("PUBLISHED_TAGS", "").splitlines():
-              if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-                  published = tuple(map(int, tag[1:].split(".")))
-                  if published >= current:
-                      raise SystemExit("Refusing OTA release older than a published version: " + tag)
-          PY
+          printf '%s\n' "$PUBLISHED_TAGS" | python3 scripts/nora_release_version.py validate "$NORA_TAG" --prefix v
 
           NOTES="release-notes/$NORA_TAG.fa.txt"
           test -s "$NOTES"
