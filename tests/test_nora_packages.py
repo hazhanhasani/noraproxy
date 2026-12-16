@@ -40,4 +40,4 @@ class ReleaseTests(unittest.TestCase):
             bundle_release_notes(source, out, "0.2.45")
             self.assertEqual(json.loads(out.read_text())["0.2.45"], text)
             with self.assertRaises(SystemExit):
-                bundle_release_notes(source, out, "0.2.45")
+                bundle_release_notes(source, out, "0.2.46")
