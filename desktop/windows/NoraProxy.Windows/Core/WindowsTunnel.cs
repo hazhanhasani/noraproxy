@@ -115,9 +115,13 @@ internal sealed class WindowsSsh(string text) : IWindowsTunnel
             args.CanTrust = CryptographicOperations.FixedTimeEquals(spec.Pin, SHA256.HashData(args.HostKey));
             mismatch = !args.CanTrust;
         };
-        try { await client.ConnectAsync(cancellation); }
-        catch (Exception) when (mismatch) { throw new TunnelError("اثر انگشت SSH با سرور مطابقت ندارد."); }
-        catch (SshAuthenticationException) { throw new TunnelError("احراز هویت SSH ناموفق بود."); }
+        try
+        {
+            try { await client.ConnectAsync(cancellation); }
+            catch (Exception) when (mismatch) { throw new TunnelError("اثر انگشت SSH با سرور مطابقت ندارد."); }
+            catch (SshAuthenticationException) { throw new TunnelError("احراز هویت SSH ناموفق بود."); }
+        }
+        finally { CryptographicOperations.ZeroMemory(spec.Pin); }
         socks = new ForwardedPortDynamic("127.0.0.1", 0);
         client.AddForwardedPort(socks);
         socks.Start();
