@@ -59,6 +59,18 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+// OpenVPN --config consumes a file path; it does not read its config from stdin.
+// Verify the session-scoped handoff is complete and stays under the current user's data folder.
+var sessionConfig = WindowsOpenVpn.CreateSessionConfig(inline);
+try
+{
+    var expectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "NoraProxy", "sessions") + Path.DirectorySeparatorChar;
+    Assert(sessionConfig.StartsWith(expectedRoot, StringComparison.OrdinalIgnoreCase),
+        "OpenVPN session config escaped the per-user session directory");
+    Assert(File.ReadAllText(sessionConfig) == inline, "OpenVPN session config was truncated or changed");
+}
+finally { File.Delete(sessionConfig); }
 Assert(SubscriptionImport.Parse(inline.Replace("1194 udp", "443 tcp-client")).Single().Kind == "openvpn", "OpenVPN TCP");
 Reject(inline + "\nup bad");
 Reject(inline + "\nmanagement localhost 55");
