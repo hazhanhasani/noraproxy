@@ -1,0 +1,202 @@
+package com.v2ray.ang.ui.main
+
+import android.app.Activity
+import android.net.VpnService
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class TunnelControls {
+    var selection by mutableStateOf<String?>(null)
+    var confirming by mutableStateOf<TunnelRow?>(null)
+    var editing by mutableStateOf<TunnelRow?>(null)
+    var deleting by mutableStateOf<TunnelRow?>(null)
+    var exporting by mutableStateOf<TunnelRow?>(null)
+}
+
+@Composable
+internal fun NativeProfileCard(row: TunnelRow, controls: TunnelControls, status: TunnelState,
+                               canStart: Boolean, onSelect: () -> Unit) {
+    val mine = status.id == row.id
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Text(row.name, style = MaterialTheme.typography.titleMedium)
+            Text(row.kind.label + if (mine && status.online) " · متصل" else
+                if (mine && status.active) " · در حال بررسی" else
+                if (row.id == controls.selection) " · انتخاب شده" else "")
+            if (mine) status.issue?.let { Text(it.messageFa, color = MaterialTheme.colorScheme.error) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (mine && status.active) {
+                    val context = LocalContext.current
+                    TextButton(onClick = { NativeSession.stop(context) }, enabled = status.stage != Stage.STOPPING) {
+                        Text("قطع")
+                    }
+                } else {
+                    TextButton(onClick = { controls.selection = row.id; onSelect() }, enabled = canStart) { Text("انتخاب") }
+                }
+                TextButton(onClick = { controls.editing = row }, enabled = !mine || !status.active) { Text("ویرایش") }
+                TextButton(onClick = { controls.exporting = row }) { Text("خروجی") }
+                TextButton(onClick = { controls.deleting = row }, enabled = !mine || !status.active) { Text("حذف") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: List<TunnelRow>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun message(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    LaunchedEffect(Unit) {
+        try { withContext(Dispatchers.IO) { TunnelVault.refresh(context) } }
+        catch (_: Exception) { message(Failure.VAULT.messageFa) }
+    }
+    LaunchedEffect(status.stage, status.issue) {
+        if (status.stage == Stage.FAILED) status.issue?.let { message(it.messageFa) }
+    }
+    var awaiting by rememberSaveable { mutableStateOf(false) }
+    var grants by rememberSaveable { mutableIntStateOf(0) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        awaiting = false
+        if (it.resultCode == Activity.RESULT_OK) grants++ else NativeSession.denied(Failure.PERMISSION)
+    }
+    LaunchedEffect(status.id, status.stage, grants, rows) {
+        if (status.stage != Stage.AUTHORIZING || awaiting) return@LaunchedEffect
+        val row = rows.firstOrNull { it.id == status.id } ?: return@LaunchedEffect
+        try {
+            val request = if (row.kind == TunnelKind.OPENVPN) {
+                withContext(Dispatchers.IO) { OpenBinding.permission(context.applicationContext) }
+            } else VpnService.prepare(context)
+            if (request == null) NativeSession.launch(context, row.id)
+            else if (grants >= 2) NativeSession.denied(Failure.PERMISSION)
+            else {
+                awaiting = true
+                permission.launch(request)
+            }
+        } catch (e: TunnelFailure) { NativeSession.denied(e.issue) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { awaiting = false; NativeSession.denied(Failure.PERMISSION) }
+    }
+    val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+    controls.confirming?.let { row ->
+        var info by remember(row.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(row.id) {
+            try {
+                info = withContext(Dispatchers.IO) {
+                    when (val spec = TunnelProfiles.parse(TunnelVault.get(context, row.id).body)) {
+                        is WireSpec -> "اتصال پس از تأیید تبادل کلید با همهٔ همتاها نمایش داده می‌شود. در صورت نیاز ترافیک ارسال کنید."
+                        is OpenSpec -> "برای اتصال، کانفیگ و کلیدها به برنامه OpenVPN for Android نصب‌شده از F-Droid فرستاده می‌شود. مدیریت مجوز و اتصال با آن برنامه است." +
+                            if (spec.advisory.isEmpty()) "" else "\nگزینه‌های نادیده‌گرفته‌شده توسط آن برنامه\n" + spec.advisory.joinToString()
+                        is SshSpec -> buildString {
+                            append("تونل TCP و DNS از طریق SSH. سایر ترافیک UDP عبور نمی‌کند. اثر انگشت را با مدیر سرور بررسی کنید.\n")
+                            append("SHA256:" + kotlin.io.encoding.Base64.Default.encode(spec.pin).trimEnd('='))
+                            spec.local?.let { append("\nانتقال محلی " + it.listen + " ← " + it.host + " / " + it.target) }
+                            spec.remote?.let { append("\nدسترسی سرور از پورت " + it.listen + " به پورت محلی " + it.target) }
+                        }
+                    }
+                }
+            } catch (_: Exception) { controls.confirming = null; message(Failure.VAULT.messageFa) }
+        }
+        AlertDialog(onDismissRequest = { controls.confirming = null }, properties = secure,
+            title = { Text("اتصال به " + row.name) }, text = { Text(info ?: "در حال بررسی") },
+            confirmButton = { TextButton(enabled = info != null && !status.active, onClick = {
+                controls.confirming = null
+                grants = 0
+                awaiting = false
+                NativeSession.reserve(row.id)
+            }) { Text("اتصال") } },
+            dismissButton = { TextButton(onClick = { controls.confirming = null }) { Text("لغو") } })
+    }
+    controls.editing?.let { row ->
+        var name by remember(row.id) { mutableStateOf(row.name) }
+        var body by remember(row.id) { mutableStateOf<String?>(null) }
+        var error by remember(row.id) { mutableStateOf<String?>(null) }
+        var reveal by remember(row.id) { mutableStateOf(false) }
+        LaunchedEffect(row.id) {
+            try { body = withContext(Dispatchers.IO) { TunnelVault.get(context, row.id).body } }
+            catch (_: Exception) { error = Failure.VAULT.messageFa }
+        }
+        AlertDialog(onDismissRequest = { controls.editing = null }, properties = secure,
+            title = { Text("ویرایش پروفایل") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(name, { name = it.take(60) }, label = { Text("نام") }, singleLine = true)
+                TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "پنهان کردن" else "نمایش و تغییر اطلاعات محرمانه") }
+                if (reveal && body != null) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(body.orEmpty(), { if (it.length <= TunnelProfiles.LIMIT) body = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        minLines = 4, maxLines = 10)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            } },
+            confirmButton = { TextButton(enabled = body != null, onClick = {
+                val value = body.orEmpty()
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { TunnelVault.save(context, value, row.id, name) }
+                        controls.editing = null
+                    } catch (e: ProfileError) { error = e.hint }
+                    catch (_: Exception) { error = Failure.VAULT.messageFa }
+                }
+            }) { Text("ذخیره") } },
+            dismissButton = { TextButton(onClick = { controls.editing = null }) { Text("لغو") } })
+    }
+    controls.deleting?.let { row ->
+        AlertDialog(onDismissRequest = { controls.deleting = null }, title = { Text("حذف پروفایل") },
+            text = { Text(row.name + " از این دستگاه حذف شود؟") },
+            confirmButton = { TextButton(onClick = {
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { TunnelVault.delete(context, row.id) }
+                        if (controls.selection == row.id) controls.selection = null
+                        controls.deleting = null
+                    } catch (_: Exception) { message(Failure.VAULT.messageFa) }
+                }
+            }) { Text("حذف") } },
+            dismissButton = { TextButton(onClick = { controls.deleting = null }) { Text("لغو") } })
+    }
+    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    val writer = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val id = exportId
+        exportId = null
+        if (uri != null && id != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val data = TunnelVault.get(context, id).body.encodeToByteArray()
+                    try { requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) } }
+                    finally { data.fill(0) }
+                }
+                message("فایل ذخیره شد")
+            } catch (_: Exception) { message("ذخیره فایل انجام نشد") }
+        }
+    }
+    controls.exporting?.let { row ->
+        AlertDialog(onDismissRequest = { controls.exporting = null }, title = { Text("خروجی محرمانه") },
+            text = { Text("رمز عبور و کلیدها بدون رمزگذاری در فایل ذخیره خواهند شد. فقط در محل امن نگه دارید.") },
+            confirmButton = { TextButton(onClick = {
+                controls.exporting = null
+                exportId = row.id
+                writer.launch("Nora-" + row.id.take(6) + "." + row.kind.extension)
+            }) { Text("انتخاب محل ذخیره") } },
+            dismissButton = { TextButton(onClick = { controls.exporting = null }) { Text("لغو") } })
+    }
+}

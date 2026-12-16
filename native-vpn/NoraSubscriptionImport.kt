@@ -10,6 +10,7 @@ import java.util.Locale
 
 internal sealed interface NoraImportPayload {
     data class Subscriptions(val urls: List<String>) : NoraImportPayload
+    class Native(val text: String) : NoraImportPayload
     data class Raw(val text: String) : NoraImportPayload
     data class Invalid(val reason: String) : NoraImportPayload
 }
@@ -42,6 +43,7 @@ internal object NoraImportRouter {
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
+        if (TunnelProfiles.detect(text) != null) return NoraImportPayload.Native(text)
         val expanded = NoraProfileFormats.decodeList(text) ?: text
         if (expanded.startsWith("{") || expanded.startsWith("proxies:")) {
             val converted = NoraProfileFormats.convert(expanded)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build-time NoraProxy UI overlay onto PINNED upstream; Xray/VpnService untouched."""
+"""Build-time NoraProxy UI overlay onto PINNED upstream; preserve Xray routing."""
 from pathlib import Path
 import json
 import re
@@ -8,9 +8,11 @@ import subprocess
 
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
+    from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
+    from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -381,7 +383,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
+    for test_name in ("NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -894,6 +896,7 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
+    stage_protocols(ROOT, SRC, gradle, replace)
     print("Prepared NoraProxy v0.2.44 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
