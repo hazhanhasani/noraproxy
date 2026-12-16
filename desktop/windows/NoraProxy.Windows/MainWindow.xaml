@@ -207,8 +207,24 @@
                         </Grid.ColumnDefinitions>
                         <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Width="38" Height="38"
                                 Margin="0,0,8,0">
-                          <TextBlock Text="◎" FontSize="21" Foreground="{DynamicResource AccentBrush}"
-                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="◎" FontSize="21" Foreground="{DynamicResource AccentBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Setter Property="Visibility" Value="Collapsed"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Flag}" Value="{x:Null}">
+                                      <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                            <Image Source="{Binding Flag}" Width="28" Height="21" Stretch="Uniform"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   FlowDirection="LeftToRight" IsHitTestVisible="False"/>
+                          </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" Margin="0,0,7,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Entry.DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="Bold"/>

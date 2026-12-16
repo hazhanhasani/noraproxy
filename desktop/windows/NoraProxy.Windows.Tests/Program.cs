@@ -32,6 +32,14 @@ try
 }
 finally { File.Delete(cacheFixture); }
 
+Assert(LocationCountry.Identify("FR") is { Code: "FR", Name: "فرانسه" }, "France ISO token");
+Assert(LocationCountry.Identify("Relay 🇫🇷 #2")?.Code == "FR", "Country flag metadata");
+Assert(LocationCountry.Identify("server-france-01") is null, "Do not guess from a substring");
+Assert(LocationCountry.Identify("router in failover") is null, "Do not guess from ordinary words");
+Assert(LocationCountry.Identify("FR / DE") is null, "Do not guess from competing countries");
+Assert(LocationCountry.Identify("https://example.FR") is null, "Do not infer country from an endpoint");
+Assert(LocationCountry.Identify("") is null, "No metadata remains unknown");
+
 var parsed = SubscriptionImport.Parse(
     "https://service.example/path?access_token=PRIVATE\n" +
     "vless://uuid@edge.example:443?security=tls#Germany\n" +

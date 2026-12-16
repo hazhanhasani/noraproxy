@@ -18,10 +18,19 @@ public partial class MainWindow
     private sealed record LocationPreferences(Guid[] Favorites, Guid[] Recent);
     private sealed record LocationCard(SubscriptionEntry Entry, bool IsSelected, bool IsFavorite)
     {
+        private LocationCountry? Country { get; } = LocationCountry.Identify(Entry.DisplayName);
+        public System.Windows.Media.ImageSource? Flag => Country is { } country ? CountryFlagArt.Load(country.Code) : null;
         public string Star => IsFavorite ? "★" : "☆";
         public string FavoriteLabel => IsFavorite ? "حذف از علاقه‌مندی‌ها" : "افزودن به علاقه‌مندی‌ها";
-        public string Caption => IsSelected ? "انتخاب شده" : Entry.CanTunnel
-            ? "مسیر ذخیره‌شده" : "ذخیره شده؛ موتور اتصال هنوز آماده نیست";
+        public string Caption
+        {
+            get
+            {
+                var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel
+                    ? "مسیر ذخیره‌شده" : "ذخیره شده؛ موتور اتصال هنوز آماده نیست";
+                return Country is { } country ? country.Name + " · " + status : status;
+            }
+        }
     }
 
     private void LoadLocationPreferences()
