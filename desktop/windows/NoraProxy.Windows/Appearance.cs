@@ -26,16 +26,20 @@ public partial class MainWindow
                 };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        AppearanceMode.SelectedIndex = _appearanceMode switch { "light" => 1, "dark" => 2, _ => 0 };
+        (_appearanceMode switch {
+            "light" => AppearanceLight,
+            "dark" => AppearanceDark,
+            _ => AppearanceSystem
+        }).IsChecked = true;
         _appearanceReady = true;
         ApplyAppearance();
         SystemEvents.UserPreferenceChanged += OnSystemAppearanceChanged;
         Closed += (_, _) => SystemEvents.UserPreferenceChanged -= OnSystemAppearanceChanged;
     }
 
-    private void AppearanceMode_Changed(object sender, SelectionChangedEventArgs e)
+    private void AppearanceMode_Checked(object sender, RoutedEventArgs e)
     {
-        if (!_appearanceReady || AppearanceMode.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+        if (!_appearanceReady || sender is not RadioButton { Tag: string mode }) return;
         if (mode is not ("system" or "light" or "dark")) return;
         _appearanceMode = mode;
         ApplyAppearance();
@@ -77,6 +81,7 @@ public partial class MainWindow
         Brush("TextBrush", "#F3F8FF", "#0C203D");
         Brush("MutedBrush", "#ADC1D8", "#50627B");
         Brush("VioletBrush", "#56E4BF", "#006C56");
+        Brush("DangerBrush", "#FFB9B9", "#972A2A");
         Brush("WarningBrush", "#FFC374", "#8B4F00");
         Brush("EdgeBrush", "#283B53", "#CFDBEB");
         Brush("ControlBrush", "#163B58", "#D7E8FC");

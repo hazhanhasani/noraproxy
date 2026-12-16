@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         ShowPage(HomePage);
+        Loaded += (_, _) => AnimateHome(TunnelState.Text, force: true);
         Closed += (_, _) =>
         {
             _updateCancellation.Cancel();
@@ -106,31 +107,50 @@ public partial class MainWindow : Window
         SubscriptionsPage.Visibility = Visibility.Collapsed;
         SettingsPage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
+        if (page == HomePage) AnimateHome(TunnelState.Text, force: true);
         UpdateCounts();
         RefreshTabColors();
         page.BeginAnimation(OpacityProperty, null);
         if (!SystemParameters.ClientAreaAnimation) return;
-        var time = TimeSpan.FromMilliseconds(210);
+        var time = TimeSpan.FromMilliseconds(260);
         var slide = new TranslateTransform();
         page.RenderTransform = slide;
-        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(9, 0, time)
+        slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, time)
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = FillBehavior.Stop
         });
-        page.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, time) { FillBehavior = FillBehavior.Stop });
+        page.BeginAnimation(OpacityProperty, new DoubleAnimation(.35, 1, time) { FillBehavior = FillBehavior.Stop });
     }
 
     private void RefreshTabColors()
     {
-        var tabs = new (Button Button, FrameworkElement Page)[] {
-            (HomeNavButton, HomePage), (LocationsNavButton, LocationsPage),
-            (SubscriptionsNavButton, SubscriptionsPage), (SettingsNavButton, SettingsPage)
+        var tabs = new (Button Button, FrameworkElement Page, Border Pill)[] {
+            (HomeNavButton, HomePage, HomeNavPill), (LocationsNavButton, LocationsPage, LocationsNavPill),
+            (SubscriptionsNavButton, SubscriptionsPage, SubscriptionsNavPill),
+            (SettingsNavButton, SettingsPage, SettingsNavPill)
         };
         foreach (var tab in tabs)
         {
             var selected = tab.Page.Visibility == Visibility.Visible;
-            tab.Button.Background = selected ? (Brush)FindResource("Surface2Brush") : Brushes.Transparent;
+            tab.Button.Background = Brushes.Transparent;
+            if (tab.Pill is { } pill)
+            {
+                double width = selected ? 55 : 32, opacity = selected ? .13 : 0;
+                double oldWidth = pill.Width, oldOpacity = pill.Opacity;
+                pill.BeginAnimation(WidthProperty, null);
+                pill.BeginAnimation(OpacityProperty, null);
+                pill.Width = width;
+                pill.Opacity = opacity;
+                if (IsLoaded && SystemParameters.ClientAreaAnimation)
+                {
+                    var time = TimeSpan.FromMilliseconds(240);
+                    pill.BeginAnimation(WidthProperty, new DoubleAnimation(oldWidth, width, time)
+                        { FillBehavior = FillBehavior.Stop });
+                    pill.BeginAnimation(OpacityProperty, new DoubleAnimation(oldOpacity, opacity, time)
+                        { FillBehavior = FillBehavior.Stop });
+                }
+            }
             tab.Button.Foreground = (Brush)FindResource(selected ? "AccentBrush" : "MutedBrush");
         }
 
@@ -272,13 +292,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private string? _locationProtocol;
+
+    private void LocationProtocol_Checked(object sender, RoutedEventArgs e)
+    {
+        _locationProtocol = (sender as RadioButton)?.Tag as string;
+        RefreshLocations();
+    }
+
     private void LocationFilter_Changed(object sender, RoutedEventArgs e) => RefreshLocations();
 
     private void RefreshLocations()
     {
         if (LocationEntries is null || LocationEmpty is null) return;
         var search = LocationSearch?.Text.Trim() ?? "";
-        var kind = (LocationProtocol?.SelectedItem as ComboBoxItem)?.Tag as string;
+        var kind = _locationProtocol;
         var records = Entries.Where(entry => entry.CanTunnel &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||

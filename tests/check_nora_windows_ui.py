@@ -1,0 +1,42 @@
+"""Static theme contrast checks. Runtime screenshots remain a separate gate."""
+import re
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parents[1] / "desktop/windows/NoraProxy.Windows"
+
+def luminance(rgb):
+    channels = [int(rgb[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+    return sum(w * v for w, v in zip((.2126, .7152, .0722), linear))
+
+class WindowsThemeTest(unittest.TestCase):
+    def test_dark_light_rows_inputs_and_segments_are_readable(self):
+        palette = {k: (dark, light) for k, dark, light in re.findall(
+            r'Brush\("([A-Za-z0-9]+)", "(#[0-9A-F]{6})", "(#[0-9A-F]{6})"\);',
+            (BASE / "Appearance.cs").read_text(encoding="utf-8")
+        )}
+        for mode in (0, 1):
+            for text, background in [
+                ("TextBrush", "SurfaceBrush"), ("TextBrush", "Surface2Brush"),
+                ("TextBrush", "ControlBrush"), ("TextBrush", "InputBrush"),
+                ("MutedBrush", "SurfaceBrush"), ("DangerBrush", "ControlBrush"),
+            ]:
+                with self.subTest(mode=mode, text=text, background=background):
+                    low, high = sorted(luminance(palette[k][mode]) for k in (text, background))
+                    self.assertGreaterEqual((high + .05) / (low + .05), 4.5)
+
+    def test_appearance_is_segmented_and_does_not_use_system_dropdown(self):
+        root = ET.parse(BASE / "MainWindow.xaml").getroot()
+        ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+        tags = {
+            radio.get("Tag")
+            for radio in root.iter(ns + "RadioButton")
+            if radio.get("GroupName") == "Appearance"
+        }
+        self.assertEqual(tags, {"system", "light", "dark"})
+        ET.parse(BASE / "App.xaml")
+
+if __name__ == "__main__":
+    unittest.main()

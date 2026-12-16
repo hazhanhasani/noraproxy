@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         HeaderStatus.Text = TunnelState.Text = state;
         TunnelInfo.Text = detail;
+        AnimateHome(state);
         RefreshHomeAction();
     }
 
