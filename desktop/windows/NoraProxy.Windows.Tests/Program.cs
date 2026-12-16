@@ -1,6 +1,8 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+await RemoteSubscriptionTests.RunAsync();
+
 static void Assert(bool value, string message)
 {
     if (!value) throw new Exception(message);
@@ -180,6 +182,8 @@ Assert(WindowsUpdateService.FindLatest(Fixture($"windows-preview-v{installed}"),
     "Never offer a reinstall of the current app version.");
 Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.2.0"), new Version(0, 1, 9))?.Version
     == new Version(0, 2, 0), "Existing Windows 0.1.9 installs must find release 0.2.0.");
+Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.2.1"), new Version(0, 2, 0))?.Version
+    == new Version(0, 2, 1), "Existing Windows 0.2.0 installs must find the subscription fix.");
 var nextVersion = new Version(installed.Major, installed.Minor, installed.Build + 1);
 var nextTag = $"windows-preview-v{nextVersion}";
 Assert(WindowsUpdateService.FindLatest(Fixture(nextTag), installed)?.Version == nextVersion,

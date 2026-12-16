@@ -98,7 +98,7 @@ jobs:
             -p:PublishTrimmed=false -o out/windows/win-x64
           if (!(Test-Path 'out/windows/win-x64/NoraProxy.exe')) { throw 'Windows executable not found' }
           @'
-          NoraProxy Windows Multi-Protocol Preview 0.2.0
+          NoraProxy Windows Multi-Protocol Preview 0.2.1
           Native WPF client with SSH, OpenVPN and WireGuard connection engines.
           SSH provides a pinned local SOCKS5 TCP proxy only; it does not route UDP
           or capture all Windows traffic. OpenVPN requires OpenVPN Community.
@@ -171,7 +171,7 @@ jobs:
           New-Item -Path $output -ItemType Directory -Force | Out-Null
           & $iscc /Q ("/O" + $output) 'desktop/windows/installer/NoraProxy.iss'
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
-          $setup = Join-Path $output 'NoraProxy-Setup-0.2.0-win-x64.exe'
+          $setup = Join-Path $output 'NoraProxy-Setup-0.2.1-win-x64.exe'
           if (!(Test-Path $setup)) { throw 'Installable setup EXE missing.' }
       - name: Sign the Windows installer with Azure Artifact Signing
         if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
@@ -180,7 +180,7 @@ jobs:
           endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
           signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
           certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
-          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.2.0-win-x64.exe
+          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.2.1-win-x64.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -193,13 +193,13 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./scripts/verify_windows_publisher.ps1 -ExpectedSubject $env:NORA_SIGN_PUBLISHER_SUBJECT -Paths @(
             'out/windows/win-x64/NoraProxy.exe',
-            'out/windows/installer/NoraProxy-Setup-0.2.0-win-x64.exe'
+            'out/windows/installer/NoraProxy-Setup-0.2.1-win-x64.exe'
           )
       - name: Smoke-test Windows install and uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.0-win-x64.exe'
+          $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.1-win-x64.exe'
           $installedDir = Join-Path $env:LOCALAPPDATA 'Programs\NoraProxy'
           $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Setup returned $($install.ExitCode)" }
@@ -247,8 +247,8 @@ jobs:
       - name: Upload NoraProxy installable Setup EXE (unsigned preview)
         uses: actions/upload-artifact@v4
         with:
-          name: NoraProxy-Setup-0.2.0-win-x64
-          path: out/windows/installer/NoraProxy-Setup-0.2.0-win-x64.exe
+          name: NoraProxy-Setup-0.2.1-win-x64
+          path: out/windows/installer/NoraProxy-Setup-0.2.1-win-x64.exe
           if-no-files-found: error
           retention-days: 30
       - name: Publish signed Windows installer after smoke tests
@@ -258,15 +258,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = 'windows-preview-v0.2.0'
-          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.0-win-x64.exe'
+          $tag = 'windows-preview-v0.2.1'
+          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.1-win-x64.exe'
           if (!(Test-Path $setup)) { throw 'Setup missing' }
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
           $checksum = "$setup.sha256"
-          "$hash  NoraProxy-Setup-0.2.0-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
+          "$hash  NoraProxy-Setup-0.2.1-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
           $notesFile = Join-Path $env:RUNNER_TEMP 'nora-win-notes.md'
           @'
-          NoraProxy Windows UI Preview 0.2.0 (signed)
+          NoraProxy Windows UI Preview 0.2.1 (signed)
           UI review update: Android-style Vazirmatn, searchable protocol-filtered locations and a scrollable compact Home. Existing protocol behavior is unchanged; this is not the Xray connection release.
           SSH provides pinned SOCKS5 TCP forwarding on localhost only; it does not
           route UDP or capture all Windows traffic. OpenVPN requires OpenVPN
@@ -288,7 +288,7 @@ jobs:
           if ($published -notcontains $tag) {
             [string]::Join([Environment]::NewLine, [string[]]$published) | python scripts/nora_release_version.py validate $tag --prefix windows-preview-v
             if ($LASTEXITCODE -ne 0) { throw 'Invalid or non-increasing Windows release version' }
-            gh release create $tag $setup $checksum --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows UI Preview 0.2.0' --notes-file $notesFile --prerelease
+            gh release create $tag $setup $checksum --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows UI Preview 0.2.1' --notes-file $notesFile --prerelease
             if ($LASTEXITCODE -ne 0) { throw 'Failed to publish preview installer' }
           } else {
             Write-Host 'Windows preview release already exists; keeping original assets.'

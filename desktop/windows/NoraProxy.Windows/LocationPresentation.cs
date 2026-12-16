@@ -20,7 +20,8 @@ public partial class MainWindow
     {
         public string Star => IsFavorite ? "★" : "☆";
         public string FavoriteLabel => IsFavorite ? "حذف از علاقه‌مندی‌ها" : "افزودن به علاقه‌مندی‌ها";
-        public string Caption => IsSelected ? "انتخاب شده" : "مسیر ذخیره‌شده";
+        public string Caption => IsSelected ? "انتخاب شده" : Entry.CanTunnel
+            ? "مسیر ذخیره‌شده" : "ذخیره شده؛ موتور اتصال هنوز آماده نیست";
     }
 
     private void LoadLocationPreferences()
@@ -43,7 +44,7 @@ public partial class MainWindow
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LocationPreferencesPath)!);
-            var known = Entries.Where(e => e.CanTunnel).Select(e => e.Id).ToHashSet();
+            var known = Entries.Where(e => e.Kind != "subscription").Select(e => e.Id).ToHashSet();
             temp = LocationPreferencesPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(new LocationPreferences(
                 _favoriteLocations.Where(known.Contains).Take(500).ToArray(),
@@ -64,7 +65,7 @@ public partial class MainWindow
 
     private void FavoriteLocation_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: SubscriptionEntry { CanTunnel: true } entry }) return;
+        if (sender is not Button { Tag: SubscriptionEntry { Kind: not "subscription" } entry }) return;
         if (!_favoriteLocations.Remove(entry.Id))
         {
             if (_favoriteLocations.Count >= 500) return;

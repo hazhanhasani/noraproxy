@@ -193,7 +193,8 @@
                   </Border.Style>
                   <Grid Margin="5,4">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Button Tag="{Binding Entry}" Click="Choose_Click" AutomationProperties.Name="{Binding Entry.DisplayName}">
+                    <Button Tag="{Binding Entry}" Click="Choose_Click" IsEnabled="{Binding Entry.CanTunnel}"
+                            AutomationProperties.Name="{Binding Entry.DisplayName}">
                       <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource CardButtonStyle}">
                           <Setter Property="Background" Value="Transparent"/>
@@ -229,7 +230,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <Button Click="Subscriptions_Click" Content="افزودن یا مدیریت پروفایل"/>
-          <TextBlock Text="پروفایل‌های Xray در نسخه ویندوز فقط ذخیره می‌شوند." Style="{StaticResource MutedStyle}" />
+          <TextBlock Text="کانفیگ‌های Xray نمایش داده می‌شوند؛ اتصالشان تا آماده‌شدن موتور ویندوز غیرفعال است." Style="{StaticResource MutedStyle}" />
         </StackPanel>
       </ScrollViewer>
 
@@ -309,6 +310,8 @@
                         <Button Content="ویرایش" Click="Edit_Click" Tag="{Binding}"/>
                         <Button Content="خروجی" Click="Export_Click" Tag="{Binding}"/>
                       </StackPanel>
+                      <Button Content="دریافت کانفیگ‌ها" Click="RefreshSubscription_Click" Tag="{Binding}"
+                              Visibility="{Binding CanRefresh,Converter={StaticResource VisibleIf}}"/>
                       <Button Content="حذف" Click="Remove_Click" Tag="{Binding}"
                             Margin="0,9,0,0" Foreground="{DynamicResource DangerBrush}"/>
                     </StackPanel>
