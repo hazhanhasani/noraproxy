@@ -56,18 +56,17 @@ internal object NativeSession {
     const val STOP = "app.noraproxy.tunnel.STOP"
 
     @Synchronized fun reserve(id: String): Boolean {
-        if (current.value.active) return false
-        current.value = TunnelState(id, Stage.AUTHORIZING)
+        current.value = current.value.reserveFor(id) ?: return false
         return true
     }
 
     @Synchronized fun denied(issue: Failure) {
-        if (current.value.stage == Stage.AUTHORIZING) current.value = current.value.copy(stage = Stage.FAILED, issue = issue)
+        if (current.value.stage == Stage.AUTHORIZING) current.value = current.value.advance(current.value.copy(stage = Stage.FAILED, issue = issue))
     }
 
     @Synchronized fun launch(context: Context, id: String) {
         if (current.value.stage != Stage.AUTHORIZING || current.value.id != id) return
-        current.value = TunnelState(id, Stage.STARTING)
+        current.value = current.value.advance(TunnelState(id, Stage.STARTING))
         try {
             val command = Intent(context, NoraTunnelService::class.java).putExtra("id", id)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(command) else context.startService(command)
@@ -80,19 +79,18 @@ internal object NativeSession {
     }
 
     @Synchronized fun publish(value: TunnelState) {
-        if (current.value.id == value.id && current.value.stage != Stage.STOPPING) current.value = value
+        current.value = current.value.advance(value)
     }
 
     @Synchronized fun finish(id: String, issue: Failure?) {
-        if (current.value.id == id) current.value =
-            if (issue == null) TunnelState() else TunnelState(id, Stage.FAILED, issue)
+        current.value = current.value.finishFor(id, issue)
     }
 }
 
 internal class NoraTunnelService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var task: Job? = null
-    private var activeId: String? = null
+    @Volatile private var task: Job? = null
+    @Volatile private var activeId: String? = null
     private val lease = TunnelLease()
     private val physical = ConcurrentHashMap.newKeySet<Network>()
     private val cm by lazy { getSystemService(ConnectivityManager::class.java)!! }
@@ -156,6 +154,8 @@ internal class NoraTunnelService : VpnService() {
                 lease.release()
                 withContext(NonCancellable + Dispatchers.Main) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
+                    activeId = null
+                    task = null
                     NativeSession.finish(id, failure)
                     stopSelf()
                 }

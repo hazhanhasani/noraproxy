@@ -26,12 +26,15 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                 }
                 "key" -> checkProfile(Regex("-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----").containsMatchIn(value)
                     && value.endsWith("PRIVATE KEY-----"), "کلید خصوصی OpenVPN معتبر نیست")
-                "tls-crypt-v2" -> checkProfile("BEGIN OpenVPN tls-crypt-v2 client key" in value,
+                "tls-crypt-v2" -> checkProfile("BEGIN OpenVPN tls-crypt-v2 client key" in value &&
+                    "END OpenVPN tls-crypt-v2 client key" in value,
                     "کلید tls-crypt-v2 معتبر نیست")
                 else -> checkProfile("BEGIN OpenVPN Static key V1" in value &&
                     "END OpenVPN Static key V1" in value, "کلید TLS معتبر نیست")
             }
         }
+
+        private fun ipv4(text: String) = ':' !in text && isIp(text)
 
         fun parse(text: String): OpenSpec {
             val seen = mutableSetOf<String>()
@@ -86,12 +89,14 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     "key-direction" -> checkProfile(value in setOf("0", "1"), error)
                     "auth-user-pass" -> checkProfile(args.isEmpty(), "اطلاعات ورود خارجی را داخل کانفیگ قرار دهید")
                     in blocks -> throw ProfileError("فایل خارجی خط " + index + " را داخل بخش <$name> قرار دهید")
-                    "route" -> checkProfile(args.size in 1..4 && isIp(args[0]) &&
-                        (args.size < 2 || isIp(args[1])) &&
-                        (args.size < 3 || isIp(args[2]) || args[2] in setOf("vpn_gateway","net_gateway")) &&
+                    "route" -> checkProfile(args.size in 1..4 && ipv4(args[0]) &&
+                        (args.size < 2 || ipv4(args[1])) &&
+                        (args.size < 3 || ipv4(args[2]) || args[2] in setOf("vpn_gateway","net_gateway")) &&
                         (args.size < 4 || args.last().toInt() >= 0), error)
                     "route-ipv6" -> checkProfile(args.size in 1..3 && ':' in args[0] &&
-                        isIp(args[0].substringBefore('/')) && args[0].substringAfter('/').toInt() in 0..128, error)
+                        isIp(args[0].substringBefore('/')) && args[0].substringAfter('/').toInt() in 0..128 &&
+                        (args.size < 2 || ':' in args[1] && isIp(args[1])) &&
+                        (args.size < 3 || args[2].toInt() >= 0), error)
                     "redirect-gateway" -> checkProfile(args.all { it in setOf("def1", "ipv6", "!ipv4", "bypass-dhcp", "bypass-dns") }, error)
                     "dhcp-option" -> checkProfile(args.size == 2 && when (args[0]) {
                         "DNS", "DNS6" -> isIp(args[1])

@@ -25,6 +25,26 @@ internal data class TunnelState(
 ) {
     val active get() = id != null && stage !in listOf(Stage.IDLE, Stage.FAILED)
     val online get() = stage == Stage.ONLINE
+
+    fun reserveFor(next: String) = if (active) null else TunnelState(next, Stage.AUTHORIZING)
+
+    // A previous engine must never advance a replacement profile or resurrect a stopped session.
+    fun advance(next: TunnelState): TunnelState {
+        if (id == null || next.id != id || !active) return this
+        val allowed = when (stage) {
+            Stage.AUTHORIZING -> next.stage == Stage.STARTING || next.stage == Stage.FAILED
+            Stage.STARTING, Stage.RECOVERING, Stage.ONLINE ->
+                next.stage == Stage.ONLINE || next.stage == Stage.RECOVERING || next.stage == Stage.STOPPING
+            else -> false
+        }
+        return if (allowed) next else this
+    }
+
+    fun finishFor(owner: String, reason: Failure?) = when {
+        id != owner || !active -> this
+        reason == null -> TunnelState()
+        else -> TunnelState(owner, Stage.FAILED, reason)
+    }
 }
 
 internal object Recovery {

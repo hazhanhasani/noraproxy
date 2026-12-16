@@ -10,6 +10,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal class SshBridge(private val ssh: SshSession, private val dns: String) : Closeable {
     private val listener = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
     private val pool = ThreadPoolExecutor(0, 97, 30, TimeUnit.SECONDS, SynchronousQueue())
+    private val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     val port get() = listener.localPort
     val token = UUID.randomUUID().toString()
@@ -110,6 +112,7 @@ internal class SshBridge(private val ssh: SshSession, private val dns: String) :
             val packet = input.bytes(size)
             if (address[address.size - 2].toInt() != 0 || address.last().toInt() != 53) continue
             val channel = ssh.channel(dns, 53)
+            val timeout = deadlines.schedule({ channel.disconnect() }, 10, TimeUnit.SECONDS)
             try {
                 val query = DataOutputStream(channel.outputStream)
                 val response = DataInputStream(channel.inputStream)
@@ -126,13 +129,17 @@ internal class SshBridge(private val ssh: SshSession, private val dns: String) :
                 output.write(address)
                 output.write(answer)
                 replies.incrementAndGet()
-            } finally { channel.disconnect() }
+            } finally {
+                timeout.cancel(false)
+                channel.disconnect()
+            }
         }
     }
 
     override fun close() {
         try { listener.close() } catch (_: Exception) { }
         clients.forEach { try { it.close() } catch (_: Exception) { } }
+        deadlines.shutdownNow()
         pool.shutdownNow()
     }
 }

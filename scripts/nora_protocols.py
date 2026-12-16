@@ -9,6 +9,7 @@ def stage_protocols(root: Path, src: Path, gradle: Path, replace):
     for source in sorted((root / "native-vpn/protocols").glob("*.kt")):
         shutil.copyfile(source, target / source.name)
     shutil.copytree(root / "native-vpn/aidl", src / "aidl", dirs_exist_ok=True)
+    shutil.copytree(root / "native-vpn/licenses", src / "assets/licenses", dirs_exist_ok=True)
     replace(gradle, "    buildFeatures {\n", "    buildFeatures {\n        aidl = true\n")
     with gradle.open("a", encoding="utf-8") as stream:
         stream.write("""

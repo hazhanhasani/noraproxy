@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
+    <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/nora_icon.jpg" />
   </ItemGroup>
 </Project>

@@ -69,7 +69,7 @@ internal class SshEngine(private val vpn: VpnService, private val spec: SshSpec)
     private var started = false
 
     override suspend fun start() {
-        session.connect()
+        session.open()
         val proxy = SshBridge(session, spec.dns).also { bridge = it }
         proxy.start()
         val fd = vpn.Builder().setSession("Nora SSH").setMtu(1500)

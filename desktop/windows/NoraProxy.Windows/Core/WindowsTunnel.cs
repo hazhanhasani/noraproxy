@@ -88,6 +88,7 @@ internal sealed class WindowsSsh(string text) : IWindowsTunnel
     private SshClient? client;
     private PrivateKeyFile? key;
     private ForwardedPortDynamic? socks;
+    internal int ProxyPort => checked((int)(socks?.BoundPort ?? 0));
 
     public async Task StartAsync(CancellationToken cancellation)
     {

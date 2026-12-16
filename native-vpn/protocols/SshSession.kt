@@ -12,6 +12,8 @@ import java.io.Closeable
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal class PinnedHost(private val expected: ByteArray) : HostKeyRepository {
     var mismatch = false
@@ -33,6 +35,7 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
     private val pinned = PinnedHost(spec.pin)
     private var session: Session? = null
     @Volatile private var socket: Socket? = null
+    private val aborted = AtomicBoolean()
     val alive get() = session?.isConnected == true
 
     companion object {
@@ -56,6 +59,13 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         }
     }
 
+    // Called on the service IO dispatcher. Closing the transport unblocks JSch even
+    // while the peer has accepted TCP but has not yet sent its identification.
+    suspend fun open() = suspendCancellableCoroutine<Unit> { waiter ->
+        waiter.invokeOnCancellation { abortTransport() }
+        waiter.resumeWith(runCatching { connect() })
+    }
+
     fun connect() {
         client.setHostKeyRepository(pinned)
         loadKey(client, spec)
@@ -67,7 +77,10 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         ssh.setSocketFactory(object : SocketFactory {
             override fun createSocket(host: String, port: Int) = Socket().apply {
                 socket = this
-                if (!protect(this)) throw java.io.IOException()
+                if (aborted.get() || !protect(this)) {
+                    close()
+                    throw java.io.IOException()
+                }
                 connect(InetSocketAddress(host, port), 12_000)
             }
             override fun getInputStream(socket: Socket) = socket.getInputStream()
@@ -102,8 +115,13 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         return ch
     }
 
-    override fun close() {
+    private fun abortTransport() {
+        aborted.set(true)
         try { socket?.close() } catch (_: Exception) { }
+    }
+
+    override fun close() {
+        abortTransport()
         try { session?.disconnect() } catch (_: Exception) { }
         try { client.removeAllIdentity() } catch (_: Exception) { }
     }

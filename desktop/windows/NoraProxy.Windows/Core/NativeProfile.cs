@@ -59,7 +59,13 @@ public static class NativeProfile
 
     private static bool Port(string s) => ushort.TryParse(s, out var port) && port > 0;
     private static bool Host(string s) => Uri.CheckHostName(s) is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6;
-    private static bool Key(string raw) => raw.Length == 44 && Convert.FromBase64String(raw) is { Length: 32 } key && key.Any(b => b != 0);
+    private static bool Key(string raw)
+    {
+        if (raw.Length != 44) return false;
+        var key = Convert.FromBase64String(raw);
+        try { return key.Length == 32 && key.Any(b => b != 0) && Convert.ToBase64String(key) == raw; }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(key); }
+    }
 
     internal static SshOptions ParseSsh(string text)
     {
@@ -178,7 +184,12 @@ public static class NativeProfile
                     using var certificate = X509Certificate2.CreateFromPem(data);
                     Check(certificate.NotAfter > DateTime.Now && certificate.NotBefore <= DateTime.Now, i+1);
                 }
-                if (name == "key") Check(data.Contains("PRIVATE KEY-----"), i+1);
+                if (name == "key") Check(Regex.IsMatch(data, @"(?m)^-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----$") &&
+                    data.EndsWith("PRIVATE KEY-----", StringComparison.Ordinal), i+1);
+                if (name is "tls-auth" or "tls-crypt")
+                    Check(data.Contains("BEGIN OpenVPN Static key V1") && data.Contains("END OpenVPN Static key V1"), i+1);
+                if (name == "tls-crypt-v2")
+                    Check(data.Contains("BEGIN OpenVPN tls-crypt-v2 client key") && data.Contains("END OpenVPN tls-crypt-v2 client key"), i+1);
                 if (name == "auth-user-pass") Check(body.Count == 2 && body.All(x => x.Trim().Length != 0), i+1);
                 continue;
             }
@@ -201,18 +212,24 @@ public static class NativeProfile
                 "auth" or "cipher" or "data-ciphers" or "data-ciphers-fallback" or "tls-cipher" or "tls-ciphersuites" =>
                     value.Length > 0 && !value.Contains("none", StringComparison.OrdinalIgnoreCase),
                 "redirect-gateway" => fields.Skip(1).All(x => x is "def1" or "ipv6" or "bypass-dhcp" or "bypass-dns"),
-                "route" => fields.Length is >= 2 and <= 5 && IPAddress.TryParse(fields[1], out _),
-                "route-ipv6" => fields.Length is >= 2 and <= 4 && IPNetwork.TryParse(fields[1], out _),
+                "route" => fields.Length is >= 2 and <= 5 && Uri.CheckHostName(fields[1]) == UriHostNameType.IPv4 &&
+                    (fields.Length < 3 || Uri.CheckHostName(fields[2]) == UriHostNameType.IPv4) &&
+                    (fields.Length < 4 || fields[3] is "vpn_gateway" or "net_gateway" || Uri.CheckHostName(fields[3]) == UriHostNameType.IPv4) &&
+                    (fields.Length < 5 || uint.TryParse(fields[4], out _)),
+                "route-ipv6" => fields.Length is >= 2 and <= 4 && fields[1].Contains(':') && IPNetwork.TryParse(fields[1], out _) &&
+                    (fields.Length < 3 || Uri.CheckHostName(fields[2]) == UriHostNameType.IPv6) &&
+                    (fields.Length < 4 || uint.TryParse(fields[3], out _)),
                 "dhcp-option" => fields.Length == 3 && fields[1] is "DNS" or "DNS6" && IPAddress.TryParse(fields[2], out _),
                 "ping" or "ping-restart" or "reneg-sec" or "connect-timeout" or "tun-mtu" => uint.TryParse(value, out _),
                 "port" => Port(value),
                 "keepalive" => fields.Length == 3 && fields.Skip(1).All(x => uint.TryParse(x, out _)),
                 "explicit-exit-notify" => fields.Length == 1 || uint.TryParse(value, out _),
-                "verify-x509-name" => fields.Length is 2 or 3,
+                "verify-x509-name" => fields.Length == 2 || fields.Length == 3 && fields[2] is "name" or "name-prefix" or "subject",
                 _ => false
             }, i+1);
         }
         Check(seen.IsSupersetOf(["client","remote","dev","ca","remote-cert-tls"]) &&
-            seen.Contains("key") == seen.Contains("cert") && (seen.Contains("cert") || seen.Contains("auth-user-pass")));
+            seen.Contains("key") == seen.Contains("cert") && (seen.Contains("cert") || seen.Contains("auth-user-pass")) &&
+            seen.Count(name => name is "tls-auth" or "tls-crypt" or "tls-crypt-v2") <= 1);
     }
 }

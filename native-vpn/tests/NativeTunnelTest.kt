@@ -2,6 +2,12 @@ package com.v2ray.ang.ui.main
 
 import java.io.DataInputStream
 import java.net.Socket
+import java.net.ServerSocket
+import java.net.InetAddress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -87,6 +93,8 @@ class NativeTunnelTest {
             assertFalse(bad(vpn + "\n" + it).hint.contains(it))
         }
         bad(vpn.replace("1194", "65536"))
+        bad(vpn.replace("fd00::/8", "fd00::/8 not-an-ip"))
+        bad(vpn.replace("10.0.0.0 255.0.0.0", "fd00:: 255.0.0.0"))
         bad(vpn.removeSuffix("</ca>"))
         bad(vpn.replace("remote-cert-tls server", ""))
         bad(vpn.replace(block, "not a certificate"))
@@ -127,6 +135,45 @@ class NativeTunnelTest {
         assertThrows(Exception::class.java) { ProfileCipher.open(key, cipher) }
     }
 
+    @Test fun switchingRequiresConfirmedTeardownAndIgnoresStaleResults() {
+        val request = requireNotNull(TunnelState().reserveFor("ssh"))
+        val late = TunnelState("ssh", Stage.ONLINE)
+        assertEquals(request, request.advance(late))
+        val started = request.advance(TunnelState("ssh", Stage.STARTING))
+        val active = started.advance(late)
+        assertTrue(active.online)
+        val retry = active.advance(TunnelState("ssh", Stage.RECOVERING, Failure.NETWORK))
+        assertFalse(retry.online)
+        assertTrue(retry.advance(late).online)
+        val stopping = retry.advance(TunnelState("ssh", Stage.STOPPING))
+        for (stage in listOf(request, started, active, retry, stopping)) assertNull(stage.reserveFor("wg"))
+        assertEquals(stopping, stopping.advance(late))
+        val next = requireNotNull(stopping.finishFor("ssh", null).reserveFor("wg"))
+        assertEquals(next, next.advance(late))
+        assertEquals(next, next.finishFor("ssh", Failure.AUTH))
+        val denied = next.advance(TunnelState("wg", Stage.FAILED, Failure.PERMISSION))
+        assertFalse(denied.active)
+        assertEquals(denied, denied.advance(TunnelState("wg", Stage.ONLINE)))
+        assertNotNull(denied.reserveFor("openvpn"))
+    }
+
+    @Test fun disconnectInterruptsStalledHandshake() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { silent ->
+            silent.soTimeout = 5000
+            val uri = "ssh://example:offline@127.0.0.1:" + silent.localPort + "?hostkey=SHA256:" + random()
+            val spec = TunnelProfiles.parse(uri) as SshSpec
+            SshSession(spec) { true }.use { session ->
+                val connection = launch(Dispatchers.IO) { session.open() }
+                silent.accept().use {
+                    val start = System.nanoTime()
+                    connection.cancelAndJoin()
+                    assertTrue(System.nanoTime() - start < 3_000_000_000L)
+                    assertFalse(session.alive)
+                }
+            }
+        }
+    }
+
     @Test fun noFalsePositiveAndBoundedRecovery() {
         assertFalse(TunnelState("id", Stage.STARTING).online)
         assertFalse(TunnelState("id", Stage.RECOVERING).online)
@@ -149,7 +196,7 @@ class NativeTunnelTest {
         require(spec.host == "127.0.0.1")
         SshSession(spec) { true }.use { session ->
             session.connect()
-            SshBridge(session, spec.dns).use { bridge ->
+            SshBridge(session, "192.0.2.53").use { bridge ->
                 bridge.start()
                 Socket("127.0.0.1", bridge.port).use { socket ->
                     socket.soTimeout = 5000
@@ -164,6 +211,27 @@ class NativeTunnelTest {
                     input.readFully(ByteArray(8))
                     out.write("hello".encodeToByteArray())
                     assertEquals("hello", ByteArray(5).also(input::readFully).decodeToString())
+                }
+                // HEV's command 5 wraps a DNS datagram in its local TCP stream.
+                Socket("127.0.0.1", bridge.port).use { socket ->
+                    socket.soTimeout = 5000
+                    val input = DataInputStream(socket.getInputStream())
+                    val out = socket.getOutputStream()
+                    out.write(byteArrayOf(5, 1, 2))
+                    assertEquals(0x0502, input.readUnsignedShort())
+                    out.write(byteArrayOf(1, 4) + "nora".encodeToByteArray() + bridge.token.length.toByte() + bridge.token.encodeToByteArray())
+                    assertEquals(0x0100, input.readUnsignedShort())
+                    out.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0))
+                    assertEquals(0x0500, input.readUnsignedShort())
+                    input.readFully(ByteArray(8))
+                    val header = byteArrayOf(0, 17, 10, 1, -64, 0, 2, 53, 0, 53)
+                    val query = byteArrayOf(3, 5, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1)
+                    out.write(header + query)
+                    assertArrayEquals(header, ByteArray(10).also(input::readFully))
+                    val response = ByteArray(17).also(input::readFully)
+                    assertEquals(query[0], response[0])
+                    assertEquals(query[1], response[1])
+                    assertTrue(response[2].toInt() and 128 != 0)
                 }
             }
         }

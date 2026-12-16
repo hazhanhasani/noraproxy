@@ -64,8 +64,41 @@ Reject(inline + "\nup bad");
 Reject(inline + "\nmanagement localhost 55");
 Reject(inline + "\nkey other.pem");
 Reject(inline + "\nscript-security 2");
+Reject(inline + "\nroute-ipv6 fd00::/8 invalid");
+Reject(inline + "\nroute 10.1.0.0 255.255.0.0 invalid");
+Reject(inline + "\n<tls-auth>\ninvalid\n</tls-auth>");
 Reject(inline.Replace("remote-cert-tls server", ""));
 Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Preview Xray routes stay offline");
+
+if (Environment.GetEnvironmentVariable("NORA_LOOPBACK_SSH") is string uri)
+{
+    Assert(new Uri(uri).Host == "127.0.0.1", "Integration tests may only use loopback");
+    using var timeout = new CancellationTokenSource(15000);
+    await using (var engine = new WindowsSsh(uri))
+    {
+        await engine.StartAsync(timeout.Token);
+        Assert(await engine.ObserveAsync(timeout.Token) != null, "SSH server was not ready");
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", engine.ProxyPort, timeout.Token);
+        using var stream = tcp.GetStream();
+        stream.ReadTimeout = 5000;
+        stream.Write([5,1,0]);
+        Assert(stream.ReadByte() == 5 && stream.ReadByte() == 0, "SOCKS negotiation");
+        stream.Write([5,1,0,1,127,0,0,1,30,1]);
+        var result = new byte[10];
+        stream.ReadExactly(result);
+        Assert(result[1] == 0, "SOCKS forwarding");
+        stream.Write("hello"u8);
+        stream.ReadExactly(result.AsSpan(0,5));
+        Assert("hello"u8.SequenceEqual(result.AsSpan(0,5)), "SOCKS echo");
+    }
+    var changed = uri.Split("hostkey=")[0] + "hostkey=SHA256:" + MakeKey();
+    await using var wrong = new WindowsSsh(changed);
+    bool mismatch = false;
+    try { await wrong.StartAsync(timeout.Token); }
+    catch (TunnelError error) when (error.Message.Contains("اثر انگشت")) { mismatch = true; }
+    Assert(mismatch, "Wrong SSH fingerprint was accepted");
+}
 
 var folder = Path.Combine(Path.GetTempPath(), "noraproxy-test-" + Guid.NewGuid().ToString("N"));
 try

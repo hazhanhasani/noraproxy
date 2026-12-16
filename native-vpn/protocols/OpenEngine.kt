@@ -66,6 +66,7 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
     private val binding = OpenBinding(context)
     private var api: IOpenVPNAPIService? = null
     private val initial = CompletableDeferred<Unit>()
+    private val identified = CompletableDeferred<Unit>()
     private val stopped = CompletableDeferred<Unit>()
     @Volatile private var issue: Failure? = null
     @Volatile private var current = Signal.WAITING
@@ -87,7 +88,10 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
             }
             if (!starting || replaced) return
             if (uuid.isNullOrBlank() || uuid == previous) return
-            if (owned == null) owned = uuid
+            if (owned == null) {
+                owned = uuid
+                identified.complete(Unit)
+            }
             if (owned != uuid) {
                 replaced = true
                 issue = Failure.BUSY
@@ -112,9 +116,14 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
         remote.registerStatusCallback(callback)
         withTimeout(5000) { initial.await() }
         issue?.let { throw TunnelFailure(it) }
-        starting = true
         // A temporary profile avoids adding a permanent copy to the other app's profile list.
-        remote.startVPN(spec.text)
+        starting = true
+        try {
+            remote.startVPN(spec.text)
+        } catch (_: android.os.RemoteException) {
+            if (owned == null) starting = false
+            throw TunnelFailure(Failure.OPENVPN)
+        }
     }
 
     override fun health(): Signal {
@@ -125,9 +134,14 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
 
     override suspend fun stop() {
         try {
-            if (starting && !replaced && !binding.lost && !stopped.isCompleted) {
-                api?.disconnect()
-                if (owned != null) withTimeout(6000) { stopped.await() }
+            if (starting && !replaced && !stopped.isCompleted) {
+                // The remote service's disconnect method is global. A request alone is insufficient.
+                if (binding.lost) throw TunnelFailure(Failure.STOP)
+                withTimeout(4000) { identified.await() }
+                if (!replaced && !binding.lost && !stopped.isCompleted) {
+                    api?.disconnect()
+                    withTimeout(6000) { stopped.await() }
+                }
             }
         } finally {
             starting = false
