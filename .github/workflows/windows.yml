@@ -139,9 +139,11 @@ jobs:
             if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'Installed Nora window did not open.' }
             $second = Start-Process -FilePath $app -PassThru
             try {
-              if (!$second.WaitForExit(8000) -or $second.ExitCode -ne 0 -or $first.HasExited) {
-                throw 'Second launch did not return to the existing Nora window.'
-              }
+              if (!$second.WaitForExit(10000)) { throw 'Second launch did not exit.' }
+              $second.Refresh()
+              $first.Refresh()
+              if ($second.ExitCode -ne 0) { throw "Second launch exited with $($second.ExitCode)." }
+              if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'Original Nora window is no longer open.' }
             } finally {
               if (!$second.HasExited) { Stop-Process -Id $second.Id -Force }
             }
@@ -164,7 +166,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish unsigned Windows installer as distinct preview release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

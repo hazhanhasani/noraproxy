@@ -23,9 +23,8 @@ public partial class App : Application
         if (!_ownsInstance)
         {
             _showExisting.Set();
-            // Suppress WPF's StartupUri before it creates a second main window.
-            StartupUri = null;
-            Shutdown();
+            // The secondary launch never constructs a Window.
+            Shutdown(0);
             return;
         }
 
@@ -42,6 +41,9 @@ public partial class App : Application
             });
         }, null, Timeout.Infinite, executeOnlyOnce: false);
         base.OnStartup(e);
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
