@@ -1,6 +1,11 @@
 name: Validate Nora Windows Xray helper
 
 on:
+  push:
+    branches: [feat/windows-xray-tun]
+    paths:
+      - 'desktop/windows/xray-helper/**'
+      - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
       - 'desktop/windows/xray-helper/**'
@@ -91,3 +96,8 @@ jobs:
             if (!$child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(4000) }
             $child.Dispose()
           }
+
+      - name: Transfer real HTTP through Wintun and the synthetic VLESS peer
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/live_tunnel_windows.ps1' -RuntimeDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-test')

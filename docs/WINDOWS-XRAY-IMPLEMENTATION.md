@@ -42,3 +42,13 @@ Reviewed [Hiddify App a0150bc](https://github.com/hiddify/hiddify-app/tree/a0150
 Nora will keep the Android UI. Adopt the lifecycle and explicit display modes, not the Flutter UI or the entire Hiddify stack. Route verification and restoration stay release gates. Do not auto-fallback to a system proxy when the user asked for TUN. Local proxy, system proxy and TUN should have different status evidence.
 
 This checkpoint pins the Windows x64 Xray Core and Wintun DLL digests obtained from the [official v26.11.9 archive](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) (archive SHA-256: `1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d`). The Windows entry point runs only Xray's configuration test, on a bounded child with config via stdin, without starting a tunnel. Installer packaging, least-privilege lifecycle and Windows live traffic validation are still outstanding.
+
+### Routed traffic acceptance in Windows CI
+
+The helper now has a separate test for actual HTTP payload transfer through a
+Wintun route and an authenticated VLESS peer bound to loopback, with a distinct
+failed-authentication attempt and route cleanup after each session. It uses a
+single reserved benchmark /32 and does not capture the runner's real traffic.
+This lab does not relax the app's TLS requirements and does not establish
+provider compatibility, DNS/IPv6 protection, installer integration, or GUI
+readiness. The shipping Windows app is unchanged.
