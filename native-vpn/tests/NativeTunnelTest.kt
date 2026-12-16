@@ -203,7 +203,7 @@ class NativeTunnelTest {
                 }
             }
         })
-        assertContentEquals(byteArrayOf(0, 1, 0, 1), packet.copyOfRange(25, 29))
+        assertArrayEquals(byteArrayOf(0, 1, 0, 1), packet.copyOfRange(25, 29))
     }
 
     @Test fun noFalsePositiveAndBoundedRecovery() {
