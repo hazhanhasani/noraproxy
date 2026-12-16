@@ -1,0 +1,93 @@
+name: Validate Nora Windows Xray helper
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/windows/xray-helper/**'
+      - '.github/workflows/windows-xray-helper.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned official Xray core
+        uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: 676eaf66f8f05d4d558ee7a74b4736623d3feeb9
+          path: upstream-xray
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: upstream-xray/go.sum
+      - name: Build and test helper against Xray core
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+          New-Item -Path $out, 'upstream-xray/norahelper' -ItemType Directory -Force | Out-Null
+          Copy-Item 'desktop/windows/xray-helper/*.go' 'upstream-xray/norahelper/'
+          Push-Location upstream-xray
+          try {
+            go test ./norahelper
+            go build -trimpath -o (Join-Path $out 'nora-xray-helper.exe') ./norahelper
+          } finally { Pop-Location }
+      - name: Verify TUN adapter and test route are cleaned up on pipe close
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+          $zip = Join-Path $out 'xray.zip'
+          Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d') { throw 'Untrusted archive' }
+          Expand-Archive $zip (Join-Path $out 'verified')
+          Copy-Item (Join-Path $out 'verified/wintun.dll') $out
+          $prefix = '198.18.7.1/32'
+          if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Test route already exists' }
+          $config = @{
+            log = @{ loglevel = 'none' }
+            inbounds = @(@{ port = 0; protocol = 'tun'; settings = @{
+              name = 'NoraProxyCi'; gateway = @('169.254.81.1/30'); mtu = 1400
+              autoSystemRoutingTable = @($prefix); autoOutboundsInterface = 'auto'
+            } })
+            outbounds = @(@{ protocol = 'blackhole' })
+          } | ConvertTo-Json -Depth 8 -Compress
+          $data = [System.Text.Encoding]::UTF8.GetBytes($config)
+          $start = [Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $out 'nora-xray-helper.exe'
+          $start.WorkingDirectory = $out
+          $start.UseShellExecute = $false
+          $start.RedirectStandardInput = $true
+          $start.RedirectStandardOutput = $true
+          $start.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $child = [Diagnostics.Process]::Start($start)
+          try {
+            $size = [BitConverter]::GetBytes([uint32]$data.Length)
+            $pipe = $child.StandardInput.BaseStream
+            $pipe.Write($size, 0, $size.Length)
+            $pipe.Write($data, 0, $data.Length)
+            $pipe.Flush()
+            $ready = $child.StandardOutput.ReadLineAsync()
+            if (!$ready.Wait(25000) -or $ready.Result -ne 'ENGINE_STARTED') { throw 'Engine start was not confirmed' }
+            $adapter = Get-NetAdapter -Name 'NoraProxyCi' -ErrorAction Stop
+            $route = Get-NetRoute -DestinationPrefix $prefix -ErrorAction Stop
+            if ($route.InterfaceIndex -notcontains $adapter.ifIndex) { throw 'Test route does not use the Nora TUN' }
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) { throw 'Helper did not exit cleanly' }
+            if ($child.StandardOutput.ReadLine() -ne 'ENGINE_STOPPED') { throw 'Stop was not confirmed' }
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Test route was not restored' }
+          } finally {
+            if (!$child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(4000) }
+            $child.Dispose()
+          }
