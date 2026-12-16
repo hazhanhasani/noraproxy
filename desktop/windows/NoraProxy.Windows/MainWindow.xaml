@@ -1,18 +1,18 @@
 <Window x:Class="NoraProxy.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NoraProxy" Width="542" Height="890" MinWidth="470" MinHeight="750"
+        Title="NoraProxy" Width="520" Height="845" MinWidth="350" MinHeight="520"
         MaxWidth="730" WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft"
-        Background="{StaticResource CanvasBrush}" FontFamily="Segoe UI">
+        Background="{StaticResource CanvasBrush}" FontFamily="{StaticResource NoraFont}">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="VisibleIf"/>
   </Window.Resources>
   <!-- Same visual hierarchy as Android MainScreen: header, no-scroll Home, bottom tabs. -->
-  <Grid MaxWidth="610" HorizontalAlignment="Center" Margin="19,9,19,6">
+  <Grid MaxWidth="610" HorizontalAlignment="Stretch" Margin="16,8,16,6">
     <Grid.RowDefinitions>
-      <RowDefinition Height="84"/>
+      <RowDefinition Height="74"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="82"/>
+      <RowDefinition Height="74"/>
     </Grid.RowDefinitions>
 
     <!-- Android NoraHeader: real icon, app name, subtitle and state pill. -->
@@ -28,7 +28,7 @@
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
         <TextBlock Text="NoraProxy" FontSize="25" FontWeight="ExtraBold" FlowDirection="LeftToRight"
                    HorizontalAlignment="Right"/>
-        <TextBlock Text="مدیریت اشتراک در ویندوز" Foreground="{StaticResource MutedBrush}" FontSize="11"
+        <TextBlock Text="ویندوز · پیش‌نمایش رابط" Foreground="{StaticResource MutedBrush}" FontSize="11"
                    HorizontalAlignment="Right" Margin="0,4,0,0"/>
       </StackPanel>
       <Border Grid.Column="2" CornerRadius="30" Background="{StaticResource Surface2Brush}" BorderBrush="#283B53" BorderThickness="1"
@@ -39,12 +39,13 @@
 
     <Grid Grid.Row="1">
       <!-- Android NoraHomeContent: same order, card shapes, palette and proportions. -->
-      <Grid x:Name="HomePage">
+      <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="8"/>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
@@ -59,10 +60,10 @@
             <TextBlock x:Name="TunnelState" Text="VPN خاموش است" FontSize="12" FontWeight="Medium"/>
           </StackPanel>
         </Border>
-        <TextBlock Grid.Row="2" Text="پیش‌نمایش نورا برای ویندوز"
+        <TextBlock Grid.Row="2" Text="اتصال نورا"
                    FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"
                    Margin="0,13,0,0"/>
-        <Viewbox Grid.Row="3" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,6">
+        <Viewbox Grid.Row="3" MaxHeight="198" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,6">
           <Grid Width="198" Height="198">
           <!-- Android's mint/violet sweep-glow power button, inactive honestly. -->
           <Ellipse Width="198" Height="198" Fill="#0A1E37" Opacity="0.95"/>
@@ -140,22 +141,37 @@
           </Grid>
         </Button>
       </Grid>
+      </ScrollViewer>
 
       <ScrollViewer x:Name="LocationsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <TextBlock Text="لوکیشن‌ها" Style="{StaticResource TitleStyle}"/>
-          <TextBlock Text="برای تعویض پروفایل ابتدا اتصال قبلی را قطع کنید."
-                     Style="{StaticResource MutedStyle}" Margin="0,10,0,14"/>
-          <ItemsControl ItemsSource="{Binding Entries}">
+          <TextBlock Text="جست‌وجو و انتخاب مسیر" Style="{StaticResource MutedStyle}" Margin="0,2,0,10"/>
+          <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
+                   AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
+                   Margin="0,0,0,8"/>
+          <ComboBox x:Name="LocationProtocol" AutomationProperties.Name="فیلتر نوع پروتکل"
+                    SelectionChanged="LocationFilter_Changed" SelectedIndex="0" Margin="0,0,0,12">
+            <ComboBoxItem Content="همهٔ پروتکل‌ها" Tag=""/>
+            <ComboBoxItem Content="SSH" Tag="ssh"/>
+            <ComboBoxItem Content="OpenVPN" Tag="openvpn"/>
+            <ComboBoxItem Content="WireGuard" Tag="wireguard"/>
+          </ComboBox>
+          <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
+                     Style="{StaticResource MutedStyle}" Margin="0,0,0,12"/>
+          <ItemsControl x:Name="LocationEntries">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Visibility="{Binding CanTunnel,Converter={StaticResource VisibleIf}}"
-                        Tag="{Binding}" Click="Choose_Click" HorizontalContentAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding DisplayName}" Margin="8,0"/>
-                    <TextBlock Text="{Binding Kind}" Foreground="{StaticResource AccentBrush}"/>
-                  </StackPanel>
+                <Button Tag="{Binding}" Click="Choose_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,8">
+                  <Grid Margin="12,10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Border Grid.Column="1" Background="{StaticResource Surface2Brush}" CornerRadius="8" Padding="8,4">
+                      <TextBlock Text="{Binding Kind}" FlowDirection="LeftToRight" Foreground="{StaticResource AccentBrush}"/>
+                    </Border>
+                  </Grid>
                 </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

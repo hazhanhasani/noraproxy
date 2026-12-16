@@ -213,9 +213,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void LocationFilter_Changed(object sender, RoutedEventArgs e) => RefreshLocations();
+
+    private void RefreshLocations()
+    {
+        if (LocationEntries is null || LocationEmpty is null) return;
+        var search = LocationSearch?.Text.Trim() ?? "";
+        var kind = (LocationProtocol?.SelectedItem as ComboBoxItem)?.Tag as string;
+        var records = Entries.Where(entry => entry.CanTunnel &&
+            (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
+            (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
+        LocationEntries.ItemsSource = records;
+        LocationEmpty.Visibility = records.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateCounts()
     {
         HomeCount.Text = Entries.Count.ToString().Aggregate("", (text, c) => text + (char)('۰' + c - '0')) + " اشتراک";
+        RefreshLocations();
         GroupCounter.Text = Entries.Count == 0 ? "هنوز اشتراکی افزوده نشده" : $"{Entries.Count} ورودی ذخیره‌شده";
     }
 }

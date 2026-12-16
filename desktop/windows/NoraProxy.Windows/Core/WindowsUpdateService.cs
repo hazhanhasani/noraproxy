@@ -23,7 +23,14 @@ public sealed record WindowsUpdate(Version Version, string FileName, Uri Install
 
 public sealed class WindowsUpdateService : IDisposable
 {
-    public static readonly Version CurrentVersion = new(0, 1, 5);
+    public static readonly Version CurrentVersion = InstalledVersion();
+
+    private static Version InstalledVersion()
+    {
+        var version = typeof(WindowsUpdateService).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("Missing Windows assembly version.");
+        return new Version(version.Major, version.Minor, Math.Max(0, version.Build));
+    }
     private const string Repository = "hazhanhasani/noraproxy";
     private const string Api = "https://api.github.com/repos/" + Repository + "/releases?per_page=50";
     private const long MaxInstallerBytes = 250L * 1024 * 1024;
@@ -39,7 +46,7 @@ public sealed class WindowsUpdateService : IDisposable
             MaxAutomaticRedirections = 5
         });
         _http.Timeout = TimeSpan.FromMinutes(8);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NoraProxy-Windows-Updater/0.1.5");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NoraProxy-Windows-Updater/" + CurrentVersion);
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
     }
 
@@ -208,3 +215,4 @@ public sealed class WindowsUpdateService : IDisposable
 
     public void Dispose() { if (_ownsClient) _http.Dispose(); }
 }
+
