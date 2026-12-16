@@ -19,8 +19,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "noraproxy-pages"
@@ -61,6 +59,13 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     name: Deploy official website
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -91,10 +96,34 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
+        id: upload
         uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: _site
+
+      - name: Wait for this upload to appear in the run's artifact list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$UPLOAD_ID" =~ ^[0-9]+$ ]]
+          # The upload can finish before the list used by deploy-pages is consistent.
+          for delay in 5 5 10 15 20 30; do
+            sleep "$delay"
+            if ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$PAGES_ARTIFACT" \
+                --jq '.artifacts[] | select(.expired == false) | .id') && [[ "$ids" == "$UPLOAD_ID" ]]; then
+              echo "Pages artifact $UPLOAD_ID is available."
+              exit 0
+            fi
+          done
+          echo "::error::The expected Pages upload was not visible in this run."
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
