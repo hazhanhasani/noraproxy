@@ -57,9 +57,13 @@ jobs:
       - name: Build Windows desktop shell
         shell: pwsh
         run: dotnet build desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release --nologo
-      - name: Run Windows update, offline-import and DPAPI integrity tests
+      - name: Run Windows SSH loopback, update, import and DPAPI integrity tests
         shell: pwsh
-        run: dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+        run: |
+          python -m pip install --disable-pip-version-check paramiko==5.1.0
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the pinned SSH test harness.' }
+          python tests/ssh_loopback.py dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Windows loopback SSH integration tests failed.' }
       - name: Publish standalone Windows x64 executable
         shell: pwsh
         run: |
