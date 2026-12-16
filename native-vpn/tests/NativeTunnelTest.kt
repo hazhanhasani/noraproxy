@@ -88,6 +88,27 @@ class NativeTunnelTest {
         assertFalse(bad(uri + "&unknown=a").hint.contains("alice"))
     }
 
+    @Test fun sshSessionCleanupPreservesCredentialsForRecovery() {
+        val material = byteArrayOf(8, 1, 15, 23)
+        val digest = MessageDigest.getInstance("SHA-256").digest(material)
+        val pin = Base64.Default.encode(digest).trimEnd('=')
+        val uri = "ssh://alice:secret@127.0.0.1?hostkey=SHA256:$pin"
+        val spec = TunnelProfiles.parse(uri) as SshSpec
+        val expected = spec.pin.copyOf()
+        repeat(3) {
+            SshSession(spec) { true }.close()
+            assertArrayEquals(expected, spec.pin, "Reconnect must retain the parsed host-key pin")
+        }
+        val pem = "-----BEGIN PRIVATE KEY-----\\nplaceholder\\n-----END PRIVATE KEY-----"
+        val keySpec = TunnelProfiles.parse("ssh://alice@127.0.0.1?hostkey=SHA256:$pin&key=" +
+            Base64.Default.encode(pem.encodeToByteArray())) as SshSpec
+        val originalKey = requireNotNull(keySpec.key).copyOf()
+        repeat(2) {
+            SshSession(keySpec) { true }.close()
+            assertArrayEquals(originalKey, keySpec.key, "Reconnect must retain the encrypted vault's key source")
+        }
+    }
+
     @Test fun realPemAndUnsupportedOpenVpnOptions() {
         val store = KeyStore.getInstance(KeyStore.getDefaultType())
         java.io.File(System.getProperty("java.home"), "lib/security/cacerts").inputStream().use { store.load(it, null) }
