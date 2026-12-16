@@ -31,14 +31,20 @@ async function databaseReady(env) {
   const found = new Set((result.results || []).map(row => row.name));
   return REQUIRED_DB_OBJECTS.every(name => found.has(name));
 }
+const WINDOWS_FIELDS = ["app_version", "batch", "events", "platform", "schema"];
+function validEvents(x) {
+  return typeof x.batch === "string" && x.batch.length === 32 && /^[a-f0-9]{32}$/.test(x.batch) &&
+    typeof x.app_version === "string" && !/[^0-9.dev-]/.test(x.app_version) && /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-dev)?$/.test(x.app_version) &&
+    obj(x.events) && Object.keys(x.events).length > 0 &&
+    Object.entries(x.events).every(([key, count]) => CODES.has(key) && whole(count, 1, 8));
+}
 export function valid(x) {
   return obj(x) && Object.keys(x).sort().join(",") === FIELDS.join(",") && x.schema === 1 &&
-    typeof x.batch === "string" && /^[a-f0-9]{32}$/.test(x.batch) && x.batch.length === 32 &&
-    typeof x.app_version === "string" && !/[^0-9.dev-]/.test(x.app_version) &&
-    /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-dev)?$/.test(x.app_version) &&
-    whole(x.android_api, 24, 100) && obj(x.events) &&
-    Object.keys(x.events).length > 0 &&
-    Object.entries(x.events).every(([key, count]) => CODES.has(key) && whole(count, 1, 8));
+    whole(x.android_api, 24, 100) && validEvents(x);
+}
+export function validWindows(x) {
+  return obj(x) && Object.keys(x).sort().join(",") === WINDOWS_FIELDS.join(",") &&
+    x.schema === 2 && x.platform === "windows" && validEvents(x);
 }
 export function validActivity(x, today) {
   return obj(x) && Object.keys(x).sort().join(",") === "day,nonce,schema" &&
@@ -114,14 +120,15 @@ export default {
         return status(503);
       }
     }
-    if (!valid(sample)) return status(400);
+    const windows = validWindows(sample);
+    if (!windows && !valid(sample)) return status(400);
     const day = new Date(now).toISOString().slice(0, 10);
     const expires = new Date(now + 3 * 86400000).toISOString();
     try {
       const [, receipt] = await env.DB.batch([
         env.DB.prepare("INSERT INTO report_ingest VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
           sample.batch, expires, Math.floor(now / 60000), day, sample.app_version,
-          sample.android_api, JSON.stringify(sample.events)),
+          windows ? 0 : sample.android_api, JSON.stringify(sample.events)),
         env.DB.prepare("SELECT 1 AS accepted FROM report_batches WHERE nonce = ?").bind(sample.batch)
       ]);
       if (receipt.results.length > 0) return status(202);

@@ -77,3 +77,29 @@ test("daily scheduled run keeps retention cleanup enabled", async () => {
   await worker.scheduled({ cron: "17 3 * * *" }, { DB: db });
   assert.equal(batches, 1);
 });
+
+test("Windows schema uses a reserved internal platform dimension and rejects mixed fields", async () => {
+  const windows = { schema: 2, platform: "windows", app_version: "0.1.7",
+    batch: "a".repeat(32), events: { invalid_configuration: 1 } };
+  function req(data) {
+    return new Request("https://example.com/v1/bug-reports", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data)
+    });
+  }
+  const env = { DB: {
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch(statements) {
+      assert.match(statements[0].sql, /report_ingest/);
+      assert.equal(statements[0].args[5], 0);
+      assert.equal(statements[1].args[0], windows.batch);
+      return [{}, { results: [{ accepted: 1 }] }];
+    }
+  }};
+  assert.equal((await worker.fetch(req(windows), env)).status, 202);
+  for (const data of [
+    { ...windows, android_api: 0 }, { ...windows, platform: "android" },
+    { ...windows, server: "private.example" },
+    { ...windows, events: { invalid_configuration: 9 } },
+    { schema: 1, android_api: 0, app_version: "0.1.7", batch: windows.batch, events: windows.events }
+  ]) assert.equal((await worker.fetch(req(data), {})).status, 400);
+});
