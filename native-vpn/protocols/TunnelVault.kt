@@ -82,7 +82,13 @@ internal object TunnelVault {
             try { Config.parse(spec.text.byteInputStream()) }
             catch (_: Exception) { throw ProfileError("موتور WireGuard این کانفیگ را نمی‌پذیرد") }
         }
-        if (spec is SshSpec && spec.key != null) SshSession.checkKey(spec)
+        if (spec is SshSpec) {
+            try { if (spec.key != null) SshSession.checkKey(spec) }
+            finally {
+                spec.key?.fill(0)
+                spec.pin.fill(0)
+            }
+        }
         val data = read(context)
         if (id != null) {
             checkProfile(NativeSession.state.value.let { !it.active || it.id != id } && data.any { it.row.id == id }, "ابتدا اتصال را قطع کنید")
