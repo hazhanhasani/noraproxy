@@ -67,8 +67,8 @@ public partial class MainWindow
     private void HomeAction_Click(object sender, RoutedEventArgs e)
     {
         if (_session is not null || _selected is not null) { Toggle_Click(sender, e); return; }
-        ShowPage(Entries.Count == 0 ? SubscriptionsPage : LocationsPage);
-        if (Entries.Count == 0) ImportInput.Focus();
+        if (Entries.Count == 0) OpenImportDialog();
+        else ShowPage(LocationsPage);
     }
 
     private void StopTunnel()
@@ -151,7 +151,7 @@ public partial class MainWindow
         var dialog = new SaveFileDialog { FileName = "Nora" + extension, DefaultExt = extension };
         if (dialog.ShowDialog(this) != true) return;
         try { await File.WriteAllTextAsync(dialog.FileName, entry.Value, new UTF8Encoding(false)); }
-        catch (Exception) { ImportFeedback.Text = "ذخیره فایل انجام نشد."; }
+        catch (Exception) { SubscriptionFeedback.Text = "ذخیره فایل انجام نشد."; }
     }
 
     private void Edit_Click(object sender, RoutedEventArgs args)

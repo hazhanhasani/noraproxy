@@ -6,6 +6,7 @@ on:
     paths:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
+      - "scripts/verify_windows_publisher.ps1"
       - "docs/WINDOWS.md"
       - ".github/workflows/windows.yml"
   pull_request:
@@ -13,23 +14,28 @@ on:
     paths:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
+      - "scripts/verify_windows_publisher.ps1"
       - "docs/WINDOWS.md"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
     inputs:
       publish_windows_preview:
-        description: Publish the tested Windows preview
+        description: Sign and publish the tested Windows preview
         required: false
         default: false
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows-preview:
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true && 'windows-release' || 'windows-ci' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install .NET 10 LTS
@@ -89,8 +95,51 @@ jobs:
           or capture all Windows traffic. OpenVPN requires OpenVPN Community.
           WireGuard requires the official WireGuard for Windows client.
           OpenVPN and WireGuard connections require administrator privileges.
-          This preview is unsigned. See docs/WINDOWS.md for setup and limitations.
+          This workflow may build an unsigned CI preview. Check the signature of public installers. See docs/WINDOWS.md.
           '@ | Set-Content -Encoding utf8 'out/windows/win-x64/READ-ME-FIRST.txt'
+      - name: Require configured public-trust Windows signer
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
+        shell: pwsh
+        env:
+          SIGN_ENDPOINT: ${{ vars.NORA_SIGN_ENDPOINT }}
+          SIGN_ACCOUNT: ${{ vars.NORA_SIGN_ACCOUNT }}
+          SIGN_PROFILE: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
+          SIGN_SUBJECT: ${{ vars.NORA_SIGN_PUBLISHER_SUBJECT }}
+          AZURE_CLIENT_ID: ${{ vars.NORA_AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.NORA_AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.NORA_AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if (@($env:SIGN_ENDPOINT, $env:SIGN_ACCOUNT, $env:SIGN_PROFILE, $env:SIGN_SUBJECT,
+                $env:AZURE_CLIENT_ID, $env:AZURE_TENANT_ID, $env:AZURE_SUBSCRIPTION_ID) |
+              Where-Object { [string]::IsNullOrWhiteSpace($_) }) {
+            throw 'Public release requires the protected Windows signing environment.'
+          }
+          $uri = [uri]$env:SIGN_ENDPOINT
+          if ($uri.Scheme -ne 'https' -or $uri.Host -notmatch '^[a-z0-9]+\.codesigning\.azure\.net$' -or
+              $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/') {
+            throw 'Invalid Azure Artifact Signing endpoint.'
+          }
+      - name: Sign in to Azure with the protected release identity
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.NORA_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.NORA_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.NORA_AZURE_SUBSCRIPTION_ID }}
+      - name: Sign NoraProxy.exe with Azure Artifact Signing
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
+        with:
+          endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROout\windows\win-x64\NoraProxy.exe }}
+          files: ${{ github.workspace }}\out\windows\win-x64\NoraProxy.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Package the portable Windows build
+        shell: pwsh
+        run: |
           Compress-Archive -Path 'out/windows/win-x64/*' -DestinationPath 'out/NoraProxy-Windows-Preview-win-x64.zip'
       - name: Build a Windows per-user installer with Inno Setup
         shell: pwsh
@@ -115,6 +164,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
           $setup = Join-Path $output 'NoraProxy-Setup-0.1.8-win-x64.exe'
           if (!(Test-Path $setup)) { throw 'Installable setup EXE missing.' }
+      - name: Sign the Windows installer with Azure Artifact Signing
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
+        with:
+          endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROout\windows\installer\NoraProxy-Setup-0.1.8-win-x64.exe }}
+          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.1.8-win-x64.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify trusted publisher and timestamp on app and installer
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
+        shell: pwsh
+        env:
+          NORA_SIGN_PUBLISHER_SUBJECT: ${{ vars.NORA_SIGN_PUBLISHER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/verify_windows_publisher.ps1 -ExpectedSubject $env:NORA_SIGN_PUBLISHER_SUBJECT -Paths @(
+            'out/windows/win-x64/NoraProxy.exe',
+            'out/windows/installer/NoraProxy-Setup-0.1.8-win-x64.exe'
+          )
       - name: Smoke-test Windows install and uninstall
         shell: pwsh
         run: |
@@ -169,8 +240,8 @@ jobs:
           path: out/windows/installer/NoraProxy-Setup-0.1.8-win-x64.exe
           if-no-files-found: error
           retention-days: 30
-      - name: Publish unsigned Windows installer as distinct preview release
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true))
+      - name: Publish signed Windows installer after smoke tests
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -184,7 +255,7 @@ jobs:
           "$hash  NoraProxy-Setup-0.1.8-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
           $notesFile = Join-Path $env:RUNNER_TEMP 'nora-win-notes.md'
           @'
-          NoraProxy Windows Multi-Protocol Preview 0.1.8 (unsigned)
+          NoraProxy Windows UI Preview 0.1.8 (signed)
           UI review update: Android-style Vazirmatn, searchable protocol-filtered locations and a scrollable compact Home. Existing protocol behavior is unchanged; this is not the Xray connection release.
           SSH provides pinned SOCKS5 TCP forwarding on localhost only; it does not
           route UDP or capture all Windows traffic. OpenVPN requires OpenVPN
@@ -195,7 +266,7 @@ jobs:
           See docs/WINDOWS.md for exact compatibility and limitations.
 
           The per-user setup includes .NET 10, Start Menu and uninstallation.
-          Windows 10/11 x64. The installer is unsigned; SmartScreen may warn.
+          Windows 10/11 x64. The installer and app are Authenticode-signed and timestamped.
           This Windows pre-release is separate from Android OTA versions.
           Verify the accompanying SHA-256 checksum. Real provider interoperability
           and physical-device DNS/leak testing are still required before a public

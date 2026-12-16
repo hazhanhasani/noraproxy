@@ -43,7 +43,7 @@ public partial class MainWindow : Window
         {
             _storageAvailable = false;
             ImportButton.IsEnabled = false;
-            ImportFeedback.Text = "خواندن اطلاعات رمزگذاری‌شده ممکن نیست. برای جلوگیری از حذف داده‌ها، ذخیره غیرفعال شد.";
+            SubscriptionFeedback.Text = "خواندن اطلاعات رمزگذاری‌شده ممکن نیست. برای جلوگیری از حذف داده‌ها، ذخیره غیرفعال شد.";
         }
         UpdateCounts();
     }
@@ -61,6 +61,11 @@ public partial class MainWindow : Window
         if (e.Key == Key.F11 && !e.IsRepeat)
         {
             SetFullScreen(!_fullScreen);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && ImportDialog.Visibility == Visibility.Visible)
+        {
+            CloseImportDialog();
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && _fullScreen)
@@ -161,6 +166,40 @@ public partial class MainWindow : Window
     private void Subscriptions_Click(object sender, RoutedEventArgs e) => ShowPage(SubscriptionsPage);
     private void Settings_Click(object sender, RoutedEventArgs e) => ShowPage(SettingsPage);
 
+    private void OpenImport_Click(object sender, RoutedEventArgs e) => OpenImportDialog();
+
+    private void OpenImportDialog()
+    {
+        if (!_storageAvailable) return;
+        ShowPage(SubscriptionsPage);
+        ImportFeedback.Text = "";
+        NoraHeader.IsEnabled = NoraPageContainer.IsEnabled = NoraNavigation.IsEnabled = false;
+        ImportDialog.Visibility = Visibility.Visible;
+        ImportInput.Focus();
+    }
+
+    private void CloseImport_Click(object sender, RoutedEventArgs e) => CloseImportDialog();
+
+    private void CloseImportDialog()
+    {
+        ImportInput.Clear();
+        ImportFeedback.Text = "";
+        ImportDialog.Visibility = Visibility.Collapsed;
+        NoraHeader.IsEnabled = NoraPageContainer.IsEnabled = NoraNavigation.IsEnabled = true;
+        SubscriptionSearch.Focus();
+    }
+
+    private void SubscriptionFilter_Changed(object sender, TextChangedEventArgs e) => RefreshSubscriptions();
+
+    private void RefreshSubscriptions()
+    {
+        if (SubscriptionEntries is null) return;
+        var search = SubscriptionSearch?.Text.Trim() ?? "";
+        SubscriptionEntries.ItemsSource = Entries.Where(entry =>
+            entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
     private void Import_Click(object sender, RoutedEventArgs e)
     {
         if (!_storageAvailable) return;
@@ -177,8 +216,8 @@ public partial class MainWindow : Window
             var updated = Entries.Concat(newItems).ToList();
             _store.Save(updated); // Disk commit FIRST; never claim an unsaved import.
             foreach (var item in newItems) Entries.Add(item);
-            ImportInput.Clear();
-            ImportFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
+            CloseImportDialog();
+            SubscriptionFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
         }
         catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
@@ -201,10 +240,10 @@ public partial class MainWindow : Window
             _store.Save(remaining);
             Entries.Remove(target);
             if (_selected?.Id == target.Id) SelectProfile(null);
-            ImportFeedback.Text = "ورودی انتخاب‌شده حذف شد.";
+            SubscriptionFeedback.Text = "ورودی انتخاب‌شده حذف شد.";
             UpdateCounts();
         }
-        catch (Exception) { ImportFeedback.Text = "حذف امن ناموفق بود؛ اطلاعات حفظ شد."; }
+        catch (Exception) { SubscriptionFeedback.Text = "حذف امن ناموفق بود؛ اطلاعات حفظ شد."; }
     }
 
     private void SetUpdateBusy(bool busy)
@@ -276,7 +315,7 @@ public partial class MainWindow : Window
         var answer = MessageBox.Show(this,
             "نسخه جدید NoraProxy Windows Preview " + _availableUpdate.Version +
             " نصب شود؟\n\nفایل با SHA-256 منتشرشده در GitHub تطبیق داده شده، " +
-            "اما هنوز امضای دیجیتال ناشر ویندوز ندارد.\n" +
+            "ویندوز هنگام اجرا امضای ناشر را جداگانه بررسی می‌کند.\n" +
             "نصب‌کننده باز می‌شود و داده‌های محلی شما حفظ می‌شوند.",
             "تأیید نصب نسخه جدید", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (answer != MessageBoxResult.Yes) return;
@@ -319,6 +358,7 @@ public partial class MainWindow : Window
     {
         HomeCount.Text = Entries.Count.ToString().Aggregate("", (text, c) => text + (char)('۰' + c - '0')) + " اشتراک";
         RefreshLocations();
+        RefreshSubscriptions();
         RefreshHomeAction();
         GroupCounter.Text = Entries.Count == 0 ? "هنوز اشتراکی افزوده نشده" : $"{Entries.Count} ورودی ذخیره‌شده";
     }

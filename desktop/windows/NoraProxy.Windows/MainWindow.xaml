@@ -19,7 +19,7 @@
     </Grid.RowDefinitions>
 
     <!-- Android NoraHeader: real icon, app name, subtitle and state pill. -->
-    <Grid Grid.Row="0" VerticalAlignment="Center">
+    <Grid x:Name="NoraHeader" Grid.Row="0" VerticalAlignment="Center">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
@@ -43,7 +43,7 @@
               AutomationProperties.Name="تمام‌صفحه" ToolTip="تمام‌صفحه (F11)" Content="⛶"/>
     </Grid>
 
-    <Grid Grid.Row="1">
+    <Grid x:Name="NoraPageContainer" Grid.Row="1">
       <!-- Android NoraHomeContent: same order, card shapes, palette and proportions. -->
       <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <Grid>
@@ -190,28 +190,21 @@
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0">
           <TextBlock Text="اشتراک" Style="{StaticResource TitleStyle}"/>
-          <Expander Header="＋ افزودن کانفیگ یا اشتراک" IsExpanded="True"
-                    Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource AccentBrush}"
-                    BorderBrush="{DynamicResource EdgeBrush}" Padding="13" Margin="0,8,0,12">
-            <StackPanel>
-              <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
-                         Style="{StaticResource MutedStyle}" FontSize="12"/>
-              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
-                       VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
-                       FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
-              <Button Click="File_Click" Content="انتخاب فایل" Margin="0,9,0,0"/>
-              <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
-                      Margin="0,11,0,0" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource EdgeBrush}"/>
-              <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
-            </StackPanel>
-          </Expander>
+          <Button Content="＋ افزودن اشتراک" Click="OpenImport_Click"
+                  Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10"
+                  AutomationProperties.Name="افزودن اشتراک یا کانفیگ"/>
+          <TextBox x:Name="SubscriptionSearch" TextChanged="SubscriptionFilter_Changed"
+                   AutomationProperties.Name="جست‌وجوی اشتراک‌ها" Style="{StaticResource InputStyle}"
+                   MaxLength="100" Margin="0,0,0,9"/>
+          <TextBlock x:Name="SubscriptionFeedback" Style="{StaticResource MutedStyle}" Margin="0,0,0,7"/>
+
         </StackPanel>
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
           <TextBlock Text="گروه‌های من" FontSize="19" FontWeight="Bold" Margin="0,0,0,6"/>
           <TextBlock x:Name="GroupCounter" Text="هنوز اشتراکی افزوده نشده" FontSize="12"
                      Foreground="{DynamicResource MutedBrush}"/>
         </StackPanel>
-        <ListBox Grid.Row="2" ItemsSource="{Binding Entries}" Background="Transparent"
+        <ListBox x:Name="SubscriptionEntries" Grid.Row="2" Background="Transparent"
                  BorderThickness="0" Foreground="{DynamicResource TextBrush}">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
@@ -315,7 +308,7 @@
                       Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
               <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
                          Style="{StaticResource MutedStyle}" FontSize="11"/>
-              <TextBlock Text="نسخه پیش‌نمایش امضای دیجیتال ناشر ندارد؛ SmartScreen ممکن است هشدار دهد."
+              <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
           </Border>
@@ -331,7 +324,7 @@
     </Grid>
 
     <!-- Exact Android tabs and icons, fixed at the bottom (not a Windows sidebar). -->
-    <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="24" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
+    <Border x:Name="NoraNavigation" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="24" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
             Padding="7,8,7,8" Margin="-4,7,-4,3">
       <UniformGrid Columns="4" FlowDirection="RightToLeft">
         <Button x:Name="HomeNavButton" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
@@ -400,5 +393,26 @@
         </Button>
       </UniformGrid>
     </Border>
+    <Grid x:Name="ImportDialog" Grid.RowSpan="3" Panel.ZIndex="30" Background="#AA050915" Visibility="Collapsed"
+          KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="افزودن اشتراک">
+      <Border CornerRadius="24" Padding="20" Margin="8" VerticalAlignment="Center"
+              Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel>
+            <TextBlock Text="افزودن اشتراک" Style="{StaticResource TitleStyle}"/>
+              <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
+                         Style="{StaticResource MutedStyle}" FontSize="12"/>
+              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
+                       VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
+                       FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
+              <Button Click="File_Click" Content="انتخاب فایل" Margin="0,9,0,0"/>
+              <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
+                      Margin="0,11,0,0" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource EdgeBrush}"/>
+              <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
+            <Button Content="بستن" Click="CloseImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
   </Grid>
 </Window>
