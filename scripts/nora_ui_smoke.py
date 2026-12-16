@@ -157,7 +157,7 @@ def native_profile_check():
         nodes = screen(include_system=True)
         for label, bounds in nodes:
             if label.strip().lower() in ("cancel", "لغو", "عدم اجازه"):
-                x, y, u, v = map(int, re.findall(r"\\d+", bounds))
+                x, y, u, v = map(int, bounds.replace("][", ",").strip("[]").split(","))
                 adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
                 cancelled = True
                 break
