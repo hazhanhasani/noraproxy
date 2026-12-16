@@ -13,6 +13,23 @@ static void Reject(string input)
     throw new Exception("Invalid import was accepted");
 }
 
+var cacheFixture = Path.GetTempFileName();
+try
+{
+    var original = Encoding.UTF8.GetBytes("fixture: not an executable");
+    var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+    File.WriteAllBytes(cacheFixture, original);
+    Assert(await WindowsUpdateService.HasVerifiedCacheAsync(cacheFixture, expected, CancellationToken.None),
+        "Matching installer cache should be reused");
+    File.WriteAllText(cacheFixture, "modified");
+    Assert(!await WindowsUpdateService.HasVerifiedCacheAsync(cacheFixture, expected, CancellationToken.None),
+        "Modified installer cache must be rejected");
+    File.Delete(cacheFixture);
+    Assert(!await WindowsUpdateService.HasVerifiedCacheAsync(cacheFixture, expected, CancellationToken.None),
+        "Missing installer cache must trigger download");
+}
+finally { File.Delete(cacheFixture); }
+
 var parsed = SubscriptionImport.Parse(
     "https://service.example/path?access_token=PRIVATE\n" +
     "vless://uuid@edge.example:443?security=tls#Germany\n" +

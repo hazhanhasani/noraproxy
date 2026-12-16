@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     private WindowsUpdate? _availableUpdate;
     private string? _verifiedInstaller;
     private bool _updateBusy;
+    private bool _automaticUpdatesStarted;
+    private int _automaticDownloadAttempts;
     private bool _storageAvailable = true;
     public ObservableCollection<SubscriptionEntry> Entries { get; } = new();
 
@@ -31,7 +33,13 @@ public partial class MainWindow : Window
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         ShowPage(HomePage);
-        Loaded += (_, _) => AnimateHome(TunnelState.Text, force: true);
+        Loaded += (_, _) =>
+        {
+            AnimateHome(TunnelState.Text, force: true);
+            if (_automaticUpdatesStarted) return;
+            _automaticUpdatesStarted = true;
+            _ = RunAutomaticUpdatesAsync(_updateCancellation.Token);
+        };
         Closed += (_, _) =>
         {
             _updateCancellation.Cancel();
@@ -276,57 +284,94 @@ public partial class MainWindow : Window
             && _verifiedInstaller is not null;
     }
 
-    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    private async Task RunAutomaticUpdatesAsync(CancellationToken ct)
     {
-        if (_updateBusy) return;
-        _availableUpdate = null;
-        _verifiedInstaller = null;
+        try
+        {
+            await CheckAndDownloadAsync(ct, automatic: true);
+            using var interval = new PeriodicTimer(TimeSpan.FromHours(2));
+            while (await interval.WaitForNextTickAsync(ct))
+                await CheckAndDownloadAsync(ct, automatic: true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
+        await CheckAndDownloadAsync(_updateCancellation.Token);
+
+    private async Task CheckAndDownloadAsync(CancellationToken ct, bool automatic = false)
+    {
+        if (_updateBusy || ct.IsCancellationRequested) return;
         UpdateStatus.Text = "در حال بررسی آخرین نسخه رسمی ویندوز…";
         UpdateProgress.Visibility = Visibility.Collapsed;
         SetUpdateBusy(true);
         try
         {
-            _availableUpdate = await _updates.CheckAsync(_updateCancellation.Token);
-            UpdateStatus.Text = _availableUpdate is null
-                ? "نسخه ویندوز شما به‌روز است."
-                : "نسخه جدید Windows Preview " + _availableUpdate.Version +
-                  " آماده دانلود است.";
+            var selected = await _updates.CheckAsync(ct);
+            if (ct.IsCancellationRequested) return;
+            if (_availableUpdate != selected)
+            {
+                _verifiedInstaller = null;
+                _automaticDownloadAttempts = 0;
+            }
+            _availableUpdate = selected;
+            if (selected is null)
+                UpdateStatus.Text = "نسخه ویندوز شما به‌روز است.";
+            else if (_verifiedInstaller is null)
+            {
+                if (automatic && _automaticDownloadAttempts >= 3)
+                {
+                    UpdateStatus.Text = "دانلود خودکار کامل نشد؛ دانلود دستی در دسترس است.";
+                    return;
+                }
+                if (automatic) _automaticDownloadAttempts++;
+                await DownloadUpdateAsync(selected, ct);
+            }
+            else
+                UpdateStatus.Text = "فایل نصب آماده است؛ نصب نیاز به تأیید شما دارد.";
         }
-        catch (OperationCanceledException) { UpdateStatus.Text = "بررسی متوقف شد."; }
-        catch (Exception)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch
         {
-            UpdateStatus.Text = "بررسی نسخه جدید ناموفق بود. اینترنت و دسترسی به GitHub را بررسی کنید.";
+            if (!ct.IsCancellationRequested)
+                UpdateStatus.Text = "بررسی نسخه جدید ناموفق بود. اینترنت و دسترسی به GitHub را بررسی کنید.";
         }
-        finally { SetUpdateBusy(false); }
+        finally { if (!ct.IsCancellationRequested) SetUpdateBusy(false); }
     }
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateBusy || _availableUpdate is null) return;
-        var selected = _availableUpdate;
-        _verifiedInstaller = null;
+        if (_updateBusy || _availableUpdate is not { } selected || _verifiedInstaller is not null) return;
+        var ct = _updateCancellation.Token;
+        SetUpdateBusy(true);
+        try { await DownloadUpdateAsync(selected, ct); }
+        finally { if (!ct.IsCancellationRequested) SetUpdateBusy(false); }
+    }
+
+    private async Task DownloadUpdateAsync(WindowsUpdate selected, CancellationToken ct)
+    {
         UpdateProgress.Value = 0;
         UpdateProgress.Visibility = Visibility.Visible;
         UpdateStatus.Text = "در حال دریافت فایل نصب از انتشار رسمی ویندوز…";
-        SetUpdateBusy(true);
         try
         {
             var progress = new Progress<int>(value =>
             {
+                if (ct.IsCancellationRequested || !_updateBusy || _verifiedInstaller is not null) return;
                 UpdateProgress.Value = value;
                 UpdateStatus.Text = "در حال دانلود و بررسی فایل نصب: " + value + "٪";
             });
-            _verifiedInstaller = await _updates.DownloadVerifiedAsync(
-                selected, progress, _updateCancellation.Token);
-            UpdateStatus.Text = "دانلود کامل شد و SHA-256 مطابقت دارد. نصب نیاز به تأیید شما دارد.";
+            _verifiedInstaller = await _updates.DownloadVerifiedAsync(selected, progress, ct);
+            if (!ct.IsCancellationRequested)
+                UpdateStatus.Text = "دانلود کامل شد و SHA-256 مطابقت دارد. نصب نیاز به تأیید شما دارد.";
         }
-        catch (OperationCanceledException) { UpdateStatus.Text = "دانلود متوقف شد."; }
-        catch (Exception)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch
         {
             _verifiedInstaller = null;
-            UpdateStatus.Text = "دانلود یا بررسی فایل ناموفق بود؛ نصب غیرفعال است.";
+            if (!ct.IsCancellationRequested)
+                UpdateStatus.Text = "دانلود یا بررسی فایل ناموفق بود؛ نصب غیرفعال است.";
         }
-        finally { SetUpdateBusy(false); }
     }
 
     private void InstallUpdate_Click(object sender, RoutedEventArgs e)
