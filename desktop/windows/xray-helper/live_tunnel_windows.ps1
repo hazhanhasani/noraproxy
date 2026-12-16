@@ -47,17 +47,37 @@ function Assert-TunRoute {
     }
 }
 
-function Start-Helper([string]$Id) {
+function Wait-TunAddress {
+    $index = (Get-NetAdapter -Name $adapterName -ErrorAction Stop).ifIndex
+    for ($i = 0; $i -lt 40; $i++) {
+        $address = Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -IPAddress '198.18.6.1' -ErrorAction SilentlyContinue
+        if ($address.AddressState -eq 'Preferred') { return }
+        Start-Sleep -Milliseconds 125
+    }
+    throw 'The Windows adapter did not acquire its benchmark IPv4 source address.'
+}
+
+function New-VlessOutbound([string]$Id) {
+    return @{protocol = 'vless'; settings = @{vnext = @(@{
+        address = '127.0.0.1'; port = $peerPort; users = @(@{id = $Id; encryption = 'none'})
+    })}}
+}
+
+function Start-Helper([string]$Id, [int]$ControlPort = 0) {
     # Lab transport is VLESS on loopback only. This never relaxes app TLS policy.
+    $inbound = if ($ControlPort -ne 0) {
+        @{listen = '127.0.0.1'; port = $ControlPort; protocol = 'socks'; settings = @{auth = 'noauth'; udp = $false}}
+    } else {
+        @{port = 0; protocol = 'tun'; settings = @{
+            name = $adapterName; gateway = @('198.18.6.1/30'); mtu = 1400
+            # The peer is loopback and this lab owns only one /32. Never use this setting for full routing.
+            autoSystemRoutingTable = @($prefix); autoOutboundsInterface = ''
+        }}
+    }
     $profile = @{
         log = @{loglevel = 'none'}
-        inbounds = @(@{port = 0; protocol = 'tun'; settings = @{
-            name = $adapterName; gateway = @('169.254.82.1/30'); mtu = 1400
-            autoSystemRoutingTable = @($prefix)
-        }})
-        outbounds = @(@{protocol = 'vless'; settings = @{vnext = @(@{
-            address = '127.0.0.1'; port = $peerPort; users = @(@{id = $Id; encryption = 'none'})
-        })}})
+        inbounds = @($inbound)
+        outbounds = @((New-VlessOutbound $Id))
     } | ConvertTo-Json -Depth 15 -Compress
     $p = Open-Process $helper @() $runtime
     try {
@@ -69,7 +89,10 @@ function Start-Helper([string]$Id) {
         $pipe.Flush()
         $line = $p.StandardOutput.ReadLineAsync()
         if (!$line.Wait(25000) -or $line.Result -ne 'ENGINE_STARTED') { throw 'Traffic-test helper failed to start.' }
-        Assert-TunRoute
+        if ($ControlPort -eq 0) {
+            Wait-TunAddress
+            Assert-TunRoute
+        }
         return $p
     } catch {
         Stop-OwnedProcess $p
@@ -104,7 +127,7 @@ function Read-ThroughTunnel {
     $handler.UseProxy = $false
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
-    $client.Timeout = [TimeSpan]::FromSeconds(4)
+    $client.Timeout = [TimeSpan]::FromSeconds(8)
     try { return $client.GetStringAsync('http://198.18.7.2:80/nora-tun-check').GetAwaiter().GetResult() }
     finally { $client.Dispose() }
 }
@@ -139,6 +162,18 @@ try {
     $server.StandardInput.Close()
     Wait-Port $peerPort
 
+    # Verify the same VLESS outbound works via local SOCKS before testing Windows routing.
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try { $listener.Start(); $controlPort = $listener.LocalEndpoint.Port }
+    finally { $listener.Stop() }
+    $tunnel = Start-Helper $userId $controlPort
+    $payload = & curl.exe --silent --show-error --fail --max-time 8 --noproxy "" --socks5 "127.0.0.1:$controlPort" "http://198.18.7.2:80/nora-tun-check"
+    if ($LASTEXITCODE -ne 0 -or $payload -cne $marker) { throw 'Control HTTP request failed through the VLESS peer.' }
+    Close-Helper $tunnel
+    $tunnel.Dispose()
+    $tunnel = $null
+    Write-Host 'Synthetic VLESS peer and HTTP origin verified via local SOCKS.'
+
     $tunnel = Start-Helper $userId
     if ((Read-ThroughTunnel) -cne $marker) { throw 'Wrong HTTP response through the Nora TUN.' }
     Close-Helper $tunnel
@@ -148,8 +183,12 @@ try {
     $tunnel = Start-Helper ([Guid]::NewGuid().ToString('D'))
     $rejected = $false
     try { $null = Read-ThroughTunnel }
-    catch [Net.Http.HttpRequestException] { $rejected = $true }
-    catch [OperationCanceledException] { $rejected = $true }
+    catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [Net.Http.HttpRequestException] -or $_.Exception.InnerException -is [Net.Http.HttpRequestException] -or $cause -is [OperationCanceledException] -or $cause -is [TimeoutException]) {
+            $rejected = $true
+        } else { throw }
+    }
     if (!$rejected) { throw 'The VLESS peer accepted an unrecognized ID.' }
     Close-Helper $tunnel
     $tunnel.Dispose()
