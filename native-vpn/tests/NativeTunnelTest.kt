@@ -53,6 +53,20 @@ class NativeTunnelTest {
         assertEquals(1, retry.permissionResult("second", true).permissionGrants)
     }
 
+    @Test fun oldPermissionResultCannotAffectReplacementOrStartedTunnel() {
+        val first = requireNotNull(TunnelState().reserveFor("first-profile", "first"))
+        val cancelled = first.finishFor("first-profile", Failure.PERMISSION)
+        val replacement = requireNotNull(cancelled.reserveFor("second-profile", "second"))
+
+        assertEquals(replacement, replacement.permissionResult("first", true))
+        assertEquals(replacement, replacement.permissionResult("first", false))
+        val granted = replacement.permissionResult("second", true)
+        val started = granted.advance(TunnelState("second-profile", Stage.STARTING))
+        assertEquals(Stage.STARTING, started.stage)
+        assertEquals(started, started.permissionResult("second", false))
+        assertEquals(started, started.permissionResult("second", true))
+    }
+
     @Test fun wireGuardAndLegacyRouting() {
         val spec = TunnelProfiles.parse("\uFEFF# comment\n$wire") as WireSpec
         assertEquals(2, spec.peerCount)
