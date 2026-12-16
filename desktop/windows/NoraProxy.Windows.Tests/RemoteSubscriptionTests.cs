@@ -22,9 +22,26 @@ internal static class RemoteSubscriptionTests
         Require(parsed.Count == 2 && parsed[0].DisplayName == "Germany" && parsed[1].DisplayName == "Netherlands", "Did not parse supported lines, names or deduplicate.");
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Require(RemoteSubscription.ParsePayload(encoded).Count == 2, "URL-safe Base64 subscription failed.");
+        string B64(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd('=');
+        string vmess = "vmess://" + B64("""{"add":"vm.example.invalid","port":"443","id":"fixture","ps":"🇫🇷 Paris"}""");
+        string ss = "ss://" + B64("aes-256-gcm:fixture") + "@edge.example.invalid:443#SS";
+        string ssLegacy = "ss://" + B64("aes-256-gcm:fixture@legacy.example.invalid:443") + "#Legacy";
+        var mixed = RemoteSubscription.ParsePayload(string.Join('\n', vless, vmess, ss, ssLegacy, trojan,
+            "hy2://fixture@edge.example.invalid:443#HY", "tuic://fixture@edge.example.invalid:8443#TU",
+            "socks5://edge.example.invalid:1080#SOCKS", "not-a-profile", "file:///private"));
+        Require(mixed.Count == 8 && mixed.Skipped == 2 && mixed[1].DisplayName == "🇫🇷 Paris" &&
+            mixed.Any(e => e.Kind == "hysteria2") && mixed.Any(e => e.Kind == "socks5"), "Mixed links weren't classified accurately.");
+        var structured = RemoteSubscription.ParsePayload("""
+            {"outbounds":[{"protocol":"vmess","tag":"NL","settings":{}},{"protocol":"freedom"},
+            {"type":"trojan","tag":"FR","server":"edge.example.invalid"}],"routing":{"rules":[]}}
+            """);
+        Require(structured.Count == 2 && structured.Skipped == 1 && structured[0].Kind == "json-vmess" &&
+            !structured.Any(e => e.CanTunnel || e.Value.Contains("routing")), "Structured data was not isolated from engines.");
         var source = SubscriptionImport.Parse("https://sub.example.invalid/config?token=EXAMPLE")[0];
         var manual = SubscriptionImport.Parse(vless)[0];
         var saved = RemoteSubscription.ReplaceGroup([source, manual], source.Id, parsed);
+        var incomplete = RemoteSubscription.ReplaceGroup(saved, source.Id, RemoteSubscription.ParsePayload(vless + "\nunsupported://entry"));
+        Require(incomplete.Any(e => e.Kind == "trojan"), "Partial response deleted prior profile.");
         var refreshed = RemoteSubscription.ReplaceGroup(saved, source.Id, RemoteSubscription.ParsePayload(vless));
         Require(refreshed.Count == 3 && refreshed.Any(e => e.Id == manual.Id) &&
             refreshed.Single(e => e.SourceSubscriptionId == source.Id).Id == saved.Single(e => e.SourceSubscriptionId == source.Id && e.Kind == "vless").Id,

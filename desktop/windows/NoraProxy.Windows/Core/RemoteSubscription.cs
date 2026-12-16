@@ -12,7 +12,7 @@ internal static class RemoteSubscription
     private const int MaxBytes = 512 * 1024;
     private static readonly UTF8Encoding SafeUtf8 = new(false, true);
 
-    internal static async Task<IReadOnlyList<SubscriptionEntry>> DownloadAsync(string link, CancellationToken cancellation)
+    internal static async Task<ParsedSubscription> DownloadAsync(string link, CancellationToken cancellation)
     {
         if (!Uri.TryCreate(link, UriKind.Absolute, out var original) || !AllowedUrl(original))
             throw new ArgumentException("فقط آدرس عمومی HTTPS برای تازه‌سازی اشتراک پشتیبانی می‌شود.");
@@ -27,7 +27,7 @@ internal static class RemoteSubscription
         return await DownloadWithClientAsync(http, original, cancellation);
     }
 
-    internal static async Task<IReadOnlyList<SubscriptionEntry>> DownloadWithClientAsync(
+    internal static async Task<ParsedSubscription> DownloadWithClientAsync(
         HttpClient http, Uri original, CancellationToken cancellation)
     {
         if (!AllowedUrl(original)) throw new InvalidDataException("آدرس اشتراک مجاز نیست.");
@@ -76,49 +76,7 @@ internal static class RemoteSubscription
         throw new InvalidDataException("تعداد تغییر مسیر اشتراک بیش از حد است.");
     }
 
-    internal static IReadOnlyList<SubscriptionEntry> ParsePayload(string body)
-    {
-        if (body.Length > MaxBytes) throw new InvalidDataException("متن اشتراک بیش از حد بزرگ است.");
-        var text = body.TrimStart('\uFEFF').Trim();
-        if (!text.Contains("://", StringComparison.Ordinal))
-        {
-            try
-            {
-                string base64 = string.Concat(text.Where(c => !char.IsWhiteSpace(c))).Replace('-', '+').Replace('_', '/');
-                if (base64.Length % 4 != 0) base64 = base64.PadRight((base64.Length + 3) / 4 * 4, '=');
-                byte[] decoded = Convert.FromBase64String(base64);
-                try { text = SafeUtf8.GetString(decoded).TrimStart('\uFEFF').Trim(); }
-                finally { CryptographicOperations.ZeroMemory(decoded); }
-            }
-            catch (Exception ex) when (ex is FormatException or DecoderFallbackException) { }
-        }
-
-        var entries = new List<SubscriptionEntry>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string line in text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (line.Length is < 8 or > 8192 || line.StartsWith('#') || !seen.Add(line)) continue;
-            try
-            {
-                if (!Uri.TryCreate(line, UriKind.Absolute, out var uri) || uri.Scheme == Uri.UriSchemeHttps) continue;
-                var parsed = SubscriptionImport.Parse(line);
-                if (parsed.Count != 1 || parsed[0].Kind == "subscription") continue;
-                var entry = parsed[0];
-                string name = Uri.UnescapeDataString(uri.Fragment.TrimStart('#')).Trim();
-                // Only user-facing titles come from fragments; never display URI credentials or nested URLs.
-                name = string.Concat(name.EnumerateRunes().Where(r => Rune.GetUnicodeCategory(r) is not
-                    (System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format))
-                    .Take(60).Select(r => r.ToString()));
-                if (name.Length == 0 || name.Contains("://", StringComparison.Ordinal))
-                    name = $"کانفیگ {entry.Kind.ToUpperInvariant()} {entries.Count + 1}";
-                entries.Add(entry with { DisplayName = name });
-                if (entries.Count > 500) throw new InvalidDataException("بیش از ۵۰۰ کانفیگ در این اشتراک وجود دارد.");
-            }
-            catch (ArgumentException) { /* Skip unsupported individual entries; do not erase old data. */ }
-        }
-        if (entries.Count == 0) throw new InvalidDataException("هیچ کانفیگ پشتیبانی‌شده‌ای در این اشتراک پیدا نشد.");
-        return entries;
-    }
+    internal static ParsedSubscription ParsePayload(string body) => SubscriptionFormats.Parse(body);
 
     internal static IReadOnlyList<SubscriptionEntry> ReplaceGroup(
         IReadOnlyList<SubscriptionEntry> current, Guid sourceId, IReadOnlyList<SubscriptionEntry> fresh)
@@ -127,7 +85,10 @@ internal static class RemoteSubscription
             throw new InvalidDataException("اشتراک برای جایگزینی معتبر نیست.");
         var prior = current.Where(e => e.SourceSubscriptionId == sourceId)
             .GroupBy(e => (e.Kind, e.Value)).ToDictionary(g => g.Key, g => g.First());
-        return current.Where(e => e.SourceSubscriptionId != sourceId).Concat(fresh.Select(e =>
+        var keys = fresh.Select(e => (e.Kind, e.Value)).ToHashSet();
+        bool incomplete = fresh is ParsedSubscription { Skipped: > 0 };
+        return current.Where(e => e.SourceSubscriptionId != sourceId ||
+            (incomplete && !keys.Contains((e.Kind, e.Value)))).Concat(fresh.Select(e =>
             prior.TryGetValue((e.Kind, e.Value), out var priorEntry)
                 ? priorEntry : e with { SourceSubscriptionId = sourceId })).ToArray();
     }
