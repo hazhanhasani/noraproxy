@@ -29,6 +29,12 @@ on:
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the verified APK as a public GitHub Release and announce it on Telegram'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -454,9 +460,9 @@ jobs:
 
       - name: Automatically publish verified new release for in-app updates
         id: publish_release
-        # This step runs ONLY after APK build, signature verification and SHA256
-        # preparation have succeeded. Never publish from feature branches or PRs.
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        # Building/signing is not publication. Public release and Telegram distribution
+        # require an explicit workflow_dispatch input after physical-device acceptance.
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
           NORA_VERSION: ${{ steps.nora_version.outputs.version }}
