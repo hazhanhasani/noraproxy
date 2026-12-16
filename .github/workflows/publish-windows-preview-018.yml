@@ -1,0 +1,52 @@
+name: Publish authorized Windows 0.1.8 preview
+on:
+  push:
+    branches: [release/windows-preview-0.1.8]
+    paths: ['.github/workflows/publish-windows-preview-018.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-noraproxy-windows-preview-018
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/release/windows-preview-0.1.8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish the exact tested Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit='23d96b26cb104892e3411432753113016260e051'
+          run='49924818548'
+          artifact='17057038622'
+          tag='windows-preview-v0.1.8'
+          exe='NoraProxy-Setup-0.1.8-win-x64.exe'
+          digest='318b4d09fae757c7cc7d8b594ddd62a33705ef86550131ea7ddeb063382bbc9f'
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/actions/runs/$run" | jq -e --arg sha "$source_commit" '.head_sha == $sha and .status == "completed" and .conclusion == "success" and .workflow_id == 381542702' >/dev/null
+          gh api "repos/$repo/actions/artifacts/$artifact" | jq -e --arg sha "$source_commit" --arg digest "sha256:$digest" --argjson run "$run" '.name == "NoraProxy-Setup-0.1.8-win-x64" and (.expired|not) and .digest == $digest and .workflow_run.head_sha == $sha and .workflow_run.id == $run' >/dev/null
+          gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' > release-tags.txt
+          if grep -Fxq "$tag" release-tags.txt; then
+            echo 'Release already exists. Existing public assets were not modified.'
+            exit 0
+          fi
+          curl --silent --show-error --fail --location --proto '=https' --oauth2-bearer "$GH_TOKEN" --output tested.zip "$GITHUB_API_URL/repos/$repo/actions/artifacts/$artifact/zip"
+          printf '%s  tested.zip\n' "$digest" | sha256sum --check --strict
+          test "$(unzip -Z1 tested.zip)" = "$exe"
+          unzip -p tested.zip "$exe" > "$exe"
+          sha256sum "$exe" > "$exe.sha256"
+          cat > notes.md <<'EOF'
+          Windows 10/11 x64 UI preview. This is a public pre-release, not an Android update.
+
+          - Fixed theme-picker text contrast and updated Windows Home graphics and tab animations.
+          - Refined the subscription import dialog. Complete Android visual parity is still in progress.
+          - Built and tested on the Windows CI runner, including installation and removal. The existing connection modes are unchanged; this is not the new Windows Xray tunnel.
+          - The installer is not signed. Windows SmartScreen may show an unknown publisher warning. Do not disable Windows protection. A SHA-256 checksum is provided to verify the download and is not a publisher signature.
+          EOF
+          gh release create "$tag" "$exe" "$exe.sha256" --repo "$repo" --target "$source_commit" --title 'NoraProxy Windows UI Preview 0.1.8' --notes-file notes.md --prerelease --latest=false
+          gh release view "$tag" --repo "$repo" --json url,isDraft,isPrerelease,assets | jq -e --arg exe "$exe" '.isDraft == false and .isPrerelease == true and ([.assets[].name] | sort) == ([$exe, ($exe + ".sha256")] | sort)'
