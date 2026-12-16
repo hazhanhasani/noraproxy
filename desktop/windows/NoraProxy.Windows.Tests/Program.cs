@@ -7,6 +7,7 @@ if (args is ["--xray-owner-smoke", string testDirectory])
     return;
 }
 WindowsXrayProfileTests.Run();
+ProxyOwnershipTests.Run();
 await WindowsXraySessionTests.RunAsync();
 
 await RemoteSubscriptionTests.RunAsync();
