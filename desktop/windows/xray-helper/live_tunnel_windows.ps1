@@ -155,7 +155,16 @@ try {
         inbounds = @(@{listen = '127.0.0.1'; port = $peerPort; protocol = 'vless'; settings = @{
             decryption = 'none'; clients = @(@{id = $userId})
         }})
-        outbounds = @(@{protocol = 'freedom'; settings = @{redirect = "127.0.0.1:$originPort"}})
+        # Recent Xray builds block private destinations for VLESS peers by default.
+        # This fixture may reach only the synthetic HTTP origin bound to loopback.
+        # No shipped profile or production protection is changed.
+        outbounds = @(@{protocol = 'freedom'; settings = @{
+            redirect = "127.0.0.1:$originPort"
+            finalRules = @(
+                @{action = 'allow'; network = 'tcp'; ip = @('127.0.0.1/32'); port = "$originPort"}
+                @{action = 'block'}
+            )
+        }})
     } | ConvertTo-Json -Depth 15 -Compress
     $server = Open-Process $xray @('run', '-config', 'stdin:') (Split-Path $xray)
     $server.StandardInput.Write($peer)
