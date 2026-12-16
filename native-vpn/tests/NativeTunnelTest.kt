@@ -39,6 +39,20 @@ class NativeTunnelTest {
 
     private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
 
+    @Test fun permissionBudgetIsScopedToConnectionAttempt() {
+        val initial = requireNotNull(TunnelState().reserveFor("same-profile", "first"))
+        val twoGrants = initial.permissionResult("first", true).permissionResult("first", true)
+        assertEquals(2, twoGrants.permissionGrants)
+        val failed = twoGrants.permissionResult("first", false)
+        assertEquals(Stage.FAILED, failed.stage)
+
+        val retry = requireNotNull(failed.reserveFor("same-profile", "second"))
+        assertEquals(0, retry.permissionGrants)
+        assertEquals(retry, retry.permissionResult("first", true))
+        assertEquals(retry, retry.permissionResult("first", false))
+        assertEquals(1, retry.permissionResult("second", true).permissionGrants)
+    }
+
     @Test fun wireGuardAndLegacyRouting() {
         val spec = TunnelProfiles.parse("\uFEFF# comment\n$wire") as WireSpec
         assertEquals(2, spec.peerCount)
@@ -53,6 +67,12 @@ class NativeTunnelTest {
         bad(wire.replace("51820", "0"))
         bad(wire.replace("PrivateKey", "NotPrivateKey"))
         bad(wire.substringBefore("[Peer]"))
+        val ipv4 = wire.replace("0.0.0.0/0", "10.2.0.0/24")
+        bad(ipv4.replace("::/0", "10.2.0.17/24"))
+        val ipv6 = wire.replace("0.0.0.0/0", "2001:db8::/64")
+        bad(ipv6.replace("::/0", "2001:0db8:0000:0000::abcd/64"))
+        assertEquals(2, (TunnelProfiles.parse(ipv4.replace("::/0", "10.2.0.0/25")) as WireSpec).peerCount)
+
     }
 
     @Test fun sshPinAndEscapedCredentials() {
@@ -118,6 +138,12 @@ class NativeTunnelTest {
         val vpn = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
             "dhcp-option DNS 10.0.0.1\nroute 10.0.0.0 255.0.0.0\nroute-ipv6 fd00::/8\n" +
             "auth-user-pass\n<ca>\n-----BEGIN CERTIFICATE-----\n$block\n-----END CERTIFICATE-----\n</ca>"
+        val explicitClient = vpn.replaceFirst("client\n", "pull\ntls-client\n")
+        assertEquals(TunnelKind.OPENVPN, TunnelProfiles.parse(explicitClient).kind)
+        bad(explicitClient.replace("tls-client\n", ""))
+        bad(explicitClient.replace("pull\n", ""))
+        bad(explicitClient.replace("remote-cert-tls server", "remote-cert-tls client"))
+
         assertEquals(vpn, TunnelProfiles.parse(vpn).text)
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
         listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
@@ -168,7 +194,7 @@ class NativeTunnelTest {
     }
 
     @Test fun switchingRequiresConfirmedTeardownAndIgnoresStaleResults() {
-        val request = requireNotNull(TunnelState().reserveFor("ssh"))
+        val request = requireNotNull(TunnelState().reserveFor("ssh", "attempt"))
         val late = TunnelState("ssh", Stage.ONLINE)
         assertEquals(request, request.advance(late))
         val started = request.advance(TunnelState("ssh", Stage.STARTING))
@@ -178,15 +204,15 @@ class NativeTunnelTest {
         assertFalse(retry.online)
         assertTrue(retry.advance(late).online)
         val stopping = retry.advance(TunnelState("ssh", Stage.STOPPING))
-        for (stage in listOf(request, started, active, retry, stopping)) assertNull(stage.reserveFor("wg"))
+        for (stage in listOf(request, started, active, retry, stopping)) assertNull(stage.reserveFor("wg", "attempt"))
         assertEquals(stopping, stopping.advance(late))
-        val next = requireNotNull(stopping.finishFor("ssh", null).reserveFor("wg"))
+        val next = requireNotNull(stopping.finishFor("ssh", null).reserveFor("wg", "attempt"))
         assertEquals(next, next.advance(late))
         assertEquals(next, next.finishFor("ssh", Failure.AUTH))
         val denied = next.advance(TunnelState("wg", Stage.FAILED, Failure.PERMISSION))
         assertFalse(denied.active)
         assertEquals(denied, denied.advance(TunnelState("wg", Stage.ONLINE)))
-        assertNotNull(denied.reserveFor("openvpn"))
+        assertNotNull(denied.reserveFor("openvpn", "attempt"))
     }
 
     @Test fun disconnectInterruptsStalledHandshake() = runBlocking {

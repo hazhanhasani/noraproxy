@@ -152,11 +152,20 @@ internal class WireSpec private constructor(text: String, val peerCount: Int, ov
                 "کلید WireGuard معتبر نیست")
         }
 
-        private fun network(s: String) {
+        private fun network(s: String): String {
             val address = s.substringBefore('/')
             val mask = s.substringAfter('/', "").toIntOrNull()
             checkProfile(isIp(address) && mask != null && mask in 0..(if (':' in address) 128 else 32),
                 "نشانی یا طول پیشوند شبکه معتبر نیست")
+            val bits = requireNotNull(mask)
+            // AllowedIPs are routes: different spellings and host bits
+            // within the same prefix must not assign it to two peers.
+            val bytes = InetAddress.getByName(address).address
+            val masked = bytes.mapIndexed { index, byte ->
+                val keep = (bits - index * 8).coerceIn(0, 8)
+                (byte.toInt() and 0xff) and ((0xff shl (8 - keep)) and 0xff)
+            }
+            return masked.joinToString(".") + "/" + bits
         }
 
         fun parse(text: String): WireSpec {
@@ -194,8 +203,7 @@ internal class WireSpec private constructor(text: String, val peerCount: Int, ov
                     "presharedkey" -> key(value)
                     "persistentkeepalive" -> checkProfile(value.toInt() in 0..65535, error)
                     "allowedips" -> values.forEach {
-                        network(it)
-                        checkProfile(routes.add(it), "مسیر WireGuard تکراری است")
+                        checkProfile(routes.add(network(it)), "مسیر WireGuard تکراری است")
                     }
                     "endpoint" -> {
                         val uri = URI("wg://" + value)
