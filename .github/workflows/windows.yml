@@ -73,12 +73,13 @@ jobs:
             -p:PublishTrimmed=false -o out/windows/win-x64
           if (!(Test-Path 'out/windows/win-x64/NoraProxy.exe')) { throw 'Windows executable not found' }
           @'
-          NoraProxy Windows UI 4.0 Preview 0.1.5
-          Android-style dashboard with the same NoraProxy logo, bottom tabs,
-          gradient power ring and quota/location layout. Native WPF application with manual GitHub Windows-only update, SHA-256
-          verified installer download, and DPAPI-encrypted subscription storage.
-          IMPORTANT: This is still NOT a working VPN. Connecting remains disabled
-          until the native Windows Xray/TUN implementation is validated.
+          NoraProxy Windows Multi-Protocol Preview 0.1.5
+          Native WPF client with SSH, OpenVPN and WireGuard connection engines.
+          SSH provides a pinned local SOCKS5 TCP proxy only; it does not route UDP
+          or capture all Windows traffic. OpenVPN requires OpenVPN Community.
+          WireGuard requires the official WireGuard for Windows client.
+          OpenVPN and WireGuard connections require administrator privileges.
+          This preview is unsigned. See docs/WINDOWS.md for setup and limitations.
           '@ | Set-Content -Encoding utf8 'out/windows/win-x64/READ-ME-FIRST.txt'
           Compress-Archive -Path 'out/windows/win-x64/*' -DestinationPath 'out/NoraProxy-Windows-Preview-win-x64.zip'
       - name: Build a Windows per-user installer with Inno Setup
@@ -140,21 +141,22 @@ jobs:
           "$hash  NoraProxy-Setup-0.1.5-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
           $notesFile = Join-Path $env:RUNNER_TEMP 'nora-win-notes.md'
           @'
-          NoraProxy Windows UI 4.0 Preview 0.1.5 (unsigned)
-          True Android-style compact Home, real shared logo, four matching
-          vector tab icons, gradient power ring, and the same card hierarchy.
-          Manual Windows-only update checks, SHA-256 verified installer download,
-          and user-approved in-place installer upgrade.
-          Encrypted subscription manager remains available.
-          IMPORTANT: This is NOT YET A WORKING VPN and Connect remains disabled.
-          Native Windows Xray/TUN support, DNS/leak protection and connection tests
-          must be implemented before a functional VPN can be released.
+          NoraProxy Windows Multi-Protocol Preview 0.1.5 (unsigned)
+          Native SSH, OpenVPN and WireGuard connection engines.
+          SSH provides pinned SOCKS5 TCP forwarding on localhost only; it does not
+          route UDP or capture all Windows traffic. OpenVPN requires OpenVPN
+          Community and WireGuard requires the official WireGuard for Windows
+          client. OpenVPN and WireGuard require administrator privileges.
+          The app verifies the installed clients' Authenticode trust and rejects
+          unsupported profile directives and arbitrary scripts/file references.
+          See docs/WINDOWS.md for exact compatibility and limitations.
 
           The per-user setup includes .NET 10, Start Menu and uninstallation.
-          Windows 10/11 x64. No administrator rights required. Data is preserved.
+          Windows 10/11 x64. The installer is unsigned; SmartScreen may warn.
           This Windows pre-release is separate from Android OTA versions.
-          Windows SmartScreen may warn because the EXE is not code-signed.
-          Verify the accompanying SHA-256 checksum.
+          Verify the accompanying SHA-256 checksum. Real provider interoperability
+          and physical-device DNS/leak testing are still required before a public
+          production release.
           '@ | Set-Content -Path $notesFile -Encoding utf8
           $existing = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json | Where-Object { $_.tagName -eq $tag })
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect releases' }
