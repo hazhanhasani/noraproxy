@@ -69,6 +69,17 @@ class NativeTunnelTest {
         val repo = PinnedHost(ssh.pin)
         assertEquals(com.jcraft.jsch.HostKeyRepository.OK, repo.check("host", material))
         assertEquals(com.jcraft.jsch.HostKeyRepository.CHANGED, repo.check("host", material + 2))
+        repo.clear()
+        assertTrue(ssh.pin.all { it == 0.toByte() }, "SSH host-key pin must be cleared with its session")
+
+        val invalidPem = "-----BEGIN PRIVATE KEY-----\\ninvalid\\n-----END PRIVATE KEY-----"
+        val encodedPem = Base64.Default.encode(invalidPem.encodeToByteArray())
+        val keySpec = TunnelProfiles.parse("ssh://alice@127.0.0.1?hostkey=SHA256:" +
+            Base64.Default.encode(digest).trimEnd('=') + "&key=" + encodedPem) as SshSpec
+        val privateMaterial = requireNotNull(keySpec.key)
+        assertThrows(ProfileError::class.java) { SshSession.checkKey(keySpec) }
+        assertTrue(privateMaterial.all { it == 0.toByte() },
+            "Rejected SSH private-key bytes must be zeroized after validation")
         bad(uri.substringBefore('?'))
         bad(uri.replace("2222", "65536"))
         bad(uri.replace("127.0.0.1", "example.org"))
