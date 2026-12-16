@@ -10,7 +10,7 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
         private val transport = setOf("tcp", "tcp-client", "tcp4", "tcp4-client", "tcp6", "tcp6-client", "udp", "udp4", "udp6")
         private val blocks = setOf("auth-user-pass", "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "extra-certs")
         private val flags = setOf("client", "nobind", "persist-key", "persist-tun", "pull", "remote-random",
-            "auth-nocache", "float", "route-nopull", "remote-random-hostname")
+            "auth-nocache", "float", "route-nopull", "remote-random-hostname", "tls-client")
         private val numbers = setOf("ping", "ping-restart", "reneg-sec", "connect-timeout",
             "connect-retry-max", "tun-mtu", "sndbuf", "rcvbuf")
         private val safeToken = Regex("[a-zA-Z0-9_.:/+-]+")
@@ -111,8 +111,9 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     else -> throw ProfileError(error)
                 }
             }
-            checkProfile(seen.containsAll(listOf("client", "remote", "ca", "dev", "remote-cert-tls")),
-                "گزینه‌های client، remote، dev tun، گواهی CA و remote-cert-tls server لازم‌اند")
+            val clientMode = "client" in seen || ("pull" in seen && "tls-client" in seen)
+            checkProfile(clientMode && seen.containsAll(listOf("remote", "ca", "dev", "remote-cert-tls")),
+                "حالت client (یا pull و tls-client)، remote، dev tun، گواهی CA و remote-cert-tls server لازم‌اند")
             checkProfile(("cert" in seen) == ("key" in seen) && ("cert" in seen || "auth-user-pass" in seen),
                 "گواهی و کلید کاربر یا auth-user-pass لازم است")
             checkProfile(seen.count { it in listOf("tls-auth", "tls-crypt", "tls-crypt-v2") } <= 1, "چند روش ناسازگار TLS وارد شده است")

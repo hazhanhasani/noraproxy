@@ -67,6 +67,12 @@ class NativeTunnelTest {
         bad(wire.replace("51820", "0"))
         bad(wire.replace("PrivateKey", "NotPrivateKey"))
         bad(wire.substringBefore("[Peer]"))
+        val ipv4 = wire.replace("0.0.0.0/0", "10.2.0.0/24")
+        bad(ipv4.replace("::/0", "10.2.0.17/24"))
+        val ipv6 = wire.replace("0.0.0.0/0", "2001:db8::/64")
+        bad(ipv6.replace("::/0", "2001:0db8:0000:0000::abcd/64"))
+        assertEquals(2, (TunnelProfiles.parse(ipv4.replace("::/0", "10.2.0.0/25")) as WireSpec).peerCount)
+
     }
 
     @Test fun sshPinAndEscapedCredentials() {
@@ -132,6 +138,12 @@ class NativeTunnelTest {
         val vpn = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
             "dhcp-option DNS 10.0.0.1\nroute 10.0.0.0 255.0.0.0\nroute-ipv6 fd00::/8\n" +
             "auth-user-pass\n<ca>\n-----BEGIN CERTIFICATE-----\n$block\n-----END CERTIFICATE-----\n</ca>"
+        val explicitClient = vpn.replaceFirst("client\n", "pull\ntls-client\n")
+        assertEquals(TunnelKind.OPENVPN, TunnelProfiles.parse(explicitClient).kind)
+        bad(explicitClient.replace("tls-client\n", ""))
+        bad(explicitClient.replace("pull\n", ""))
+        bad(explicitClient.replace("remote-cert-tls server", "remote-cert-tls client"))
+
         assertEquals(vpn, TunnelProfiles.parse(vpn).text)
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
         listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
