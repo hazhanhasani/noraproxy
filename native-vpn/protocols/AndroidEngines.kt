@@ -101,10 +101,7 @@ internal class SshEngine(private val vpn: VpnService, private val spec: SshSpec)
         delay(300)
         // A DNS response must have traversed our authenticated local bridge, not the physical network.
         val dns = InetAddress.getByName(spec.dns)
-        val query = byteArrayOf(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1)
-        val id = java.security.SecureRandom().nextInt()
-        query[0] = id.toByte()
-        query[1] = (id ushr 8).toByte()
+        val query = sshDnsProbePacket(java.security.SecureRandom().nextInt(65_536))
         try {
             DatagramSocket().use { socket ->
                 socket.soTimeout = 6500
@@ -134,4 +131,18 @@ internal class SshEngine(private val vpn: VpnService, private val spec: SshSpec)
             tun = null
         }
     }
+}
+
+/** A complete recursive A-record query used to prove DNS traverses the SSH bridge. */
+internal fun sshDnsProbePacket(id: Int): ByteArray {
+    require(id in 0..65_535)
+    val question = byteArrayOf(7) + "example".encodeToByteArray() +
+        byteArrayOf(3) + "com".encodeToByteArray() + byteArrayOf(0, 0, 1, 0, 1)
+    val header = ByteArray(12).apply {
+        this[0] = (id ushr 8).toByte()
+        this[1] = id.toByte()
+        this[2] = 1 // recursion desired
+        this[5] = 1 // one question
+    }
+    return header + question
 }
