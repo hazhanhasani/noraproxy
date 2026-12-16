@@ -178,6 +178,8 @@ Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.9"), new Ve
     == new Version(0, 1, 9), "Existing Windows 0.1.8 installs must find the window fix.");
 Assert(WindowsUpdateService.FindLatest(Fixture($"windows-preview-v{installed}"), installed) is null,
     "Never offer a reinstall of the current app version.");
+Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.10"), new Version(0, 1, 9))?.Version
+    == new Version(0, 1, 10), "Existing Windows 0.1.9 installs must find the UI/update release.");
 var nextVersion = new Version(installed.Major, installed.Minor, installed.Build + 1);
 var nextTag = $"windows-preview-v{nextVersion}";
 Assert(WindowsUpdateService.FindLatest(Fixture(nextTag), installed)?.Version == nextVersion,
