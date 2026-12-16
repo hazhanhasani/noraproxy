@@ -10,6 +10,7 @@ WindowsXrayProfileTests.Run();
 await WindowsXraySessionTests.RunAsync();
 
 await RemoteSubscriptionTests.RunAsync();
+ProxyOwnershipTests.Run();
 
 static void Assert(bool value, string message)
 {
