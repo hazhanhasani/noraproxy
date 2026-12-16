@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal class PinnedHost(private val expected: ByteArray) : HostKeyRepository {
+    fun clear() = expected.fill(0)
     var mismatch = false
         private set
     override fun check(host: String, key: ByteArray): Int {
@@ -50,6 +51,7 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
             } finally {
                 key.fill(0)
                 pass?.fill(0)
+                spec.key?.fill(0)
             }
         }
 
@@ -73,7 +75,9 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         session = ssh
         ssh.setConfig("StrictHostKeyChecking", "yes")
         ssh.setConfig("PreferredAuthentications", if (spec.key == null) "password" else "publickey")
-        spec.password?.let { ssh.setPassword(it.encodeToByteArray()) }
+        val password = spec.password?.encodeToByteArray()
+        try { if (password != null) ssh.setPassword(password) }
+        finally { password?.fill(0) }
         ssh.setSocketFactory(object : SocketFactory {
             override fun createSocket(host: String, port: Int) = Socket().apply {
                 socket = this
@@ -124,5 +128,8 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         abortTransport()
         try { session?.disconnect() } catch (_: Exception) { }
         try { client.removeAllIdentity() } catch (_: Exception) { }
+        pinned.clear()
+        spec.pin.fill(0)
+        spec.key?.fill(0)
     }
 }
