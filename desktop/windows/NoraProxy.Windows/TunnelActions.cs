@@ -54,6 +54,7 @@ public partial class MainWindow
     private void Choose_Click(object sender, RoutedEventArgs args)
     {
         if (sender is not Button { Tag: SubscriptionEntry { CanTunnel: true } entry } || !CanChangeProfile()) return;
+        RememberLocation(entry);
         SelectProfile(entry);
         ShowPage(HomePage);
     }

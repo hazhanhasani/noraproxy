@@ -38,5 +38,20 @@ class WindowsThemeTest(unittest.TestCase):
         self.assertEqual(tags, {"system", "light", "dark"})
         ET.parse(BASE / "App.xaml")
 
+class WindowsNavigationParityTest(unittest.TestCase):
+    def test_location_and_subscription_segments_are_actionable(self):
+        ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+        root = ET.parse(BASE / "MainWindow.xaml").getroot()
+        for group, expected, handler in [
+            ("LocationSection", {"all", "favorites", "recent"}, "LocationSection_Checked"),
+            ("SubscriptionSection", {"subscriptions", "configs"}, "SubscriptionSection_Checked"),
+        ]:
+            buttons = [b for b in root.iter(ns + "RadioButton") if b.get("GroupName") == group]
+            self.assertEqual({b.get("Tag") for b in buttons}, expected)
+            self.assertTrue(all(b.get("Checked") == handler for b in buttons))
+        handlers = {b.get("Click") for b in root.iter(ns + "Button")}
+        self.assertTrue({"FavoriteLocation_Click", "ClearLocationFilters_Click",
+                         "PasteImport_Click", "File_Click", "ClearImport_Click"} <= handlers)
+
 if __name__ == "__main__":
     unittest.main()

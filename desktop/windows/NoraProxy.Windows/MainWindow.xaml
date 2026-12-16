@@ -147,11 +147,19 @@
         <StackPanel>
           <TextBlock Text="لوکیشن‌ها" Style="{StaticResource TitleStyle}"/>
           <TextBlock Text="جست‌وجو و انتخاب مسیر" Style="{StaticResource MutedStyle}" Margin="0,2,0,10"/>
+          <UniformGrid Columns="3" Margin="0,0,0,8" AutomationProperties.Name="دسته‌بندی لوکیشن">
+            <RadioButton x:Name="LocationAllSection" GroupName="LocationSection" Tag="all" Content="همه" IsChecked="True"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationSection" Tag="favorites" Content="علاقه‌مندی‌ها"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationSection" Tag="recent" Content="اخیر"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
           <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
                    AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
                    Margin="0,0,0,8"/>
           <UniformGrid Columns="4" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
-            <RadioButton GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
+            <RadioButton x:Name="LocationAllProtocols" GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationProtocol" Tag="ssh" Content="SSH"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
@@ -160,21 +168,63 @@
             <RadioButton GroupName="LocationProtocol" Tag="wireguard" Content="WireGuard"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
+          <DockPanel Margin="0,0,0,8" LastChildFill="True">
+            <Button x:Name="ClearLocationFilters" DockPanel.Dock="Left" Click="ClearLocationFilters_Click"
+                    Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
+            <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
-                     Style="{StaticResource MutedStyle}" Margin="0,0,0,12"/>
+                     Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Tag="{Binding}" Click="Choose_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,8">
-                  <Grid Margin="12,10">
+                <Border CornerRadius="20" BorderThickness="1" Margin="0,0,0,8">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+                      <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                          <Setter Property="Background" Value="{DynamicResource ControlBrush}"/>
+                          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                  <Grid Margin="5,4">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <Border Grid.Column="1" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="8,4">
-                      <TextBlock Text="{Binding Kind}" FlowDirection="LeftToRight" Foreground="{DynamicResource AccentBrush}"/>
-                    </Border>
+                    <Button Tag="{Binding Entry}" Click="Choose_Click" AutomationProperties.Name="{Binding Entry.DisplayName}">
+                      <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource CardButtonStyle}">
+                          <Setter Property="Background" Value="Transparent"/>
+                          <Setter Property="Margin" Value="0"/>
+                        </Style>
+                      </Button.Style>
+                      <Grid Margin="6,5">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Width="38" Height="38"
+                                Margin="0,0,8,0">
+                          <TextBlock Text="◎" FontSize="21" Foreground="{DynamicResource AccentBrush}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="0,0,7,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Entry.DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding Caption}" Style="{StaticResource MutedStyle}" FontSize="11"/>
+                        </StackPanel>
+                        <Border Grid.Column="2" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="6,3"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Entry.Kind}" FlowDirection="LeftToRight"
+                                     FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+                        </Border>
+                      </Grid>
+                    </Button>
+                    <Button Grid.Column="1" Tag="{Binding Entry}" Click="FavoriteLocation_Click"
+                            Content="{Binding Star}" ToolTip="{Binding FavoriteLabel}" AutomationProperties.Name="{Binding FavoriteLabel}"
+                            MinWidth="38" FontSize="19" Foreground="{DynamicResource WarningBrush}" Margin="0"/>
                   </Grid>
-                </Button>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -191,9 +241,17 @@
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0">
           <TextBlock Text="اشتراک" Style="{StaticResource TitleStyle}"/>
-          <Button Content="＋ افزودن اشتراک" Click="OpenImport_Click"
+          <Button Content="＋ افزودن اشتراک یا کانفیگ" Click="OpenImport_Click"
                   Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10"
                   AutomationProperties.Name="افزودن اشتراک یا کانفیگ"/>
+          <UniformGrid Columns="2" Margin="0,0,0,8" AutomationProperties.Name="فهرست اشتراک و کانفیگ">
+            <RadioButton x:Name="SubscriptionLinks" GroupName="SubscriptionSection" Tag="subscriptions"
+                         Content="اشتراک‌ها" IsChecked="True" Checked="SubscriptionSection_Checked"
+                         Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton x:Name="SubscriptionConfigs" GroupName="SubscriptionSection" Tag="configs"
+                         Content="کانفیگ‌ها" Checked="SubscriptionSection_Checked"
+                         Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
           <TextBox x:Name="SubscriptionSearch" TextChanged="SubscriptionFilter_Changed"
                    AutomationProperties.Name="جست‌وجوی اشتراک‌ها" Style="{StaticResource InputStyle}"
                    MaxLength="100" Margin="0,0,0,9"/>
@@ -201,9 +259,10 @@
 
         </StackPanel>
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
-          <TextBlock Text="گروه‌های من" FontSize="19" FontWeight="Bold" Margin="0,0,0,6"/>
           <TextBlock x:Name="GroupCounter" Text="هنوز اشتراکی افزوده نشده" FontSize="12"
                      Foreground="{DynamicResource MutedBrush}"/>
+          <TextBlock x:Name="SubscriptionEmpty" Style="{StaticResource MutedStyle}"
+                     TextWrapping="Wrap" Margin="0,5,0,0"/>
         </StackPanel>
         <ListBox x:Name="SubscriptionEntries" Grid.Row="2" Background="Transparent"
                  BorderThickness="0" Foreground="{DynamicResource TextBrush}">
@@ -239,10 +298,10 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="Bold"/>
-                    <TextBlock Text="ذخیره‌شده روی این دستگاه" FontSize="11"
+                    <TextBlock Text="{Binding Kind}" FontSize="11"
                                Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0"/>
                   </StackPanel>
-                  <Expander Grid.Column="1" Header="مدیریت گروه" Padding="4"
+                  <Expander Grid.Column="1" Header="مدیریت"  Padding="4"
                             Foreground="{DynamicResource MutedBrush}">
                     <StackPanel>
                       <StackPanel Visibility="{Binding CanTunnel,Converter={StaticResource VisibleIf}}">
@@ -414,17 +473,23 @@
               Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel>
-            <TextBlock Text="افزودن اشتراک" Style="{StaticResource TitleStyle}"/>
+            <TextBlock Text="افزودن اشتراک یا کانفیگ" Style="{StaticResource TitleStyle}"/>
               <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
                          Style="{StaticResource MutedStyle}" FontSize="12"/>
               <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
                        FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
-              <Button Click="File_Click" Content="انتخاب فایل" Margin="0,9,0,0"/>
+              <UniformGrid Columns="2" Margin="0,9,0,0">
+              <Button Click="PasteImport_Click" Content="کلیپ‌بورد"/>
+              <Button Click="File_Click" Content="انتخاب فایل"/>
+            </UniformGrid>
               <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
                       Margin="0,11,0,0" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource EdgeBrush}"/>
               <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
-            <Button Content="بستن" Click="CloseImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+            <UniformGrid Columns="2">
+              <Button Content="پاک کردن" Click="ClearImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+              <Button Content="بستن" Click="CloseImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+            </UniformGrid>
           </StackPanel>
         </ScrollViewer>
       </Border>

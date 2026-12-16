@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, workArea.Height - 24));
         DataContext = this;
         InitializeAppearance();
+        LoadLocationPreferences();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         RefreshSettingsUpdateSummary();
@@ -242,11 +243,19 @@ public partial class MainWindow : Window
 
     private void RefreshSubscriptions()
     {
-        if (SubscriptionEntries is null) return;
+        if (SubscriptionEntries is null || SubscriptionEmpty is null || GroupCounter is null) return;
         var search = SubscriptionSearch?.Text.Trim() ?? "";
-        SubscriptionEntries.ItemsSource = Entries.Where(entry =>
-            entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        bool configs = _subscriptionSection == "configs";
+        var visible = Entries.Where(entry =>
+            (configs ? entry.Kind != "subscription" : entry.Kind == "subscription") &&
+            (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
+        SubscriptionEntries.ItemsSource = visible;
+        GroupCounter.Text = PersianCount(visible.Length) + (configs ? " کانفیگ" : " اشتراک");
+        SubscriptionEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SubscriptionEmpty.Text = search.Length > 0 ? "موردی با این جست‌وجو پیدا نشد." : configs
+            ? "هنوز کانفیگی اضافه نشده. با «افزودن»، کانفیگ یا فایل را وارد کنید."
+            : "هنوز اشتراکی اضافه نشده. با «افزودن»، لینک اشتراک را وارد کنید.";
     }
 
     private void Import_Click(object sender, RoutedEventArgs e)
@@ -265,6 +274,8 @@ public partial class MainWindow : Window
             var updated = Entries.Concat(newItems).ToList();
             _store.Save(updated); // Disk commit FIRST; never claim an unsaved import.
             foreach (var item in newItems) Entries.Add(item);
+            (newItems.All(item => item.Kind != "subscription") ? SubscriptionConfigs : SubscriptionLinks).IsChecked = true;
+            SubscriptionSearch.Clear();
             CloseImportDialog();
             SubscriptionFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
@@ -288,6 +299,9 @@ public partial class MainWindow : Window
             var remaining = Entries.Where(item => item.Id != target.Id).ToList();
             _store.Save(remaining);
             Entries.Remove(target);
+            _favoriteLocations.Remove(target.Id);
+            _recentLocations.Remove(target.Id);
+            SaveLocationPreferences();
             if (_selected?.Id == target.Id) SelectProfile(null);
             SubscriptionFeedback.Text = "ورودی انتخاب‌شده حذف شد.";
             UpdateCounts();
@@ -430,24 +444,38 @@ public partial class MainWindow : Window
 
     private void RefreshLocations()
     {
-        if (LocationEntries is null || LocationEmpty is null) return;
+        if (LocationEntries is null || LocationEmpty is null || LocationCounter is null) return;
         var search = LocationSearch?.Text.Trim() ?? "";
         var kind = _locationProtocol;
-        var records = Entries.Where(entry => entry.CanTunnel &&
+        var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
+        var matches = Entries.Where(entry => entry.CanTunnel &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
+            (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
+            (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
-        LocationEntries.ItemsSource = records;
-        LocationEmpty.Visibility = records.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase)));
+        if (_locationSection == "recent") matches = matches.OrderBy(e => recentOrder[e.Id]);
+        var cards = matches.Select(entry => new LocationCard(entry,
+            _selected?.Id == entry.Id, _favoriteLocations.Contains(entry.Id))).ToArray();
+        LocationEntries.ItemsSource = cards;
+        LocationCounter.Text = PersianCount(cards.Length) + " لوکیشن";
+        LocationEmpty.Text = (search.Length > 0 || !string.IsNullOrEmpty(kind)) ? "با این فیلترها مسیری پیدا نشد." :
+            _locationSection switch {
+                "favorites" => "هنوز لوکیشن دلخواهی ذخیره نشده. ستارهٔ کنار مسیر را بزنید.",
+                "recent" => "هنوز لوکیشنی انتخاب نشده.",
+                _ => "هنوز مسیر قابل انتخابی نیست. از بخش اشتراک، کانفیگ وارد کنید."
+            };
+        LocationEmpty.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearLocationFilters.Visibility = search.Length > 0 || !string.IsNullOrEmpty(kind) || _locationSection != "all"
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateCounts()
     {
-        HomeCount.Text = Entries.Count.ToString().Aggregate("", (text, c) => text + (char)('۰' + c - '0')) + " اشتراک";
+        HomeCount.Text = PersianCount(Entries.Count) + " ورودی ذخیره‌شده";
         RefreshLocations();
         RefreshSubscriptions();
         RefreshHomeAction();
-        GroupCounter.Text = Entries.Count == 0 ? "هنوز اشتراکی افزوده نشده" : $"{Entries.Count} ورودی ذخیره‌شده";
     }
 }
 
