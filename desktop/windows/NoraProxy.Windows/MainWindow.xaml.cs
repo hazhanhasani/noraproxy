@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NoraProxy.Windows.Core;
 
 namespace NoraProxy.Windows;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        InitializeAppearance();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         ShowPage(HomePage);
@@ -45,6 +47,58 @@ public partial class MainWindow : Window
         UpdateCounts();
     }
 
+    private bool _fullScreen;
+    private bool _previousTopmost;
+    private WindowState _previousState;
+    private WindowStyle _previousStyle;
+    private ResizeMode _previousResizeMode;
+
+    private void FullScreen_Click(object sender, RoutedEventArgs e) => SetFullScreen(!_fullScreen);
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F11 && !e.IsRepeat)
+        {
+            SetFullScreen(!_fullScreen);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _fullScreen)
+        {
+            SetFullScreen(false);
+            e.Handled = true;
+        }
+    }
+
+    private void SetFullScreen(bool enabled)
+    {
+        if (enabled == _fullScreen) return;
+        if (enabled)
+        {
+            _previousState = WindowState;
+            _previousStyle = WindowStyle;
+            _previousResizeMode = ResizeMode;
+            _previousTopmost = Topmost;
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            Topmost = true;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            WindowState = WindowState.Normal;
+            WindowStyle = _previousStyle;
+            ResizeMode = _previousResizeMode;
+            Topmost = _previousTopmost;
+            WindowState = _previousState;
+        }
+        _fullScreen = enabled;
+        FullScreenButton.Content = enabled ? "↙" : "⛶";
+        FullScreenButton.ToolTip = enabled ? "خروج از تمام‌صفحه (Esc)" : "تمام‌صفحه (F11)";
+        System.Windows.Automation.AutomationProperties.SetName(FullScreenButton,
+            enabled ? "خروج از تمام‌صفحه" : "تمام‌صفحه");
+    }
+
     private void ShowPage(FrameworkElement page)
     {
         HomePage.Visibility = Visibility.Collapsed;
@@ -53,17 +107,7 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
         UpdateCounts();
-        var tabs = new (Button Button, FrameworkElement Page)[] {
-            (HomeNavButton, HomePage), (LocationsNavButton, LocationsPage),
-            (SubscriptionsNavButton, SubscriptionsPage), (SettingsNavButton, SettingsPage)
-        };
-        foreach (var tab in tabs)
-        {
-            var selected = tab.Page == page;
-            tab.Button.Background = selected ? (Brush)FindResource("Surface2Brush") : Brushes.Transparent;
-            tab.Button.Foreground = (Brush)FindResource(selected ? "AccentBrush" : "MutedBrush");
-        }
-
+        RefreshTabColors();
         page.BeginAnimation(OpacityProperty, null);
         if (!SystemParameters.ClientAreaAnimation) return;
         var time = TimeSpan.FromMilliseconds(210);
@@ -75,6 +119,21 @@ public partial class MainWindow : Window
             FillBehavior = FillBehavior.Stop
         });
         page.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, time) { FillBehavior = FillBehavior.Stop });
+    }
+
+    private void RefreshTabColors()
+    {
+        var tabs = new (Button Button, FrameworkElement Page)[] {
+            (HomeNavButton, HomePage), (LocationsNavButton, LocationsPage),
+            (SubscriptionsNavButton, SubscriptionsPage), (SettingsNavButton, SettingsPage)
+        };
+        foreach (var tab in tabs)
+        {
+            var selected = tab.Page.Visibility == Visibility.Visible;
+            tab.Button.Background = selected ? (Brush)FindResource("Surface2Brush") : Brushes.Transparent;
+            tab.Button.Foreground = (Brush)FindResource(selected ? "AccentBrush" : "MutedBrush");
+        }
+
     }
 
     private void Home_Click(object sender, RoutedEventArgs e) => ShowPage(HomePage);
@@ -232,6 +291,7 @@ public partial class MainWindow : Window
     {
         HomeCount.Text = Entries.Count.ToString().Aggregate("", (text, c) => text + (char)('۰' + c - '0')) + " اشتراک";
         RefreshLocations();
+        RefreshHomeAction();
         GroupCounter.Text = Entries.Count == 0 ? "هنوز اشتراکی افزوده نشده" : $"{Entries.Count} ورودی ذخیره‌شده";
     }
 }

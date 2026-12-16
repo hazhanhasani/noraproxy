@@ -1,7 +1,7 @@
 ; Self-contained NoraProxy WPF desktop PREVIEW installer, not a working VPN.
 ; Per-user install/upgrade: no elevation, no drivers, DPAPI account store retained.
 #define MyAppName "NoraProxy"
-#define MyAppVersion "0.1.6"
+#define MyAppVersion "0.1.7"
 #define MyAppExe "NoraProxy.exe"
 
 [Setup]
@@ -27,20 +27,22 @@ UninstallDisplayIcon={app}\{#MyAppExe}
 CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
+UsePreviousTasks=no
+SetupIconFile=..\NoraProxy.Windows\Assets\NoraProxy.ico
 SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Files]
 Source: "..\..\..\out\windows\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\NoraProxy"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"
-Name: "{autodesktop}\NoraProxy"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\NoraProxy"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExe}"
+Name: "{autodesktop}\NoraProxy"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExe}"; Description: "Launch NoraProxy"; Flags: postinstall nowait skipifsilent
