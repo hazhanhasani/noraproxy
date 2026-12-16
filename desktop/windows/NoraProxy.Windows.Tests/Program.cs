@@ -1,6 +1,8 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+await RemoteSubscriptionTests.RunAsync();
+
 static void Assert(bool value, string message)
 {
     if (!value) throw new Exception(message);

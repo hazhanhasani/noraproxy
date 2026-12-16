@@ -44,6 +44,8 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            _subscriptionLifetime.Cancel();
+            _subscriptionLifetime.Dispose();
             _updateCancellation.Cancel();
             _updates.Dispose();
             _updateCancellation.Dispose();
@@ -258,7 +260,7 @@ public partial class MainWindow : Window
             : "هنوز اشتراکی اضافه نشده. با «افزودن»، لینک اشتراک را وارد کنید.";
     }
 
-    private void Import_Click(object sender, RoutedEventArgs e)
+    private async void Import_Click(object sender, RoutedEventArgs e)
     {
         if (!_storageAvailable) return;
         try
@@ -279,6 +281,9 @@ public partial class MainWindow : Window
             CloseImportDialog();
             SubscriptionFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
+            var sources = newItems.Where(item => item.CanRefresh).ToArray();
+            if (sources.Length == 1) await RefreshSubscriptionAsync(sources[0]);
+            else if (sources.Length > 1) SubscriptionFeedback.Text = "اشتراک‌ها ذخیره شدند؛ برای هرکدام «دریافت کانفیگ‌ها» را بزنید.";
         }
         catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
         catch (Exception)
@@ -291,18 +296,23 @@ public partial class MainWindow : Window
     {
         if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry target }) return;
         if (!CanChangeProfile()) return;
-        var choice = MessageBox.Show(this, "این ورودی از حافظه امن NoraProxy حذف شود؟",
+        var message = target.CanRefresh ? "این اشتراک و کانفیگ‌هایی که از همین اشتراک دریافت شده‌اند حذف شوند؟" :
+            "این ورودی از حافظه امن NoraProxy حذف شود؟";
+        var choice = MessageBox.Show(this, message,
             "تأیید حذف", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (choice != MessageBoxResult.Yes) return;
         try
         {
-            var remaining = Entries.Where(item => item.Id != target.Id).ToList();
+            var removed = Entries.Where(item => item.Id == target.Id ||
+                (target.CanRefresh && item.SourceSubscriptionId == target.Id)).ToArray();
+            var removedIds = removed.Select(item => item.Id).ToHashSet();
+            var remaining = Entries.Where(item => !removedIds.Contains(item.Id)).ToList();
             _store.Save(remaining);
-            Entries.Remove(target);
-            _favoriteLocations.Remove(target.Id);
-            _recentLocations.Remove(target.Id);
+            foreach (var entry in removed) Entries.Remove(entry);
+            _favoriteLocations.ExceptWith(removedIds);
+            _recentLocations.RemoveAll(removedIds.Contains);
             SaveLocationPreferences();
-            if (_selected?.Id == target.Id) SelectProfile(null);
+            if (_selected is { } selected && removedIds.Contains(selected.Id)) SelectProfile(null);
             SubscriptionFeedback.Text = "ورودی انتخاب‌شده حذف شد.";
             UpdateCounts();
         }
@@ -448,7 +458,7 @@ public partial class MainWindow : Window
         var search = LocationSearch?.Text.Trim() ?? "";
         var kind = _locationProtocol;
         var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
-        var matches = Entries.Where(entry => entry.CanTunnel &&
+        var matches = Entries.Where(entry => entry.Kind != "subscription" &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
             (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
             (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
