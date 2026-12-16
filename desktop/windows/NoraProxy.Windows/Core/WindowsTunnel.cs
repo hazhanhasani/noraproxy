@@ -1,0 +1,150 @@
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+
+namespace NoraProxy.Windows.Core;
+
+internal sealed class TunnelError(string text) : Exception(text);
+
+internal interface IWindowsTunnel : IAsyncDisposable
+{
+    Task StartAsync(CancellationToken cancellation);
+    Task<string?> ObserveAsync(CancellationToken cancellation);
+}
+
+internal static class WindowsTunnel
+{
+    internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token)
+    {
+        NativeProfile.Validate(entry.Kind, entry.Value);
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy");
+        Directory.CreateDirectory(directory);
+        using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        int failures = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            report("در حال اتصال", entry.DisplayName);
+            try
+            {
+                await using IWindowsTunnel engine = entry.Kind switch {
+                    "ssh" => new WindowsSsh(entry.Value),
+                    "openvpn" => new WindowsOpenVpn(entry.Value),
+                    "wireguard" => new WindowsWireGuard(entry.Value),
+                    _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
+                };
+                using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
+                start.CancelAfter(TimeSpan.FromSeconds(45));
+                await engine.StartAsync(start.Token);
+                long? waiting = Environment.TickCount64, healthy = null;
+                string? previous = null;
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var state = await engine.ObserveAsync(token);
+                    if (state == null)
+                    {
+                        healthy = null;
+                        waiting ??= Environment.TickCount64;
+                        if (Environment.TickCount64 - waiting >= 45000) throw new TimeoutException();
+                        if (previous != null) report("بازیابی اتصال", entry.DisplayName);
+                    }
+                    else
+                    {
+                        waiting = null;
+                        healthy ??= Environment.TickCount64;
+                        if (Environment.TickCount64 - healthy > 60000) failures = 0;
+                        if (previous != state) report(entry.Kind == "ssh" ? "تونل SSH" : "VPN متصل", state);
+                    }
+                    previous = state;
+                    await Task.Delay(state == null ? 800 : 4000, token);
+                }
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is TimeoutException or IOException or SshConnectionException or System.Net.Sockets.SocketException or OperationCanceledException)
+            {
+                if (++failures > 3) throw new TunnelError("تأیید اتصال ممکن نشد. شبکه و سرور را بررسی کنید.");
+                report("بازیابی اتصال", entry.DisplayName);
+                await Task.Delay(TimeSpan.FromSeconds(1 << failures), token);
+            }
+        }
+    }
+}
+
+internal sealed class WindowsSsh(string text) : IWindowsTunnel
+{
+    // RSA keys are usable with SHA-2. Do not send an initial SHA-1 request to servers
+    // that disconnect clients immediately on a disabled public key algorithm.
+    private sealed class ModernKey(PrivateKeyFile key) : IPrivateKeySource
+    {
+        public IReadOnlyCollection<Renci.SshNet.Security.HostAlgorithm> HostKeyAlgorithms { get; } =
+            key.HostKeyAlgorithms.Where(algorithm => algorithm.Name is not ("ssh-rsa" or "ssh-dss")).ToArray();
+        public void Dispose() => key.Dispose();
+    }
+
+    private SshClient? client;
+    private PrivateKeyFile? key;
+    private ForwardedPortDynamic? socks;
+
+    public async Task StartAsync(CancellationToken cancellation)
+    {
+        var spec = NativeProfile.ParseSsh(text);
+        AuthenticationMethod method;
+        if (spec.PrivateKey != null)
+        {
+            try
+            {
+                using var stream = new MemoryStream(spec.PrivateKey);
+                key = new PrivateKeyFile(stream, spec.Passphrase);
+                method = new PrivateKeyAuthenticationMethod(spec.User, new ModernKey(key));
+            }
+            finally { CryptographicOperations.ZeroMemory(spec.PrivateKey); }
+        }
+        else method = new PasswordAuthenticationMethod(spec.User, spec.Password!);
+        var info = new ConnectionInfo(spec.Server.IdnHost, spec.Server.Port == -1 ? 22 : spec.Server.Port, spec.User, method)
+            { Timeout = TimeSpan.FromSeconds(15), RetryAttempts = 1 };
+        info.HostKeyAlgorithms.Remove("ssh-rsa");
+        info.HostKeyAlgorithms.Remove("ssh-dss");
+        client = new SshClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(20) };
+        bool mismatch = false;
+        client.HostKeyReceived += (_, args) => {
+            args.CanTrust = CryptographicOperations.FixedTimeEquals(spec.Pin, SHA256.HashData(args.HostKey));
+            mismatch = !args.CanTrust;
+        };
+        try { await client.ConnectAsync(cancellation); }
+        catch (Exception) when (mismatch) { throw new TunnelError("اثر انگشت SSH با سرور مطابقت ندارد."); }
+        catch (SshAuthenticationException) { throw new TunnelError("احراز هویت SSH ناموفق بود."); }
+        socks = new ForwardedPortDynamic("127.0.0.1", 0);
+        client.AddForwardedPort(socks);
+        socks.Start();
+        if (spec.Local is { } local)
+        {
+            var port = new ForwardedPortLocal("127.0.0.1", local.Listen, local.Host, local.Target);
+            client.AddForwardedPort(port);
+            port.Start();
+        }
+        if (spec.Remote is { } remote)
+        {
+            var port = new ForwardedPortRemote("127.0.0.1", remote.Listen, remote.Host, remote.Target);
+            client.AddForwardedPort(port);
+            port.Start();
+        }
+    }
+
+    public Task<string?> ObserveAsync(CancellationToken cancellation)
+    {
+        if (client?.IsConnected != true || socks?.IsStarted != true || !client.ForwardedPorts.All(x => x.IsStarted))
+            throw new IOException();
+        return Task.FromResult<string?>($"SOCKS5 · 127.0.0.1:{socks.BoundPort} · فقط برنامه‌های دارای تنظیم پروکسی");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        client?.Dispose();
+        key?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

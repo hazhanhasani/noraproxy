@@ -10,7 +10,7 @@ namespace NoraProxy.Windows;
 public partial class MainWindow : Window
 {
     private readonly UserSecretStore _store = new();
-    private readonly IVpnEngine _engine = new UnavailableVpnEngine();
+
     private readonly WindowsUpdateService _updates = new();
     private readonly CancellationTokenSource _updateCancellation = new();
     private WindowsUpdate? _availableUpdate;
@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
-        ConnectButton.IsEnabled = _engine.IsAvailable;
+        Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         ShowPage(HomePage);
         Closed += (_, _) =>
@@ -99,7 +99,7 @@ public partial class MainWindow : Window
             _store.Save(updated); // Disk commit FIRST; never claim an unsaved import.
             foreach (var item in newItems) Entries.Add(item);
             ImportInput.Clear();
-            ImportFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد؛ اتصال هنوز فعال نیست.";
+            ImportFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
         }
         catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
@@ -112,6 +112,7 @@ public partial class MainWindow : Window
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
         if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry target }) return;
+        if (!CanChangeProfile()) return;
         var choice = MessageBox.Show(this, "این ورودی از حافظه امن NoraProxy حذف شود؟",
             "تأیید حذف", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (choice != MessageBoxResult.Yes) return;
@@ -120,6 +121,7 @@ public partial class MainWindow : Window
             var remaining = Entries.Where(item => item.Id != target.Id).ToList();
             _store.Save(remaining);
             Entries.Remove(target);
+            if (_selected?.Id == target.Id) SelectProfile(null);
             ImportFeedback.Text = "ورودی انتخاب‌شده حذف شد.";
             UpdateCounts();
         }
@@ -191,7 +193,7 @@ public partial class MainWindow : Window
 
     private void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateBusy || _availableUpdate is null || _verifiedInstaller is null) return;
+        if (_updateBusy || _availableUpdate is null || _verifiedInstaller is null || !CanChangeProfile()) return;
         var answer = MessageBox.Show(this,
             "نسخه جدید NoraProxy Windows Preview " + _availableUpdate.Version +
             " نصب شود؟\n\nفایل با SHA-256 منتشرشده در GitHub تطبیق داده شده، " +

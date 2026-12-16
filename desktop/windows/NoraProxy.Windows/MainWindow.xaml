@@ -4,6 +4,9 @@
         Title="NoraProxy" Width="542" Height="890" MinWidth="470" MinHeight="750"
         MaxWidth="730" WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft"
         Background="{StaticResource CanvasBrush}" FontFamily="Segoe UI">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="VisibleIf"/>
+  </Window.Resources>
   <!-- Same visual hierarchy as Android MainScreen: header, no-scroll Home, bottom tabs. -->
   <Grid MaxWidth="610" HorizontalAlignment="Center" Margin="19,9,19,6">
     <Grid.RowDefinitions>
@@ -53,7 +56,7 @@
                 Padding="14,7" HorizontalAlignment="Center">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Ellipse Width="7" Height="7" Fill="{StaticResource MutedBrush}" Margin="0,0,8,0"/>
-            <TextBlock Text="VPN خاموش است" FontSize="12" FontWeight="Medium"/>
+            <TextBlock x:Name="TunnelState" Text="VPN خاموش است" FontSize="12" FontWeight="Medium"/>
           </StackPanel>
         </Border>
         <TextBlock Grid.Row="2" Text="پیش‌نمایش نورا برای ویندوز"
@@ -74,10 +77,10 @@
             </Ellipse.Stroke>
           </Ellipse>
           <Button x:Name="ConnectButton" Width="126" Height="126"
-                  Style="{StaticResource NoraPowerStyle}" IsEnabled="False" AutomationProperties.Name="اتصال در پیش‌نمایش غیرفعال است" ToolTip="موتور VPN ویندوز هنوز آماده نیست"/>
+                  Style="{StaticResource NoraPowerStyle}" IsEnabled="False" Click="Toggle_Click" AutomationProperties.Name="اتصال یا قطع تونل"/>
           </Grid>
         </Viewbox>
-        <TextBlock Grid.Row="4" Text="در این نسخه می‌توانی اشتراک‌ها را ذخیره کنی. اتصال VPN هنوز فعال نیست."
+        <TextBlock Grid.Row="4" x:Name="TunnelInfo" TextWrapping="Wrap" Text="برای اتصال، یک پروفایل از لوکیشن‌ها انتخاب کنید."
                    Foreground="{StaticResource MutedBrush}" FontSize="11"
                    HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,12"/>
         <Grid Grid.Row="5" Margin="0,0,0,8">
@@ -94,8 +97,8 @@
               <TextBlock Text="🌐" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0">
-              <TextBlock Text="بدون لوکیشن" FontSize="14" FontWeight="Bold"/>
-              <TextBlock Text="مسیر انتخاب‌نشده" Foreground="{StaticResource MutedBrush}"
+              <TextBlock x:Name="SelectedTitle" Text="بدون لوکیشن" FontSize="14" FontWeight="Bold"/>
+              <TextBlock x:Name="SelectedKind" Text="مسیر انتخاب‌نشده" Foreground="{StaticResource MutedBrush}"
                          FontSize="10" Margin="0,3,0,0"/>
             </StackPanel>
             <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left">
@@ -142,22 +145,23 @@
                     HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <TextBlock Text="لوکیشن‌ها" Style="{StaticResource TitleStyle}"/>
-          <TextBox x:Name="CountrySearch" IsEnabled="False" Style="{StaticResource InputStyle}"
-                   Text="جست‌وجوی کشور، شهر یا کد کشور" Margin="0,12,0,10"/>
-          <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-            <Button Content="☆ علاقه‌مندی‌ها" IsEnabled="False" Style="{StaticResource ChipButtonStyle}"/>
-            <TextBlock Text="۰ کشور" Foreground="{StaticResource MutedBrush}" FontSize="12"
-                       Margin="10,8,0,0"/>
-          </StackPanel>
-          <Border CornerRadius="20" Background="{StaticResource SurfaceBrush}" Padding="22">
-            <StackPanel HorizontalAlignment="Center">
-              <TextBlock Text="🌐" FontSize="40" HorizontalAlignment="Center"/>
-              <TextBlock Text="هنوز سرور قابل انتخابی وجود ندارد" FontSize="16" FontWeight="Bold"
-                         TextAlignment="Center" Margin="0,13,0,8"/>
-              <TextBlock Text="پس از تکمیل موتور Xray/TUN، کشورها و پینگ‌های واقعی نشان داده می‌شوند."
-                         Style="{StaticResource MutedStyle}" FontSize="12" TextAlignment="Center"/>
-            </StackPanel>
-          </Border>
+          <TextBlock Text="برای تعویض پروفایل ابتدا اتصال قبلی را قطع کنید."
+                     Style="{StaticResource MutedStyle}" Margin="0,10,0,14"/>
+          <ItemsControl ItemsSource="{Binding Entries}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Visibility="{Binding CanTunnel,Converter={StaticResource VisibleIf}}"
+                        Tag="{Binding}" Click="Choose_Click" HorizontalContentAlignment="Stretch">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding DisplayName}" Margin="8,0"/>
+                    <TextBlock Text="{Binding Kind}" Foreground="{StaticResource AccentBrush}"/>
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Click="Subscriptions_Click" Content="افزودن یا مدیریت پروفایل"/>
+          <TextBlock Text="پروفایل‌های Xray در نسخه ویندوز فقط ذخیره می‌شوند." Style="{StaticResource MutedStyle}" />
         </StackPanel>
       </ScrollViewer>
 
@@ -173,11 +177,12 @@
                     Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource AccentBrush}"
                     BorderBrush="#354E6E" Padding="13" Margin="0,8,0,12">
             <StackPanel>
-              <TextBlock Text="هر لینک یا کانفیگ را در یک خط جداگانه وارد کن." Margin="0,0,0,8"
+              <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
                          Style="{StaticResource MutedStyle}" FontSize="12"/>
-              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
+              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
                        FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
+              <Button Click="File_Click" Content="انتخاب فایل" Margin="0,9,0,0"/>
               <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
                       Margin="0,11,0,0" Background="#30537B" BorderBrush="#547DB1"/>
               <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
@@ -210,8 +215,15 @@
                   </StackPanel>
                   <Expander Grid.Column="1" Header="مدیریت گروه" Padding="4"
                             Foreground="{StaticResource MutedBrush}">
-                    <Button Content="حذف" Click="Remove_Click" Tag="{Binding}"
+                    <StackPanel>
+                      <StackPanel Visibility="{Binding CanTunnel,Converter={StaticResource VisibleIf}}">
+                        <Button Content="انتخاب" Click="Choose_Click" Tag="{Binding}"/>
+                        <Button Content="ویرایش" Click="Edit_Click" Tag="{Binding}"/>
+                        <Button Content="خروجی" Click="Export_Click" Tag="{Binding}"/>
+                      </StackPanel>
+                      <Button Content="حذف" Click="Remove_Click" Tag="{Binding}"
                             Margin="0,9,0,0" Foreground="#FFB9B9"/>
+                    </StackPanel>
                   </Expander>
                 </Grid>
               </Border>
