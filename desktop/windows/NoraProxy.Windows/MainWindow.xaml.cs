@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, workArea.Width - 24));
+        Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, workArea.Height - 24));
         DataContext = this;
         InitializeAppearance();
         Closing += OnTunnelClosing;
@@ -49,12 +52,24 @@ public partial class MainWindow : Window
     }
 
     private bool _fullScreen;
-    private bool _previousTopmost;
     private WindowState _previousState;
     private WindowStyle _previousStyle;
     private ResizeMode _previousResizeMode;
+    private Rect _previousRestoreBounds;
 
     private void FullScreen_Click(object sender, RoutedEventArgs e) => SetFullScreen(!_fullScreen);
+
+    private void BrandCaption_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_fullScreen || e.ButtonState != MouseButtonState.Pressed) return;
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else if (WindowState == WindowState.Normal)
+            DragMove();
+        else
+            return; // The native title bar handles dragging a maximized window.
+        e.Handled = true;
+    }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -83,11 +98,10 @@ public partial class MainWindow : Window
             _previousState = WindowState;
             _previousStyle = WindowStyle;
             _previousResizeMode = ResizeMode;
-            _previousTopmost = Topmost;
+            _previousRestoreBounds = RestoreBounds;
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
-            Topmost = true;
             WindowState = WindowState.Maximized;
         }
         else
@@ -95,7 +109,13 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             WindowStyle = _previousStyle;
             ResizeMode = _previousResizeMode;
-            Topmost = _previousTopmost;
+            if (!_previousRestoreBounds.IsEmpty && _previousRestoreBounds.Width > 0 && _previousRestoreBounds.Height > 0)
+            {
+                Left = _previousRestoreBounds.Left;
+                Top = _previousRestoreBounds.Top;
+                Width = _previousRestoreBounds.Width;
+                Height = _previousRestoreBounds.Height;
+            }
             WindowState = _previousState;
         }
         _fullScreen = enabled;

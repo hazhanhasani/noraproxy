@@ -2,20 +2,20 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:NoraProxy.Windows"
-        Title="NoraProxy" Width="520" Height="845" MinWidth="350" MinHeight="520"
-        ResizeMode="CanResize" WindowStyle="SingleBorderWindow"
+        Title="NoraProxy" Width="520" Height="845" MinWidth="350" MinHeight="420"
+        ResizeMode="CanResizeWithGrip" WindowStyle="SingleBorderWindow"
         Icon="/NoraProxy;component/Assets/NoraProxy.ico" PreviewKeyDown="Window_PreviewKeyDown"
-        WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterScreen" FlowDirection="LeftToRight" UseLayoutRounding="True"
         Background="{DynamicResource CanvasBrush}" FontFamily="{StaticResource NoraFont}">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="VisibleIf"/>
   </Window.Resources>
   <!-- Same visual hierarchy as Android MainScreen: header, no-scroll Home, bottom tabs. -->
-  <Grid MaxWidth="610" HorizontalAlignment="Stretch" Margin="16,8,16,6">
+  <Grid MaxWidth="610" HorizontalAlignment="Stretch" Margin="16,8,16,14" FlowDirection="RightToLeft">
     <Grid.RowDefinitions>
       <RowDefinition Height="64"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="74"/>
+      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
     <!-- Android NoraHeader: real icon, app name, subtitle and state pill. -->
@@ -28,7 +28,8 @@
           <ImageBrush ImageSource="/NoraProxy;component/Assets/nora_icon.jpg" Stretch="UniformToFill"/>
         </Border.Background>
       </Border>
-      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"
+                  Background="Transparent" MouseLeftButtonDown="BrandCaption_MouseLeftButtonDown">
         <TextBlock Text="NoraProxy" FontSize="21" FontWeight="Bold" FlowDirection="LeftToRight"
                    HorizontalAlignment="Right"/>
         <TextBlock Text="ویندوز · پیش‌نمایش رابط" Foreground="{DynamicResource MutedBrush}" FontSize="11"
@@ -325,9 +326,9 @@
 
     <!-- Exact Android tabs and icons, fixed at the bottom (not a Windows sidebar). -->
     <Border x:Name="NoraNavigation" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="24" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-            Padding="7,8,7,8" Margin="-4,7,-4,3">
+            Padding="6,5" Margin="-4,7,-4,3">
       <UniformGrid Columns="4" FlowDirection="RightToLeft">
-        <Button x:Name="HomeNavButton" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="HomeNavButton" AutomationProperties.AutomationId="HomeNavButton" AutomationProperties.Name="خانه" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
             <Grid Height="32">
               <Border x:Name="HomeNavPill" Width="32" Height="32" CornerRadius="16"
@@ -340,10 +341,10 @@
               </Canvas>
             </Viewbox>
             </Grid>
-            <TextBlock Text="خانه" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock AutomationProperties.AutomationId="HomeNavLabel" Text="خانه" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="LocationsNavButton" Click="Locations_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="LocationsNavButton" AutomationProperties.AutomationId="LocationsNavButton" AutomationProperties.Name="لوکیشن‌ها" Click="Locations_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
             <Grid Height="32">
               <Border x:Name="LocationsNavPill" Width="32" Height="32" CornerRadius="16"
@@ -356,10 +357,10 @@
               </Canvas>
             </Viewbox>
             </Grid>
-            <TextBlock Text="لوکیشن‌ها" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock AutomationProperties.AutomationId="LocationsNavLabel" Text="لوکیشن‌ها" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="SubscriptionsNavButton" Click="Subscriptions_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="SubscriptionsNavButton" AutomationProperties.AutomationId="SubscriptionsNavButton" AutomationProperties.Name="اشتراک" Click="Subscriptions_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
             <Grid Height="32">
               <Border x:Name="SubscriptionsNavPill" Width="32" Height="32" CornerRadius="16"
@@ -372,10 +373,10 @@
               </Canvas>
             </Viewbox>
             </Grid>
-            <TextBlock Text="اشتراک" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock AutomationProperties.AutomationId="SubscriptionsNavLabel" Text="اشتراک" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="SettingsNavButton" Click="Settings_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="SettingsNavButton" AutomationProperties.AutomationId="SettingsNavButton" AutomationProperties.Name="تنظیمات" Click="Settings_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
             <Grid Height="32">
               <Border x:Name="SettingsNavPill" Width="32" Height="32" CornerRadius="16"
@@ -388,7 +389,7 @@
               </Canvas>
             </Viewbox>
             </Grid>
-            <TextBlock Text="تنظیمات" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            <TextBlock AutomationProperties.AutomationId="SettingsNavLabel" Text="تنظیمات" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
       </UniformGrid>

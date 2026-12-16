@@ -157,6 +157,8 @@ Assert(installed == new Version(assemblyVersion.Major, assemblyVersion.Minor, as
 const string windowsUiRelease = "windows-preview-v0.1.6";
 Assert(WindowsUpdateService.FindLatest(Fixture(windowsUiRelease), new Version(0, 1, 5))?.Version
     == new Version(0, 1, 6), "Existing Windows 0.1.5 installs must find the UI update.");
+Assert(WindowsUpdateService.FindLatest(Fixture("windows-preview-v0.1.9"), new Version(0, 1, 8))?.Version
+    == new Version(0, 1, 9), "Existing Windows 0.1.8 installs must find the window fix.");
 Assert(WindowsUpdateService.FindLatest(Fixture($"windows-preview-v{installed}"), installed) is null,
     "Never offer a reinstall of the current app version.");
 var nextVersion = new Version(installed.Major, installed.Minor, installed.Build + 1);

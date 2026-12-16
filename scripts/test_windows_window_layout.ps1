@@ -1,0 +1,84 @@
+param([Parameter(Mandatory = $true)][long]$WindowHandleValue)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NoraWindowSmoke
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", EntryPoint="GetWindowLongW")]
+    public static extern int Style(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll", EntryPoint="SendMessageW")]
+    public static extern IntPtr SendMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr window);
+}
+'@
+
+$handle = [IntPtr]$WindowHandleValue
+function Send-WindowCommand([int]$Command) {
+    [void][NoraWindowSmoke]::SendMessage($handle, 0x0112, [IntPtr]$Command, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 250
+}
+function Find-NoraElement([string]$AutomationId) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $AutomationId)
+    return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Assert-LabelsInButtons {
+    foreach ($name in 'Home', 'Locations', 'Subscriptions', 'Settings') {
+        $button = Find-NoraElement "${name}NavButton"
+        $label = Find-NoraElement "${name}NavLabel"
+        if ($null -eq $button -or $null -eq $label -or $label.Current.IsOffscreen) {
+            throw "Navigation label is not visible: $name"
+        }
+        $outer = $button.Current.BoundingRectangle
+        $inner = $label.Current.BoundingRectangle
+        if ($inner.IsEmpty -or $inner.Height -le 0 -or $inner.Width -le 0 -or
+            $inner.Left -lt ($outer.Left - 1) -or $inner.Right -gt ($outer.Right + 1) -or
+            $inner.Top -lt ($outer.Top - 1) -or $inner.Bottom -gt ($outer.Bottom + 1)) {
+            throw "Navigation label is clipped or outside its control: $name"
+        }
+    }
+}
+
+# Require native caption, sizing frame, and both Windows system buttons.
+$nativeFlags = 0x00CF0000
+if (([NoraWindowSmoke]::Style($handle, -16) -band $nativeFlags) -ne $nativeFlags) {
+    throw 'Native caption, resizing frame, or window buttons are missing.'
+}
+Send-WindowCommand 0xF030 # Maximize.
+if (![NoraWindowSmoke]::IsZoomed($handle)) { throw 'Maximize failed.' }
+Assert-LabelsInButtons
+Send-WindowCommand 0xF120 # Restore.
+if ([NoraWindowSmoke]::IsZoomed($handle)) { throw 'Restore from maximized failed.' }
+Send-WindowCommand 0xF020 # Minimize.
+if (![NoraWindowSmoke]::IsIconic($handle)) { throw 'Minimize failed.' }
+Send-WindowCommand 0xF120
+if ([NoraWindowSmoke]::IsIconic($handle)) { throw 'Restore from minimized failed.' }
+
+$before = New-Object NoraWindowSmoke+RECT
+$after = New-Object NoraWindowSmoke+RECT
+if (![NoraWindowSmoke]::GetWindowRect($handle, [ref]$before) -or
+    ![NoraWindowSmoke]::SetWindowPos($handle, [IntPtr]::Zero, 40, 40, 350, 420, 0x14)) {
+    throw 'Could not move and shrink the window.'
+}
+Start-Sleep -Milliseconds 300
+if (![NoraWindowSmoke]::GetWindowRect($handle, [ref]$after) -or
+    ($after.Left -eq $before.Left -and $after.Top -eq $before.Top) -or
+    ($after.Right - $after.Left) -ge ($before.Right - $before.Left) -or
+    ($after.Bottom - $after.Top) -ge ($before.Bottom - $before.Top)) {
+    throw 'Window position and size did not change.'
+}
+Assert-LabelsInButtons
+Write-Host 'Maximize, minimize, restore, move, resize, and all four navigation labels verified.'
