@@ -34,3 +34,11 @@ Initial configuration fixtures passed official Xray's Linux config preflight.
 That does not start Windows Wintun, prove connectivity, or certify leak protection.
 Require Windows 10/11 connection and upgrade tests and sign the installer before
 public release. No merge or publication in this phase.
+
+## Reference audit: Hiddify Windows
+
+Reviewed [Hiddify App a0150bc](https://github.com/hiddify/hiddify-app/tree/a0150bc25ccdaf8c40281a4f3fdd64bb64535ae0): [Windows mode selection](https://github.com/hiddify/hiddify-app/blob/a0150bc25ccdaf8c40281a4f3fdd64bb64535ae0/lib/singbox/model/singbox_config_enum.dart#L74-L87) exposes proxy-only, system proxy and TUN separately. Its [desktop connector](https://github.com/hiddify/hiddify-app/blob/a0150bc25ccdaf8c40281a4f3fdd64bb64535ae0/lib/hiddifycore/core_interface/core_interface_desktop_tun.dart#L238-L276) passes a snapshot to an elevated service with ownership tied to the UI PID, handles declined permission explicitly, and [clears the per-user system proxy on stop](https://github.com/hiddify/hiddify-app/blob/a0150bc25ccdaf8c40281a4f3fdd64bb64535ae0/lib/hiddifycore/core_interface/core_interface_desktop_tun.dart#L500-L525). No Hiddify source was copied.
+
+Nora will keep the Android UI. Adopt the lifecycle and explicit display modes, not the Flutter UI or the entire Hiddify stack. Route verification and restoration stay release gates. Do not auto-fallback to a system proxy when the user asked for TUN. Local proxy, system proxy and TUN should have different status evidence.
+
+This checkpoint pins the Windows x64 Xray Core and Wintun DLL digests obtained from the [official v26.11.9 archive](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) (archive SHA-256: `1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d`). The Windows entry point runs only Xray's configuration test, on a bounded child with config via stdin, without starting a tunnel. Installer packaging, least-privilege lifecycle and Windows live traffic validation are still outstanding.
