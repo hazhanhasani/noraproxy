@@ -7,12 +7,14 @@ on:
       - "site/**"
       - ".github/workflows/pages.yml"
       - "tests/test_site.py"
+      - "tests/site_browser.py"
       - "native-vpn/assets/nora_icon.jpg"
   pull_request:
     paths:
       - "site/**"
       - ".github/workflows/pages.yml"
       - "tests/test_site.py"
+      - "tests/site_browser.py"
   workflow_dispatch:
 
 permissions:
@@ -33,6 +35,25 @@ jobs:
         uses: actions/checkout@v4
       - name: Run website safety and accessibility checks
         run: python3 -m unittest discover -s tests -p 'test_site.py' -v
+
+      - name: Exercise mobile and desktop downloads in Chrome
+        run: |
+          set -eu
+          python3 -m pip install --quiet "playwright==1.51.0"
+          mkdir -p web/noraproxy/assets previews
+          cp -a site/. web/noraproxy/
+          cp native-vpn/assets/nora_icon.jpg web/noraproxy/assets/nora-icon.jpg
+          python3 -m http.server 8216 --bind 127.0.0.1 --directory web &
+          server=$!
+          trap 'kill "$server"' EXIT
+          python3 tests/site_browser.py
+      - name: Save review screenshots with sample data
+        uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: NoraProxy-site-preview
+          path: previews/
+          retention-days: 7
 
   deploy:
     needs: validate

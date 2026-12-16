@@ -41,3 +41,14 @@ The logo is copied from `native-vpn/assets/nora_icon.jpg` at deploy time.
 Website content is informational. It does not host VPN traffic,
 subscriptions, signing keys or APK mirrors. See [`LICENSE`](../LICENSE)
 for open-source license and upstream attribution.
+
+## APK picker and preview
+
+The interactive preview uses fixed examples and never reads device or connection data.
+The APK selector defaults to the universal package. Each smaller file must have an exact
+matching release URL, a smaller size and a matching checksum asset. Older releases
+with one universal APK remain supported. The two WOFF2 weights under fonts/ are
+compressed from the Android Vazirmatn fonts and retain their OFL license.
+
+The Pages validation job runs tests/site_browser.py against a local copy of the
+site with mocked GitHub responses. The screenshot artifact contains sample data.

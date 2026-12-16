@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#050c18">
   <meta name="description" content="NoraProxy، کلاینت اندرویدی با اتصال بومی Xray، انتخاب هوشمند لوکیشن، چند گروه اشتراک، ورود QR و نمایش حجم و اعتبار. دریافت نسخه رسمی از GitHub.">
   <meta name="robots" content="index,follow">
   <meta property="og:type" content="website">
@@ -15,9 +15,10 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="preconnect" href="https://api.github.com" crossorigin>
+  <link rel="preload" href="./fonts/vazirmatn-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer></script>
-  <title>NoraProxy | اتصال، به سبک هوشمند</title>
+  <title>NoraProxy | دانلود نوراپروکسی برای اندروید</title>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,155 +39,166 @@
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-7l0-7Z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4 20v-3m5 3v-8m5 8V8m5 12V3" stroke-width="3"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v9q0 2-2 2H5q-2 0-2-2zM9 21v-7h6v7"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="10" r="3"/><path d="M12 22S4 16 4 10a8 8 0 1 1 16 0c0 6-8 12-8 12Z"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h3m5 0h8M4 17h8m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-android" viewBox="0 0 24 24"><path d="M3 16a9 9 0 0 1 18 0ZM8 8 5 4m11 4 3-4"/><path d="M8 12h.2M16 12h.2" stroke-width="2.4"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M2 10 22 3l-5 18-7-7-8-4Zm8 4 7-6"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10 0 5-5-5-5m-4-3-3 16"/></symbol>
   </svg>
-
-  <a class="skip-link" href="#main">رفتن به محتوای اصلی</a>
-
-  <header class="site-header" id="top">
-    <div class="container header-inner">
-      <a class="brand" href="./" aria-label="صفحه اصلی NoraProxy">
-        <span class="brand-icon"><img src="./assets/nora-icon.jpg" alt="" width="42" height="42"></span>
-        <span class="brand-copy"><strong>NoraProxy</strong><small>کلاینت اندروید</small></span>
-      </a>
-      <nav class="desktop-nav" aria-label="منوی اصلی">
-        <a href="#features">امکانات</a>
-        <a href="#experience">محیط برنامه</a>
-        <a href="#steps">نحوه شروع</a>
-        <a href="#faq">سؤالات متداول</a>
-      </nav>
-      <div class="header-actions">
-        <a class="header-download" href="#download">
-          دانلود <svg class="icon"><use href="#i-arrow"/></svg>
-        </a>
-        <button hidden class="menu-toggle" type="button" aria-controls="mobile-menu" aria-expanded="false" aria-label="بازکردن منو">
-          <svg class="icon open-icon"><use href="#i-menu"/></svg>
-          <svg class="icon close-icon"><use href="#i-close"/></svg>
-        </button>
+  <a class="skip" href="#main">رفتن به محتوای اصلی</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="./" aria-label="خانهٔ نوراپروکسی"><img src="./assets/nora-icon.jpg" width="46" height="46" alt=""><bdi>NoraProxy</bdi></a>
+      <nav class="desktop" aria-label="ناوبری اصلی"><a href="#features">امکانات</a><a href="#experience">محیط برنامه</a><a href="#steps">راهنمای نصب</a><a href="#faq">سؤالات متداول</a></nav>
+      <div class="actions">
+        <a class="github" href="https://github.com/hazhanhasani/noraproxy" aria-label="گیت‌هاب نوراپروکسی"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg></a>
+        <a class="header-download" href="#download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> دریافت برنامه</a>
+        <button hidden class="menu-toggle" type="button" aria-controls="mobile-menu" aria-expanded="false" aria-label="بازکردن منو"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg> <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
     </div>
-    <nav class="mobile-nav" id="mobile-menu" aria-label="منوی موبایل" hidden>
-      <a href="#features">امکانات</a>
-      <a href="#experience">محیط برنامه</a>
-      <a href="#steps">نحوه شروع</a>
-      <a href="#faq">سؤالات متداول</a>
-      <a href="#download">دانلود</a>
-    </nav>
+    <nav id="mobile-menu" class="wrap" aria-label="فهرست موبایل" hidden><a href="#features">امکانات</a><a href="#experience">محیط برنامه</a><a href="#steps">راهنمای نصب</a><a href="#faq">سؤالات متداول</a><a href="https://github.com/hazhanhasani/noraproxy"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> کد منبع</a></nav>
   </header>
-
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span> کلاینت متن‌باز اندروید</div>
-          <h1 id="hero-title">اشتراک‌های تو.<br><span class="gradient-text">اتصال به انتخاب تو.</span></h1>
-          <p class="hero-description">لینک اشتراک یا کانفیگت را وارد کن، لوکیشن دلخواهت را انتخاب کن و از همان‌جا وصل شو. همه در یک برنامهٔ فارسی برای اندروید.</p>
-          <div class="hero-buttons">
-            <a class="btn btn-primary" id="hero-download" href="https://github.com/hazhanhasani/noraproxy/releases/latest" target="_blank" rel="noopener noreferrer">
-              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> دانلود برای اندروید
-            </a>
-            <a class="btn btn-ghost" href="#steps">راهنمای نصب <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+      <div class="ribbons" aria-hidden="true"><svg viewBox="0 0 1500 750" fill="none" preserveAspectRatio="none"><defs><linearGradient id="horizon"><stop stop-color="#0082ff" stop-opacity=".16"/><stop offset=".22" stop-color="#1b74fb" stop-opacity=".70"/><stop offset=".51" stop-color="#3adfef" stop-opacity=".4"/><stop offset="1" stop-color="#1088e4" stop-opacity="0"/></linearGradient></defs><g stroke="url(#horizon)" stroke-width=".85"><path d="M-10 154C320 685 440 85 838 455S1320 655 1530 330"/><path d="M-10 163C320 679 440 104 838 460S1320 648 1530 338"/><path d="M-10 172C320 673 440 123 838 465S1320 641 1530 346"/><path d="M-10 181C320 667 440 142 838 470S1320 634 1530 354"/><path d="M-10 190C320 661 440 161 838 475S1320 627 1530 362"/><path d="M-10 199C320 655 440 180 838 480S1320 620 1530 370"/><path d="M-10 208C320 649 440 199 838 485S1320 613 1530 378"/><path d="M-10 217C320 643 440 218 838 490S1320 606 1530 386"/><path d="M-10 226C320 637 440 237 838 495S1320 599 1530 394"/><path d="M-10 235C320 631 440 256 838 500S1320 592 1530 402"/><path d="M-10 244C320 625 440 275 838 505S1320 585 1530 410"/><path d="M-10 253C320 619 440 294 838 510S1320 578 1530 418"/><path d="M-10 262C320 613 440 313 838 515S1320 571 1530 426"/><path d="M-10 271C320 607 440 332 838 520S1320 564 1530 434"/><path d="M-10 280C320 601 440 351 838 525S1320 557 1530 442"/><path d="M-10 289C320 595 440 370 838 530S1320 550 1530 450"/><path d="M-10 298C320 589 440 389 838 535S1320 543 1530 458"/><path d="M-10 307C320 583 440 408 838 540S1320 536 1530 466"/><path d="M-10 316C320 577 440 427 838 545S1320 529 1530 474"/><path d="M-10 325C320 571 440 446 838 550S1320 522 1530 482"/><path d="M-10 334C320 565 440 465 838 555S1320 515 1530 490"/><path d="M-10 343C320 559 440 484 838 560S1320 508 1530 498"/><path d="M-10 352C320 553 440 503 838 565S1320 501 1530 506"/><path d="M-10 361C320 547 440 522 838 570S1320 494 1530 514"/><path d="M-10 370C320 541 440 541 838 575S1320 487 1530 522"/><path d="M-10 379C320 535 440 560 838 580S1320 480 1530 530"/><path d="M-10 388C320 529 440 579 838 585S1320 473 1530 538"/><path d="M-10 397C320 523 440 598 838 590S1320 466 1530 546"/><path d="M-10 406C320 517 440 617 838 595S1320 459 1530 554"/><path d="M-10 415C320 511 440 636 838 600S1320 452 1530 562"/><path d="M-10 424C320 505 440 655 838 605S1320 445 1530 570"/><path d="M-10 433C320 499 440 674 838 610S1320 438 1530 578"/><path d="M-10 442C320 493 440 693 838 615S1320 431 1530 586"/><path d="M-10 451C320 487 440 712 838 620S1320 424 1530 594"/></g></svg></div>
+      <div class="wrap split">
+        <div class="intro">
+          <div class="tag"><i></i><span id="hero-release">نسخهٔ رسمی اندروید</span><em></em> رایگان و متن‌باز</div>
+          <h1 id="hero-title">اتصال هوشمند،<br><span>به سبک نورا</span></h1>
+          <p>اشتراک‌هایت را یک‌جا مدیریت کن، پینگ سرورها را ببین و با یک لمس به مسیر دلخواهت وصل شو.</p>
+          <div class="hero-actions">
+            <a class="btn primary" id="hero-download" href="#download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> دانلود برای اندروید</a>
+            <a class="btn ghost" href="#steps">راهنمای نصب <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></a>
           </div>
-          <p class="hero-release"><span class="release-signal" aria-hidden="true"></span><span id="hero-release">نسخهٔ رسمی از <bdi>GitHub Releases</bdi></span></p>
+          <div class="compat"><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg> اندروید ۷ به بالا <i></i> نیازمند اشتراک یا کانفیگ شخصی</div>
         </div>
-
-        <figure class="hero-visual" id="experience">
-          <div class="preview-card">
-            <div class="preview-head">
-              <span class="preview-brand"><img src="./assets/nora-icon.jpg" alt="" width="44" height="44"><bdi>NoraProxy</bdi></span>
-              <span class="preview-label">نمای برنامه</span>
+        <div id="experience" class="showcase" role="group" aria-label="پیش‌نمایش تعاملی نورا با اطلاعات نمونه">
+          <div class="rings" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="device">
+            <div class="glass">
+              <div class="system" dir="ltr" aria-hidden="true"><b>09:41</b><i></i><span><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg> <u></u></span></div>
+              <div class="app-head"><img src="./assets/nora-icon.jpg" width="46" height="46" alt=""><bdi>NoraProxy</bdi> <span><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg> <svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg></span></div>
+              <div class="screen" id="preview-home">
+                <div class="connect">
+                  <div class="state"><span><small>● ‌ Wi-Fi</small><strong>سرویس روشن است</strong><bdi>۰۰:۲۴:۳۸</bdi></span>
+                    <svg class="orb" viewBox="0 0 140 140" aria-hidden="true">
+                      <defs>
+                        <radialGradient id="ocean" cx=".23" cy=".2" r=".92"><stop stop-color="#189da5"/><stop offset=".68" stop-color="#084271"/><stop offset="1" stop-color="#031d4d"/></radialGradient>
+                        <clipPath id="disc"><circle cx="70" cy="70" r="49"/></clipPath>
+                      </defs>
+                      <circle cx="70" cy="70" r="62" fill="none" stroke="#52dbfe" opacity=".23"/>
+                      <circle cx="70" cy="70" r="49" fill="url(#ocean)" stroke="#59ffeb"/>
+                      <g clip-path="url(#disc)" stroke="#59ffeb" fill="none" stroke-width=".8" opacity=".58" transform="rotate(-23 70 70)">
+                        <ellipse cx="70" cy="70" rx="18" ry="49"/><ellipse cx="70" cy="70" rx="36" ry="49"/>
+                        <path d="M70 21v98M21 70h98M22 50Q70 64 118 50M22 90Q70 76 118 90M28 34Q70 47 112 34M28 106Q70 93 112 106"/>
+                      </g>
+                      <path d="M24 63C-16 128 55 133 127 48Q145 18 106 29" stroke="#61f7da" stroke-width="1.7" fill="none"/>
+                      <path d="M30 71Q44 40 65 43Q87 44 95 78L68 103Q58 75 30 71L95 78L106 46" fill="none" stroke="#c1ffff" stroke-width="1.4"/>
+                      <g stroke="#48fcdc88" stroke-width="5" fill="#fff"><circle cx="30" cy="71" r="5"/><circle cx="65" cy="43" r="5"/><circle cx="95" cy="78" r="6"/><circle cx="68" cy="103" r="5"/><circle cx="106" cy="46" r="4"/></g>
+                      <g class="satellite"><circle cx="132" cy="70" r="3" fill="#83ffef"/></g>
+                    </svg>
+                  </div>
+                  <div class="power"><i><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg></i>قطع اتصال <bdi>‹‹‹</bdi></div>
+                </div>
+                <div class="mini server"><i class="flag"></i><div><small>مسیر فعال</small><strong>آلمان</strong></div><bdi dir="ltr">34 ms <svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg></bdi></div>
+                <div class="mini graph"><div><strong>کیفیت مسیر فعال</strong><span>سنجش</span></div>
+                  <svg viewBox="0 0 220 50" aria-hidden="true">
+                    <defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#4df0d8" stop-opacity=".35"/><stop offset="1" stop-color="#4df0d8" stop-opacity="0"/></linearGradient></defs>
+                    <path d="M0 10h220M0 25h220M0 40h220" stroke="#597386" stroke-dasharray="2 5" opacity=".6"/>
+                    <path d="M0 30 20 24 40 32 60 17 80 20 100 8 120 31 140 20 160 23 180 12 200 26 218 19V50H0" fill="url(#fill)"/>
+                    <path class="trace" d="M0 30 20 24 40 32 60 17 80 20 100 8 120 31 140 20 160 23 180 12 200 26 218 19" fill="none" stroke="#63f5d6" stroke-width="2.4" stroke-linejoin="round"/>
+                  </svg>
+                  <small>۱۲ پاسخ ‌ · ‌ نوسان ۴ میلی‌ثانیه</small>
+                </div>
+              </div>
+              <div class="screen" id="preview-locations" hidden>
+                <h3>لوکیشن‌ها</h3><div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg> <strong>کیفیت سرورهای گروه</strong></div>
+                <div class="mini server"><i class="flag"></i><strong>آلمان</strong><bdi dir="ltr">34 ms <svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg></bdi></div>
+                <div class="mini server"><i class="flag nl"></i><strong>هلند</strong><bdi dir="ltr">58 ms <svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg></bdi></div>
+                <div class="mini server"><i class="flag fr"></i><strong>فرانسه</strong><bdi dir="ltr">72 ms <svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg></bdi></div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> انتخاب خودکار</div>
+              </div>
+              <div class="screen" id="preview-groups" hidden>
+                <h3>اشتراک‌ها</h3><div class="power"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg> افزودن اشتراک یا کانفیگ</div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> <div><strong>اشتراک اصلی</strong><small>۳ کانفیگ ‌ · ‌ انتخاب‌شده</small></div></div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg> <div><strong>کانفیگ‌های شخصی</strong><small>۲ کانفیگ</small></div></div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg> <div><strong>حجم باقی‌مانده</strong><small>۱۶ گیگابایت از ۲۰ گیگابایت</small></div></div>
+              </div>
+              <div class="screen" id="preview-settings" hidden>
+                <h3>تنظیمات</h3><div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> اتصال هوشمند</div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> حریم خصوصی</div><div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg> مرکز گزارش‌ها</div>
+                <div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> مدیریت پیشرفته</div><div class="mini"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg> به‌روزرسانی برنامه</div>
+              </div>
+              <div class="tabs" aria-label="بخش‌های پیش‌نمایش" role="group">
+                <button aria-pressed="true" aria-controls="preview-home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg> خانه</button>
+                <button aria-pressed="false" aria-controls="preview-locations"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> لوکیشن‌ها</button>
+                <button aria-pressed="false" aria-controls="preview-groups"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg> اشتراک</button>
+                <button aria-pressed="false" aria-controls="preview-settings"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> تنظیمات</button>
+              </div>
             </div>
-            <div class="preview-connect">
-              <div class="preview-power"><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg></div>
-              <strong>آمادهٔ اتصال</strong>
-              <span>یک لوکیشن انتخاب کن یا انتخاب را به نورا بسپار.</span>
-            </div>
-            <div class="preview-row"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><strong>لوکیشن</strong><span>انتخاب خودکار</span></div>
-            <div class="preview-row"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><strong>اشتراک‌ها</strong><span>گروه‌های من</span></div>
           </div>
-          <figcaption>نمای شماتیک از قابلیت‌های برنامه</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section class="section feature-section" id="features">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-kicker">امکانات</span>
-          <h2>اشتراک و اتصال، <span class="accent">یک‌جا</span></h2>
-          <p>از واردکردن اولین کانفیگ تا جابه‌جایی بین گروه‌ها، همه از داخل برنامه.</p>
-        </div>
-        <div class="features-grid">
-          <article class="feature-card featured"><div class="feature-icon"><svg class="icon"><use href="#i-globe"/></svg></div><h3>انتخاب هوشمند لوکیشن</h3><p>سرورهای هم‌کشور در یک لوکیشن نمایش داده می‌شوند و انتخاب مسیر با تکیه بر نتایج سنجش اتصال انجام می‌شود.</p></article>
-          <article class="feature-card"><div class="feature-icon"><svg class="icon"><use href="#i-layers"/></svg></div><h3>چند گروه اشتراک</h3><p>برای هر اشتراک یک گروه مستقل بساز و بین گروه‌ها و سرورهایشان به‌سادگی جابه‌جا شو.</p></article>
-          <article class="feature-card"><div class="feature-icon"><svg class="icon"><use href="#i-qr"/></svg></div><h3>ورود QR و کانفیگ خام</h3><p>لینک‌های خام را وارد کن یا با دوربین و انتخاب تصویر از گالری، کد QR را بخوان.</p></article>
-          <article class="feature-card"><div class="feature-icon"><svg class="icon"><use href="#i-chart"/></svg></div><h3>حجم و اعتبار اشتراک</h3><p>وقتی ارائه‌دهنده اطلاعات لازم را ارسال کند، حجم باقی‌مانده و زمان انقضا را در اپ ببین.</p></article>
-          <article class="feature-card"><div class="feature-icon"><svg class="icon"><use href="#i-refresh"/></svg></div><h3>به‌روزرسانی درون برنامه</h3><p>نسخه جدید را از مسیر انتشار رسمی بررسی و دریافت کن؛ بدون نیاز به نصب کلاینت جداگانه.</p></article>
-          <article class="feature-card"><div class="feature-icon"><svg class="icon"><use href="#i-shield"/></svg></div><h3>موتور داخلی Xray</h3><p>اتصال VPN با موتور داخلی برنامه برقرار می‌شود؛ NoraProxy به نصب v2rayNG یا V2Box وابسته نیست.</p></article>
+          <div class="float latency" aria-hidden="true"><i><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg></i><div><small>پینگ مسیر</small><bdi dir="ltr">34 <span>ms</span></bdi></div></div>
+          <div class="float smart" aria-hidden="true"><i><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg></i>انتخاب هوشمند</div>
+          <div class="caption">پیش‌نمایش تعاملی با داده‌های نمونه</div>
         </div>
       </div>
     </section>
-
-    <section class="section steps-section" id="steps">
-      <div class="container split-section">
-        <div class="split-heading">
-          <span class="section-kicker">راهنمای نصب</span>
-          <h2>شروع اتصال،<br><span class="gradient-text">در سه قدم.</span></h2>
-          <p>بدون فرایند پیچیده؛ فقط نسخه رسمی را نصب کن و اشتراک خودت را اضافه کن.</p>
-          <a href="#download" class="text-link">آماده شروعی؟ دریافت NoraProxy <svg class="icon"><use href="#i-arrow"/></svg></a>
-        </div>
-        <ol class="steps-list">
-          <li><span class="step-number">۰۱</span><div><h3>اپ را دانلود و نصب کن</h3><p>فایل APK را از همین صفحه بگیر. اگر اندروید خواست، نصب از همین منبع را فقط برای این نصب مجاز کن.</p></div></li>
-          <li><span class="step-number">۰۲</span><div><h3>اشتراک یا کانفیگ را اضافه کن</h3><p>گروه موردنظرت را بساز و لینک اشتراک، کانفیگ خام یا QR را وارد کن.</p></div></li>
-          <li><span class="step-number">۰۳</span><div><h3>لوکیشن را انتخاب و وصل شو</h3><p>لوکیشن دلخواه یا انتخاب هوشمند را انتخاب کن و اتصال را از داخل اپ فعال کن.</p></div></li>
-        </ol>
+    <section class="wrap section" id="features" aria-labelledby="feature-title">
+      <div class="kicker">امکانات نورا</div>
+      <h2 id="feature-title">از افزودن اشتراک تا انتخاب مسیر</h2>
+      <div class="grid">
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg></i><h3>انتخاب هوشمند سرور</h3><p>پینگ و پایداری مسیرها را مقایسه کن. انتخاب را به نورا بسپار یا کشور و سرور را خودت مشخص کن.</p></article>
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg></i><h3>چند اشتراک در یک‌جا</h3><p>برای هر اشتراک یک گروه بساز. حجم و تاریخ انقضا را در صورت اعلام سرویس‌دهنده ببین.</p></article>
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg></i><h3>ورود با لینک، فایل یا QR</h3><p>لینک را بچسبان، فایل متنی را باز کن یا کد QR را با دوربین یا از گالری بخوان.</p></article>
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg></i><h3>سنجش کیفیت اتصال</h3><p>نمودار ۱۲ سنجش اخیر مسیر فعال را ببین و پاسخ هر سرویس را در عیب‌یابی بررسی کن.</p></article>
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></i><h3>کنترل گزارش‌ها</h3><p>ارسال گزارش خطا به انتخاب توست. گزارش اتصال را پیش از کپی روی گوشی بخوان.</p></article>
+        <article><i><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></i><h3>به‌روزرسانی درون برنامه</h3><p>نسخهٔ تازه را داخل نورا دریافت کن. برنامه پیش از درخواست تأیید نصب از اندروید، امضای فایل را بررسی می‌کند.</p></article>
       </div>
     </section>
-
-    <section class="section download-section" id="download">
-      <div class="container">
-        <div class="download-panel">
-          <div class="download-glow" aria-hidden="true"></div>
-          <div class="download-copy">
-            <span class="section-kicker">گیت‌هاب · نسخهٔ پایدار</span>
-            <h2>آخرین نسخهٔ رسمی</h2>
-            <p>آخرین نسخه رسمی NoraProxy برای اندروید را از GitHub دریافت کن.</p>
-            <div class="release-info" aria-live="polite">
-              <span><span class="release-signal"></span> <strong id="release-version">آخرین نسخه پایدار</strong></span>
-              <span id="release-size">انتشار رسمی GitHub</span>
-              <span id="release-date"></span>
-            </div>
-            <div class="download-buttons">
-              <a id="release-download" class="btn btn-light" href="https://github.com/hazhanhasani/noraproxy/releases/latest" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-download"/></svg> دانلود فایل APK <svg class="icon arrow-icon"><use href="#i-arrow"/></svg></a>
-              <a class="btn btn-outline" href="https://github.com/hazhanhasani/noraproxy/releases/latest" target="_blank" rel="noopener noreferrer">جزئیات نسخه</a>
-            </div>
-            <p class="release-note" id="release-note"><svg class="icon"><use href="#i-shield"/></svg> برای اتصال به اشتراک یا کانفیگ معتبر نیاز داری.</p>
-          </div>
-          <div class="download-symbol" aria-hidden="true"><span>N</span><div class="symbol-ring ring-1"></div><div class="symbol-ring ring-2"></div></div>
-        </div>
+    <section class="wrap section download" id="download" aria-labelledby="download-title">
+      <div>
+        <div class="kicker">دانلود مستقیم از گیت‌هاب</div>
+        <h2 id="download-title">نورا برای اندروید</h2>
+        <p>اگر معماری گوشی را می‌دانی، بستهٔ مخصوص آن را بگیر. اگر مطمئن نیستی، نسخهٔ جامع را انتخاب کن.</p>
+        <a class="text-link" href="https://github.com/hazhanhasani/noraproxy/releases/latest">همهٔ فایل‌های انتشار <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="release">
+        <div class="release-meta" role="status"><strong id="release-version">آخرین نسخهٔ پایدار</strong><small id="release-date"></small></div>
+        <label id="package-field" hidden>بستهٔ نصب
+          <select id="package" dir="rtl"></select>
+        </label>
+        <a id="release-download" class="btn primary" href="https://github.com/hazhanhasani/noraproxy/releases/latest"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> <span id="file-label">مشاهدهٔ نسخهٔ رسمی</span><span id="release-size"></span></a>
+        <div id="release-note" aria-live="polite">اندروید ۷ یا بالاتر</div>
+        <details id="release-changes" hidden><summary>تغییرات این نسخه <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p dir="auto"></p></details>
       </div>
     </section>
-
-    <section class="section faq-section" id="faq">
-      <div class="container faq-grid">
-        <div class="faq-heading"><span class="section-kicker">راهنما</span><h2>سؤال‌هایی که<br>ممکن است داشته باشی</h2><p>پاسخ‌های کوتاه و روشن درباره استفاده از NoraProxy.</p></div>
-        <div class="faq-list">
-          <details><summary>آیا NoraProxy خودش اشتراک VPN می‌دهد؟ <svg class="icon"><use href="#i-chevron"/></svg></summary><p>NoraProxy یک کلاینت VPN است. برای اتصال به لینک اشتراک یا کانفیگ معتبر از سرویس‌دهنده خودتان نیاز دارید.</p></details>
-          <details><summary>آیا می‌توانم چند اشتراک داشته باشم؟ <svg class="icon"><use href="#i-chevron"/></svg></summary><p>بله. می‌توانید گروه‌های جدا بسازید، بین آن‌ها جابه‌جا شوید و سرورهای هر گروه را مستقل مدیریت کنید.</p></details>
-          <details><summary>چرا حجم یا زمان باقی‌مانده گاهی نامشخص است؟ <svg class="icon"><use href="#i-chevron"/></svg></summary><p>این اطلاعات فقط وقتی نمایش داده می‌شود که ارائه‌دهنده اشتراک، داده معتبر حجم یا انقضا ارسال کند. کانفیگ خام معمولاً این اطلاعات را ندارد.</p></details>
-          <details><summary>آیا به v2rayNG یا اپ دیگری نیاز دارم؟ <svg class="icon"><use href="#i-chevron"/></svg></summary><p>خیر. NoraProxy موتور Xray و اتصال VPN داخلی دارد و برای برقراری اتصال به نصب کلاینت جداگانه نیاز نیست.</p></details>
-          <details><summary>چطور از نسخه‌های جدید مطلع شوم؟ <svg class="icon"><use href="#i-chevron"/></svg></summary><p>بخش به‌روزرسانی داخل برنامه، GitHub Releases و کانال رسمی تلگرام NoraProxy را دنبال کنید.</p></details>
-        </div>
-      </div>
+    <section class="wrap section two" id="steps" aria-labelledby="step-title">
+      <div><div class="kicker">راهنمای نصب</div><h2 id="step-title">سه قدم تا اتصال</h2><p>نورا موتور داخلی Xray دارد. برای شروع، یک اشتراک یا کانفیگ معتبر آماده کن.</p></div>
+      <ol>
+        <li><i>۰۱</i><div><h3>فایل APK را نصب کن</h3><p>فایل رسمی را باز کن. اگر اندروید اجازه خواست، نصب از این منبع را فقط برای همین نصب فعال کن.</p></div></li>
+        <li><i>۰۲</i><div><h3>اشتراکت را اضافه کن</h3><p>در خانه «افزودن اشتراک» را بزن و لینک، فایل یا کد QR شخصی‌ات را وارد کن.</p></div></li>
+        <li><i>۰۳</i><div><h3>مسیر را انتخاب کن</h3><p>در لوکیشن‌ها یک کشور یا انتخاب خودکار را بزن. از خانه وصل شو و درخواست VPN اندروید را تأیید کن.</p></div></li>
+      </ol>
     </section>
-
-    <section class="community-section">
-      <div class="container community-inner"><div><div class="eyebrow community-eyebrow">کانال رسمی</div><h2>خبر نسخه‌های تازه</h2><p>خبرهای توسعه، تغییرات نسخه‌ها و لینک‌های رسمی دانلود در کانال NoraProxy.</p></div><a class="btn btn-community" href="https://t.me/noraproxy" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-message"/></svg> عضویت در کانال تلگرام <svg class="icon arrow-icon"><use href="#i-arrow"/></svg></a></div>
+    <section class="wrap section two" id="faq" aria-labelledby="faq-title">
+      <div><div class="kicker">راهنمای استفاده</div><h2 id="faq-title">پرسش‌های متداول</h2>
+        <a class="text-link" href="https://t.me/noraproxy"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg> کانال رسمی تلگرام <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+      <div>
+        <details><summary>آیا نورا اشتراک رایگان می‌دهد؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>خود برنامه رایگان است. برای اتصال باید اشتراک یا کانفیگ را از سرویس‌دهندهٔ خودت بگیری.</p></details>
+        <details><summary>کدام بستهٔ نصب مناسب گوشی من است؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>بستهٔ جامع هر چهار معماری را دارد. بسته‌های کوچک‌تر همان امکانات را برای پردازندهٔ مشخصی دارند. معماری پردازنده را از مشخصات دستگاه بررسی کن.</p></details>
+        <details><summary>آیا به برنامهٔ دیگری نیاز دارم؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>خیر. موتور اتصال Xray داخل نوراست و به نصب کلاینت دیگری نیاز نداری.</p></details>
+        <details><summary>چطور چند اشتراک را مدیریت کنم؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>هر لینک را از بخش اشتراک اضافه کن. برای جابه‌جایی، روی گروه مورد نظر بزن. حجم و اعتبار تنها با اطلاعات معتبر ارائه‌دهنده نمایش داده می‌شوند.</p></details>
+        <details><summary>گزارش اختیاری شامل چه اطلاعاتی است؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>با رضایت تو، نوع و تعداد خطاها، نسخهٔ برنامه، سطح API اندروید و رسید تصادفی روزانه ارسال می‌شوند. متن کانفیگ و لینک اشتراک وارد صف گزارش نمی‌شوند. <a href="https://github.com/hazhanhasani/noraproxy/blob/main/docs/PRIVACY.md">جزئیات حریم خصوصی</a></p></details>
+        <details><summary>چطور نسخهٔ تازه را بگیرم؟ <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary><p>در تنظیمات «به‌روزرسانی برنامه» را باز کن یا از <a href="#download">بخش دانلود</a> نسخهٔ رسمی را بگیر.</p></details>
+      </div>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="container footer-content"><div class="footer-main"><a href="./" class="brand footer-brand"><span class="brand-icon"><img src="./assets/nora-icon.jpg" alt="" width="38" height="38"></span><span class="brand-copy"><strong>NoraProxy</strong><small>کلاینت اندروید</small></span></a><p>تجربه‌ای تازه برای مدیریت اشتراک و اتصال هوشمند در اندروید.</p></div><div class="footer-links"><a href="#features">امکانات</a><a href="#download">دانلود</a><a href="https://github.com/hazhanhasani/noraproxy" target="_blank" rel="noopener noreferrer">کد منبع <svg class="icon"><use href="#i-arrow"/></svg></a><a href="https://t.me/noraproxy" target="_blank" rel="noopener noreferrer">تلگرام <svg class="icon"><use href="#i-arrow"/></svg></a></div></div>
-    <div class="container footer-bottom"><span>© <span id="year">۲۰۲۶</span> NoraProxy · ساخته‌شده برای اندروید</span><span>مبتنی بر پروژه متن‌باز v2rayNG و موتور Xray · <a href="https://github.com/hazhanhasani/noraproxy/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0</a></span></div>
+  <footer class="wrap"><a class="brand" href="./"><img src="./assets/nora-icon.jpg" width="46" height="46" alt=""><bdi>NoraProxy</bdi></a><span>© <span id="year">۲۰۲۶</span> ‌ · ‌ مبتنی بر <bdi>v2rayNG</bdi> و <bdi>Xray</bdi></span>
+    <nav aria-label="پیوندهای تکمیلی"><a href="https://github.com/hazhanhasani/noraproxy"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> گیت‌هاب</a><a href="https://github.com/hazhanhasani/noraproxy/blob/main/LICENSE">GPL-3.0</a><a href="https://t.me/noraproxy"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg> تلگرام</a></nav>
   </footer>
 </body>
 </html>
