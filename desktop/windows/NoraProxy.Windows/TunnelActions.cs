@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         HeaderStatus.Text = TunnelState.Text = state;
         TunnelInfo.Text = detail;
+        RefreshHomeAction();
     }
 
     private bool CanChangeProfile()
@@ -40,7 +41,7 @@ public partial class MainWindow
         _selected = profile;
         SelectedTitle.Text = profile?.DisplayName ?? "بدون لوکیشن";
         SelectedKind.Text = profile?.Kind ?? "مسیر انتخاب‌نشده";
-        ConnectButton.IsEnabled = profile?.CanTunnel == true;
+
         Present("خاموش", profile?.Kind switch {
             "ssh" => "پروکسی محلی SOCKS5 و انتقال پورت SSH",
             "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
@@ -54,6 +55,19 @@ public partial class MainWindow
         if (sender is not Button { Tag: SubscriptionEntry { CanTunnel: true } entry } || !CanChangeProfile()) return;
         SelectProfile(entry);
         ShowPage(HomePage);
+    }
+
+    private void RefreshHomeAction()
+    {
+        ConnectButton.Content = _session is not null ? "قطع اتصال" : _selected is not null ? "اتصال" :
+            Entries.Count == 0 ? "افزودن اشتراک" : "انتخاب لوکیشن";
+    }
+
+    private void HomeAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_session is not null || _selected is not null) { Toggle_Click(sender, e); return; }
+        ShowPage(Entries.Count == 0 ? SubscriptionsPage : LocationsPage);
+        if (Entries.Count == 0) ImportInput.Focus();
     }
 
     private void StopTunnel()
@@ -89,6 +103,7 @@ public partial class MainWindow
         {
             _session = null;
             ConnectButton.IsEnabled = true;
+            RefreshHomeAction();
             if (_closeAfterStop) Close();
         }
     }
