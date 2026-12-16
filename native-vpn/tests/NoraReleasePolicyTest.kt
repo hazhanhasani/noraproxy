@@ -20,6 +20,17 @@ class NoraReleasePolicyTest {
         assertEquals(emptyList<String>(), NoraReleasePolicy.changes(all, "0.2.11", "0.2.11"))
     }
 
+    @Test fun findVersionOrFeatureFromEitherKeyboard() {
+        val notes = NoraReleasePolicy.searchKey("v0.2.44 به‌روزرسانی کانفیگ DNS")
+        fun search(query: String) = NoraReleasePolicy.matches("0.2.44", notes, NoraReleasePolicy.searchKey(query))
+        assertTrue(search("۰٫۲٫۴۴"))
+        assertTrue(search("v٠.٢.٤٤"))
+        assertFalse(search("0.2.4"))
+        assertTrue(search("به روز رسانی"))
+        assertTrue(search("كانفيگ"))
+        assertTrue(search("dns"))
+    }
+
     @Test fun preferNativeButRetainLegacyFallback() {
         val full = "NoraProxy-0.2.44.apk"
         for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")) {

@@ -16,7 +16,12 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch("emulator-[0-9
 
 
 def adb(*args, binary=False):
-    data = subprocess.check_output(["adb", "-s", SERIAL, *args], timeout=70)
+    try:
+        data = subprocess.check_output(["adb", "-s", SERIAL, *args], timeout=70)
+    except subprocess.CalledProcessError as error:
+        if not binary:
+            print(error.output.decode(errors="replace")[-1200:])
+        raise
     return data if binary else data.decode().strip()
 
 
@@ -33,8 +38,11 @@ def screen():
     else:
         raise AssertionError("Android did not return a view hierarchy")
     nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
-    return [(n.get("text") or n.get("content-desc", ""), n.get("bounds"))
-            for n in nodes.iter("node") if n.get("package") == APP]
+    def label(node):
+        if node.get("class") == "android.widget.EditText":
+            return "android.widget.EditText"
+        return node.get("text") or node.get("content-desc", "")
+    return [(label(n), n.get("bounds")) for n in nodes.iter("node") if n.get("package") == APP]
 
 
 def find(text, tap=False):
@@ -52,8 +60,12 @@ def find(text, tap=False):
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-        "-c", "android.intent.category.LAUNCHER", "-p", APP)
+    # The application ID is Nora's but the activity retains its upstream namespace.
+    component = APP + "/com.v2ray.ang.ui.mobile.main.MainActivity"
+    result = adb("shell", "am", "start", "-W", "-n", component,
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+    if "Error:" in result:
+        raise AssertionError(result)
     time.sleep(3)
 
 
@@ -113,18 +125,36 @@ def run():
     find("تاریخچهٔ تغییرات", tap=True)
     find("نسخهٔ")
     capture("07-history")
+    find("android.widget.EditText", tap=True)
+    adb("shell", "input", "text", "0.2.5")
+    find("شیائومی")
+    capture("08-history-filtered")
     # Test a truly fresh install separately. Only this test package is ever removed.
     adb("uninstall", APP)
+    # A narrow, dark phone exercises a second theme and the compact home.
+    adb("shell", "cmd", "uimode", "night", "yes")
+    adb("shell", "wm", "size", "840x1600")
     install()
     launch()
     decline_reports()
     nodes = find("افزودن اشتراک")
     assert not any("چه چیزی تغییر کرده" in label for label, _ in nodes)
-    print("Offline upgrade, navigation, history, relaunch and clean install passed.")
+    capture("09-compact-home")
+    find("افزودن اشتراک", tap=True)
+    find("افزودن اشتراک یا کانفیگ")
+    capture("10-compact-import")
+    print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
 
 
 try:
     run()
 except Exception:
     capture("diagnostic")
+    # Keep exception class and source locations only, without SDK messages or settings.
+    crash = adb("logcat", "-d", "-b", "crash", "-t", "100")
+    for line in crash.splitlines():
+        if "AndroidRuntime" in line:
+            match = re.search(r"(?:[a-zA-Z0-9_$.]+(?:Exception|Error)\b|at com\.v2ray\.ang\.[^ ]+)", line)
+            if match:
+                print(match[0][:220])
     raise

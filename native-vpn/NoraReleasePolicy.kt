@@ -26,6 +26,24 @@ internal object NoraReleasePolicy {
             .sortedByDescending { order(it) }
     }
 
+    fun searchKey(text: String): String = buildString {
+        for (c in text.lowercase()) when (c) {
+            in '۰'..'۹' -> append('0' + (c - '۰'))
+            in '٠'..'٩' -> append('0' + (c - '٠'))
+            '٫' -> append('.')
+            'ي', 'ى' -> append('ی')
+            'ك' -> append('ک')
+            'آ' -> append('ا')
+            in '\u064b'..'\u065f', '\u200c', 'ـ' -> Unit
+            else -> if (!c.isWhitespace()) append(c)
+        }
+    }
+
+    fun matches(version: String, key: String, query: String): Boolean {
+        val target = query.removePrefix("v")
+        return if (versionPattern.matches(target)) version == target else query in key
+    }
+
     // Only the preferred ABI is safe to assume; don't cross over to a translated ABI.
     // Older Nora updaters take the first NoraProxy-*.apk, so reserve that name for universal.
     fun packageNames(version: String, abis: List<String>): List<String> = buildList {

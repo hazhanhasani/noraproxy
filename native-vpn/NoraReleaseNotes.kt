@@ -21,7 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private data class Notes(val version: String, val lines: List<String>)
+private data class Notes(val version: String, val lines: List<String>) {
+    val searchKey = NoraReleasePolicy.searchKey("v$version " + lines.joinToString(" "))
+}
 private data class Library(val all: List<Notes>, val unread: List<Notes>)
 
 private const val SEEN = "last_acknowledged_version"
@@ -55,7 +57,16 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
     }
     val loaded = library ?: return
     if (!canDisplay || (!manual && (acknowledged || loaded.unread.isEmpty()))) return
-    val shown = if (manual) loaded.all else loaded.unread
+    var allVersions by rememberSaveable(manual) { mutableStateOf(manual) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(loaded, allVersions, query) {
+        val key = NoraReleasePolicy.searchKey(query)
+        when {
+            !allVersions -> loaded.unread
+            key.isEmpty() -> loaded.all
+            else -> loaded.all.filter { NoraReleasePolicy.matches(it.version, it.searchKey, key) }
+        }
+    }
     val close = {
         if (loaded.unread.isNotEmpty()) {
             app.getSharedPreferences("nora_updates", Context.MODE_PRIVATE).edit()
@@ -71,30 +82,42 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 NoraIconTile(R.drawable.ic_check_update_24dp, colors.primary)
-                Text(if (manual) "تاریخچهٔ تغییرات" else "چه چیزی تغییر کرده؟",
+                Text(if (allVersions) "تاریخچهٔ تغییرات" else "چه چیزی تغییر کرده؟",
                     style = MaterialTheme.typography.titleLarge)
             }
         },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp).noraEntrance(shown.firstOrNull()?.version),
+            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).noraEntrance(allVersions),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (shown.isEmpty()) item { Text("فهرست تغییرات در دسترس نیست.") }
-                shown.forEach { release ->
-                    item(key = release.version) {
-                        Text("نسخهٔ " + persianNumber(release.version.replace(".", "٫")),
-                            Modifier.semantics { heading() }, color = colors.primary,
-                            style = MaterialTheme.typography.titleMedium)
-                    }
-                    items(release.lines) { line ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Spacer(Modifier.padding(top = 8.dp).size(6.dp).background(colors.primary, CircleShape))
-                            Text(line, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                if (allVersions) NoraSearch(query, "جست‌وجوی نسخه یا قابلیت") { query = it }
+                key(allVersions, query) {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (shown.isEmpty()) item {
+                            Text(if (loaded.all.isEmpty()) "فهرست تغییرات در دسترس نیست."
+                                else "نسخه‌ای با این عبارت پیدا نشد.")
+                        }
+                        shown.forEach { release ->
+                            item(key = release.version) {
+                                Text("نسخهٔ " + persianNumber(release.version.replace(".", "٫")),
+                                    Modifier.semantics { heading() }, color = colors.primary,
+                                    style = MaterialTheme.typography.titleMedium)
+                            }
+                            items(release.lines) { line ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Spacer(Modifier.padding(top = 8.dp).size(6.dp).background(colors.primary, CircleShape))
+                                    Text(line, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = { Button(onClick = close) { Text(if (manual) "بستن" else "متوجه شدم") } }
+        dismissButton = {
+            if (!allVersions) TextButton(onClick = { allVersions = true }) { Text("همهٔ نسخه‌ها") }
+        },
+        confirmButton = { Button(onClick = close) { Text(if (allVersions) "بستن" else "متوجه شدم") } }
     )
 }
 
