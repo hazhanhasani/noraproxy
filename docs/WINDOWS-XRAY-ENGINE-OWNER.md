@@ -7,3 +7,11 @@ No elevation is initiated by this class. The public per-user installer and the C
 - Provision a verified helper and pinned Wintun in an installer-owned location which ordinary users cannot replace, including parent directories. Do not elevate arbitrary code, rely on PATH or trust only a hash read from a mutable runtime package. Bind the broker to the current user and process instance; no generic command endpoint.
 - Wire one verified session into the existing Windows coordinator. A start acknowledgement, adapter, route or ping alone is not proof of connection. Validate actual traffic on the intended interface and verify DNS/IPv6 and route/proxy ownership across shutdown, sleep and restart.
 - Keep VPN, system proxy and local proxy modes separate. Preserve existing Windows and Android user data. Do not change the public update channel in this branch.
+
+The Windows helper workflow also stages its **tested** build inputs locally on
+the runner, verifies the Wintun archive/digest and Authenticode chain, and
+publishes only a CI checksum manifest. Installer distribution of executables is
+not enabled by this step. Verify licenses and preserve their notices in the
+installer. An installer-supplied helper digest and a protected install location
+are both required before privileged launch; a mutable sidecar digest is not
+a substitute.

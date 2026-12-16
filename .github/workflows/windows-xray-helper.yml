@@ -119,3 +119,17 @@ jobs:
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/live_tunnel_windows.ps1' -RuntimeDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-test')
+
+      - name: Stage verified Windows x64 runtime after data-path tests
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/stage_runtime_windows.ps1' `
+             -BuiltRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-test') `
+             -StageDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-stage')
+      - name: Save reviewed runtime build manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Xray-Windows-x64-build-manifest
+          path: ${{ runner.temp }}/nora-xray-stage/runtime-build.sha256
+          if-no-files-found: error
+          retention-days: 7
