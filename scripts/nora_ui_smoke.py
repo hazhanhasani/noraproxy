@@ -101,6 +101,51 @@ def reveal_update():
     find("به‌روزرسانی برنامه", tap=True)
 
 
+def native_profile_check():
+    # Keep airplane mode on. This intentionally unusable loopback profile never receives VPN consent.
+    # No real keys, imported files, clipboard content, screenshots of secrets or server traffic.
+    import base64
+    import secrets
+    pin = base64.b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+    sample = "ssh://example:offline@127.0.0.1:2222?hostkey=SHA256:" + pin
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "wm", "size", "1080x2340")
+    for _ in range(2):
+        adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
+            "-a", "android.intent.action.SEND", "-t", "text/plain", "--es", "android.intent.extra.TEXT", sample)
+        find("وارد کردن", tap=True)
+        time.sleep(2)
+        find("انتخاب لوکیشن")
+        adb("shell", "am", "force-stop", APP)
+    launch()
+    find("انتخاب لوکیشن", tap=True)
+    nodes = find("SSH · ")
+    profiles = [label for label, _ in nodes if re.fullmatch(r"SSH · [0-9a-f]{6}", label)]
+    assert len(profiles) == 1, "Duplicate or missing profile after process recreation"
+    data = adb("exec-out", "run-as", APP, "cat", "no_backup/nora-tunnels.v1", binary=True)
+    assert len(data) > 28 and b"example:offline" not in data and pin.encode() not in data
+    find("انتخاب", tap=True)
+    def tap_exact(*labels):
+        for attempt in range(5):
+            for label, bounds in screen():
+                if label in labels:
+                    x, y, u, v = map(int, re.findall(r"\d+", bounds))
+                    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                    time.sleep(.8)
+                    return
+            time.sleep(.6)
+        raise AssertionError("Native power or confirmation control missing")
+    tap_exact("اتصال NoraProxy", "اتصال")
+    find("اتصال به SSH")
+    # Tap only the app's own confirmation. Deny Android's system prompt with Back.
+    tap_exact("اتصال")
+    time.sleep(2)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    nodes = find("مجوز اتصال صادر نشد")
+    assert not any("سرویس روشن است" in label for label, _ in nodes)
+    print("Native share, duplicate, encrypted vault, process recreation and denied VPN permission passed.")
+
+
 def run():
     # Wait until Android's initial setup finishes changing display and radio settings.
     time.sleep(6)
@@ -168,6 +213,7 @@ def run():
     find("افزودن اشتراک یا کانفیگ")
     capture("10-compact-import")
     print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
+    native_profile_check()
 
 
 try:

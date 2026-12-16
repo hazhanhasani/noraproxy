@@ -103,8 +103,8 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
     }
 
     override fun close() {
-        runCatching { socket?.close() }
-        runCatching { session?.disconnect() }
-        runCatching { client.removeAllIdentity() }
+        try { socket?.close() } catch (_: Exception) { }
+        try { session?.disconnect() } catch (_: Exception) { }
+        try { client.removeAllIdentity() } catch (_: Exception) { }
     }
 }

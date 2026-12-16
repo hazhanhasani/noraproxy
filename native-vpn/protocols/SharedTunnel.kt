@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 /** Hand off only in memory. A share must never grant consent to save or start a profile. */
 internal object SharedTunnel {
     class Incoming(val text: String)
+    val attachment = MutableStateFlow<OpenAttachment?>(null)
     val pending = MutableStateFlow<Incoming?>(null)
 
     suspend fun read(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {

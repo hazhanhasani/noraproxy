@@ -92,6 +92,20 @@ class NativeTunnelTest {
         bad(vpn.replace(block, "not a certificate"))
     }
 
+    @Test fun externalReferencesRequireExplicitDocumentSelection() {
+        val source = "client\nca ca.crt\ntls-auth ta.key 1"
+        val first = requireNotNull(OpenAttachment.next(source))
+        assertEquals("ca.crt", first.fileName)
+        assertThrows(ProfileError::class.java) { first.inline("</ca>\nup x") }
+        val second = requireNotNull(OpenAttachment.next(first.inline("fixture")))
+        assertEquals("tls-auth", second.kind)
+        val result = second.inline("material")
+        assertTrue("key-direction 1" in result)
+        assertNull(OpenAttachment.next(result))
+        assertNull(OpenAttachment.next("client\nkey ../../other"))
+        assertNull(OpenAttachment.next("client\n<key>\ncert x.crt\n</key>"))
+    }
+
     @Test fun boundedInputDuplicateAndCipher() {
         assertThrows(ProfileError::class.java) { TunnelProfiles.read(ByteArray(65537).inputStream()) }
         assertThrows(Exception::class.java) { TunnelProfiles.read(byteArrayOf(-1).inputStream()) }

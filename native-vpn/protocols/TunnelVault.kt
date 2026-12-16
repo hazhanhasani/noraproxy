@@ -85,7 +85,7 @@ internal object TunnelVault {
         if (spec is SshSpec && spec.key != null) SshSession.checkKey(spec)
         val data = read(context)
         if (id != null) {
-            checkProfile(NativeSession.state.value.id != id && data.any { it.row.id == id }, "ابتدا اتصال را قطع کنید")
+            checkProfile(NativeSession.state.value.let { !it.active || it.id != id } && data.any { it.row.id == id }, "ابتدا اتصال را قطع کنید")
         }
         val uid = id ?: UUID.randomUUID().toString()
         val title = name?.trim() ?: (spec.kind.label + " · " + uid.take(6))
@@ -97,7 +97,7 @@ internal object TunnelVault {
     }
 
     @Synchronized fun delete(context: Context, id: String) {
-        checkProfile(NativeSession.state.value.id != id, "ابتدا اتصال را قطع کنید")
+        checkProfile(NativeSession.state.value.let { !it.active || it.id != id }, "ابتدا اتصال را قطع کنید")
         commit(context, read(context).filterNot { it.row.id == id })
     }
 }

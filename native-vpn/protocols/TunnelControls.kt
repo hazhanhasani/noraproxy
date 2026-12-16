@@ -98,6 +98,38 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
         catch (_: Exception) { awaiting = false; NativeSession.denied(Failure.PERMISSION) }
     }
     val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+    val attachment by SharedTunnel.attachment.collectAsStateWithLifecycle()
+    val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val reference = SharedTunnel.attachment.value
+        if (uri == null) SharedTunnel.attachment.value = null
+        else if (reference != null) scope.launch {
+            try {
+                val value = SharedTunnel.read(context, uri) ?: throw ProfileError("فایل پیوست معتبر نیست")
+                val next = withContext(Dispatchers.IO) {
+                    val text = reference.inline(value)
+                    OpenAttachment.next(text).also { more ->
+                        if (more == null) TunnelVault.save(context, text)
+                    }
+                }
+                SharedTunnel.attachment.value = next
+                if (next == null) message("پروفایل OpenVPN در لوکیشن‌ها ذخیره شد")
+            } catch (e: ProfileError) {
+                SharedTunnel.attachment.value = null
+                message(e.hint)
+            } catch (_: Exception) {
+                SharedTunnel.attachment.value = null
+                message(Failure.VAULT.messageFa)
+            }
+        }
+    }
+    attachment?.let { ref ->
+        AlertDialog(onDismissRequest = { SharedTunnel.attachment.value = null }, properties = secure,
+            title = { Text("پیوست OpenVPN") },
+            text = { Text("فقط برای پروفایل مورد اعتماد، فایل " + ref.fileName + " از نوع " + ref.kind +
+                " را انتخاب کنید. محتوای فایل در پروفایل ذخیره می‌شود.") },
+            confirmButton = { TextButton(onClick = { openDocument.launch(arrayOf("*/*")) }) { Text("انتخاب فایل") } },
+            dismissButton = { TextButton(onClick = { SharedTunnel.attachment.value = null }) { Text("لغو") } })
+    }
     controls.confirming?.let { row ->
         var info by remember(row.id) { mutableStateOf<String?>(null) }
         LaunchedEffect(row.id) {
@@ -105,7 +137,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
                 info = withContext(Dispatchers.IO) {
                     when (val spec = TunnelProfiles.parse(TunnelVault.get(context, row.id).body)) {
                         is WireSpec -> "اتصال پس از تأیید تبادل کلید با همهٔ همتاها نمایش داده می‌شود. در صورت نیاز ترافیک ارسال کنید."
-                        is OpenSpec -> "برای اتصال، کانفیگ و کلیدها به برنامه OpenVPN for Android نصب‌شده از F-Droid فرستاده می‌شود. مدیریت مجوز و اتصال با آن برنامه است." +
+                        is OpenSpec -> "برای اتصال، کانفیگ و کلیدها به برنامه OpenVPN for Android نصب‌شده از F-Droid فرستاده می‌شود. مدیریت مجوز و اتصال با آن برنامه است. یک نسخه موقت از پروفایل با سیاست ذخیره‌سازی همان برنامه نگهداری می‌شود." +
                             if (spec.advisory.isEmpty()) "" else "\nگزینه‌های نادیده‌گرفته‌شده توسط آن برنامه\n" + spec.advisory.joinToString()
                         is SshSpec -> buildString {
                             append("تونل TCP و DNS از طریق SSH. سایر ترافیک UDP عبور نمی‌کند. اثر انگشت را با مدیر سرور بررسی کنید.\n")

@@ -116,6 +116,8 @@ internal class NoraTunnelService : VpnService() {
             .addAction(Notification.Action.Builder(null, "قطع اتصال", stop).build()).build()
     }
 
+    // ATOMIC guarantees the finally block releases the lease even on immediate cancellation.
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == NativeSession.STOP) {
             stopCurrent()
@@ -150,7 +152,7 @@ internal class NoraTunnelService : VpnService() {
             catch (_: Exception) { failure = Failure.ENGINE }
             catch (_: LinkageError) { failure = Failure.ENGINE }
             finally {
-                runCatching { cm.unregisterNetworkCallback(callback) }
+                try { cm.unregisterNetworkCallback(callback) } catch (_: IllegalArgumentException) { }
                 lease.release()
                 withContext(NonCancellable + Dispatchers.Main) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -229,6 +231,7 @@ internal class NoraTunnelService : VpnService() {
             catch (_: Exception) { Failure.ENGINE }
             finally {
                 withContext(NonCancellable) {
+                    if (NativeSession.state.value.online) show(id, spec, Stage.RECOVERING)
                     try { engine.stop() } catch (_: Exception) { throw TunnelFailure(Failure.STOP) }
                 }
             }

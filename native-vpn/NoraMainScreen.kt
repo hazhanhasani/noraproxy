@@ -196,7 +196,10 @@ fun MainScreen(
     val appState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val tunnelRows by TunnelVault.rows.collectAsStateWithLifecycle()
     val tunnel by NativeSession.state.collectAsStateWithLifecycle()
-    val tunnelControls = remember { TunnelControls() }
+    val tunnelControls = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<TunnelControls, String>(
+        save = { it.selection.orEmpty() },
+        restore = { id -> TunnelControls().apply { selection = id.takeIf(String::isNotBlank) } }
+    )) { TunnelControls() }
     TunnelDialogs(tunnelControls, tunnel, tunnelRows)
     val nativeRow = if (appState.isRunning) null else tunnelRows.firstOrNull {
         it.id == (if (tunnel.active) tunnel.id else tunnelControls.selection)
@@ -1221,7 +1224,7 @@ fun MainScreen(
                         onOpenDiagnostics = { showDiagnostics = true },
                         waiting = powerPending || adShowing || groupSwitchBusy || groupBusy,
                         loadingRoutes = nativeRow == null && routesLoading && !appState.isRunning,
-                        hasUsableRoutes = nativeRow != null || launchableRoutes.isNotEmpty(),
+                        hasUsableRoutes = tunnelRows.isNotEmpty() || launchableRoutes.isNotEmpty(),
                         routeMode = nativeRow?.kind?.label ?: when {
                             manualRoutePinned -> "انتخاب دستی"
                             selectedCountry != null -> "انتخاب کشور"

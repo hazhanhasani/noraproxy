@@ -131,8 +131,8 @@ internal class SshBridge(private val ssh: SshSession, private val dns: String) :
     }
 
     override fun close() {
-        runCatching { listener.close() }
-        clients.forEach { runCatching { it.close() } }
+        try { listener.close() } catch (_: Exception) { }
+        clients.forEach { try { it.close() } catch (_: Exception) { } }
         pool.shutdownNow()
     }
 }
