@@ -24,6 +24,7 @@ on:
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_packages.py"
       - "tests/test_nora_packages.py"
+      - "scripts/nora_ui_smoke.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
@@ -515,3 +516,54 @@ jobs:
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/nora-release.jks" "$RUNNER_TEMP/nora-release.signing.properties"
+
+  android-interface:
+    name: Offline Android UI and upgrade smoke test
+    if: github.event_name == 'pull_request'
+    needs: build-native-vpn
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      contents: read
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NoraProxy-Native-VPN-Debug-*
+          path: debug
+          merge-multiple: true
+      - name: Boot a disposable Android 15 phone and check Nora without network access
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd --name nora --package "$image" --force
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
+      - name: Keep review images from the empty offline emulator
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Android-UI
+          path: android-previews/*.png
+          retention-days: 7

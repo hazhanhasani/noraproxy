@@ -41,6 +41,7 @@ jobs:
           set -eu
           python3 -m pip install --quiet "playwright==1.51.0"
           mkdir -p web/noraproxy/assets previews
+          NORA_PANEL_PREVIEW=web/panel.html node --test docs/bug-reports-worker/dashboard.test.mjs
           cp -a site/. web/noraproxy/
           cp native-vpn/assets/nora_icon.jpg web/noraproxy/assets/nora-icon.jpg
           python3 -m http.server 8216 --bind 127.0.0.1 --directory web &

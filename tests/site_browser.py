@@ -73,3 +73,17 @@ with sync_playwright() as pw:
             assert page.locator('#release-download').get_attribute('href').endswith('/releases/latest')
         page.unroute('https://api.github.com/**')
     print('fallback suite ok')
+
+    # Panel fixtures are generated from a disposable SQLite database outside the Pages tree.
+    for w in (1366, 390, 320):
+        panel = browser.new_page(viewport={'width': w, 'height': 850})
+        panel.goto('http://127.0.0.1:8216/panel.html')
+        assert panel.locator("select").count() == 4
+        assert panel.locator('.bin').count() == 7
+        assert panel.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert panel.locator('.bin i').first.evaluate('e=>e.getBoundingClientRect().height>2')
+        panel.locator('details summary').click()
+        assert panel.locator('tbody tr').count() == 7
+        panel.screenshot(path=f'previews/panel{w}.png', full_page=True)
+        panel.close()
+    print('panel layout ok')

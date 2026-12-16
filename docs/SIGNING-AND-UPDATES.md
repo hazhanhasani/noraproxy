@@ -39,33 +39,42 @@ cannot update each other in place.
 
 ## Publishing and fetching new versions
 
-Publish a non-prerelease GitHub Release tagged v0.2.0 or higher in
-hazhanhasani/noraproxy. Attach the correctly signed APK named
-NoraProxy-0.2.0.apk; GitHub Releases provides a sha256 digest for uploaded assets.
+A push to main that changes the native build inputs or a manual dispatch on main
+runs signature verification and publication. If the tag exists, the workflow
+preserves the original assets. A feature-branch dispatch can produce signed
+artifacts without publishing. A PR only builds disposable debug packages.
 
-The native app reads the latest Release from GitHub's HTTPS API, downloads
-the release APK directly to its app-private storage (not browser/Google Play),
-shows percentage, verifies asset SHA256, Android package name, increasing
-versionCode and same signing certificate, and invokes the normal Android
-installer using FileProvider.
+From 0.2.44 the release includes one standalone APK per supported ABI in addition
+to the universal APK. All outputs have the same Play Store version code. The build
+verifies the permanent certificate on every output before copying it byte for byte,
+checking the native library directories and generating per-file SHA-256 manifests.
 
-Android always asks for user approval for installing updates in a normal
-consumer application. Silent installations are not advertised or attempted.
-An unavailable digest or mismatched signature blocks installation.
+| Filename | Compatibility |
+| --- | --- |
+| NoraProxy-VERSION.apk | Universal, including older Nora updaters and the Telegram channel |
+| NoraLite-VERSION-ABI.apk | arm64-v8a, armeabi-v7a, x86_64 or x86 |
 
-There is no production APK before native CI and real Android testing succeed.
-The self-updater only discovers a new version after a properly signed public
-Release is published and does not invent availability.
+Keep the NoraProxy- prefix exclusive to the universal APK. Updaters through
+0.2.43 accept the first matching file in release order. The new updater prefers
+the first supported ABI reported by Android and retains the universal fallback.
+It checks matching asset URLs, length, SHA-256, application ID, increasing
+versionCode and the installed signing certificate before staging the verified
+file through Android PackageInstaller. Android requires installation confirmation.
 
-## Automated publication (approved main branch only)
+## Release notes
 
-Once the native VPN Pull Request has passed testing and is merged into main,
-manually dispatch Build NoraProxy Native VPN on the **main** branch.
-With all four signing secrets provided, the workflow validates the APK and
-certificate fingerprint, creates GitHub Release v0.2.0 and attaches the
-production APK and checksum file. The app's update checker reads the latest
-public GitHub Release automatically. Existing tags are never overwritten.
+Keep a complete Persian file at release-notes/vVERSION.fa.txt. It supplies the
+release body and the offline history. The overlay aborts when the current notes
+are absent. A fresh install records a baseline silently. For older installs with
+no marker, the first upgrade uses package timestamps and opens the current notes.
+Subsequent upgrades include all documented versions since the last acknowledgement.
+The history stays available in Settings → Update. The Telegram caption remains
+separately length-limited.
 
-Do NOT publish from a feature branch as a production release; native builds
-there are for testing and review. Manual dispatch on a feature branch produces
-a signed artifact but deliberately does not publish it to consumers.
+## Review
+
+The PR workflow uses a disposable, offline Android emulator. It installs the
+same debug build twice before first open to exercise the legacy unmarked-upgrade
+path, then verifies relaunch, tab navigation, report opt-out, manual history and
+a clean install. It does not test a real signed production upgrade or VPN traffic.
+The release workflow can also send the APK to Telegram, so review before merging.
