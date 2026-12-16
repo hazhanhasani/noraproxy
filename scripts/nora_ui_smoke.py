@@ -84,15 +84,35 @@ def decline_reports():
     return False
 
 
+def reveal_update():
+    # The AVD can round or reset an override while finishing first boot. Anchor
+    # the gesture to the live app rectangle so it never starts on navigation.
+    for _ in range(3):
+        nodes = screen()
+        if any("به‌روزرسانی برنامه" in label for label, _ in nodes):
+            break
+        rects = [list(map(int, re.findall(r"\d+", b))) for _, b in nodes]
+        left, top, right, bottom = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+        x = str((left + right) // 2)
+        start = str(top + (bottom - top) * 7 // 10)
+        end = str(top + (bottom - top) // 5)
+        adb("shell", "input", "swipe", x, start, x, end, "400")
+        time.sleep(1)
+    find("به‌روزرسانی برنامه", tap=True)
+
+
 def run():
-    adb("shell", "svc", "wifi", "disable")
-    adb("shell", "svc", "data", "disable")
+    # Wait until Android's initial setup finishes changing display and radio settings.
+    time.sleep(6)
     adb("shell", "wm", "size", "1080x2340")
     adb("shell", "wm", "density", "420")
     # Emulate an upgrade from a build that has never saved a release marker.
     install()
     time.sleep(2)
     install("-r")
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
     launch()
     has_reports = decline_reports()
     find("چه چیزی تغییر کرده")
@@ -120,13 +140,17 @@ def run():
         capture("06-reports")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         find("ظاهر برنامه")
-    adb("shell", "input", "swipe", "550", "1850", "550", "600", "400")
-    find("به‌روزرسانی برنامه", tap=True)
+    reveal_update()
     find("تاریخچهٔ تغییرات", tap=True)
     find("نسخهٔ")
     capture("07-history")
-    find("android.widget.EditText", tap=True)
+    inputs = screen()
+    field = "android.widget.EditText" if any(label == "android.widget.EditText" for label, _ in inputs) else "جست‌وجوی نسخه یا قابلیت"
+    find(field, tap=True)
     adb("shell", "input", "text", "0.2.5")
+    time.sleep(.8)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("شیائومی")
     capture("08-history-filtered")
     # Test a truly fresh install separately. Only this test package is ever removed.
