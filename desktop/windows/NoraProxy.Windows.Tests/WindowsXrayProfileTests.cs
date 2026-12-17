@@ -15,6 +15,13 @@ internal static class WindowsXrayProfileTests
         Assert((string?)conf["inbounds"]![0]!["settings"]!["autoSystemRoutingTable"]![1] == "::/0");
         Assert((string?)conf["outbounds"]![0]!["streamSettings"]!["wsSettings"]!["path"] == "/nora");
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
+        var grpc = $"vless://{id}@{host}:443?type=grpc&security=tls&serviceName=nora.fixture&mode=multi&alpn=h2";
+        var stream = JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc))!["outbounds"]![0]!["streamSettings"]!;
+        Assert((string?)stream["network"] == "grpc" && (string?)stream["security"] == "tls");
+        Assert((string?)stream["grpcSettings"]!["serviceName"] == "nora.fixture");
+        Assert((bool?)stream["grpcSettings"]!["multiMode"] == true);
+        Assert(SubscriptionImport.Parse(grpc).Single().CanTunnel);
+        Assert((bool?)JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc.Replace("mode=multi", "mode=gun")))!["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["multiMode"] == false);
         var reality = $"vless://{id}@{host}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni={host}&fp=chrome&pbk="+new string('A', 42)+"E&sid=1234";
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(reality))!["outbounds"]![0]!["streamSettings"]!["realitySettings"]!["shortId"] == "1234");
         static string Enc(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
@@ -37,6 +44,8 @@ internal static class WindowsXrayProfileTests
             "vmess://" + Enc(rawVMess.Replace("\"aid\":0", "\"aid\":32")),
             "vmess://" + Enc(rawVMess.Replace("\"aid\":0", "\"aid\":0,\"routing\":\"injection\"")),
             "vmess://" + Enc(rawVMess.Replace("\"tls\":\"tls\"", "\"tls\":\"none\"")),
+            grpc + "&allowInsecure=1", grpc.Replace("alpn=h2", "alpn=http%2F1.1"),
+            grpc.Replace("nora.fixture", "nora%2Fother"), grpc.Replace("mode=multi", "mode=other"), grpc + "&flow=xtls-rprx-vision",
             trojan + "&allowInsecure=1", trojan.Replace("security=tls", "security=none"),
             ss.Replace("#Private", "?plugin=unsafe#Private"),
             "ss://" + Enc("rc4-md5:fixture") + $"@{host}:8388",
