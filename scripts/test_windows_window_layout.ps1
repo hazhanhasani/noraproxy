@@ -52,6 +52,31 @@ function Assert-LabelsInButtons {
     }
 }
 
+function Invoke-NoraButton([string]$Id) {
+    $item = Find-NoraElement $Id
+    if (!$item -or !$item.Current.IsEnabled) { throw "Navigation unavailable: $Id" }
+    $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 400
+}
+function Assert-ReportsOptIn {
+    Invoke-NoraButton 'SettingsNavButton'
+    Invoke-NoraButton 'ReportsNavButton'
+    $consent = Find-NoraElement 'ReportConsent'
+    $send = Find-NoraElement 'SendReport'
+    if (!$consent -or !$send -or $send.Current.IsEnabled) { throw 'Report controls missing or consent bypassed.' }
+    $toggle = $consent.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) { throw 'Reports enabled by default.' }
+    foreach ($expected in 'On', 'Off') {
+        $toggle.Toggle()
+        Start-Sleep -Milliseconds 150
+        if ($toggle.Current.ToggleState.ToString() -ne $expected -or $send.Current.IsEnabled) {
+            throw 'Unexpected report consent state or an empty report can be sent.'
+        }
+    }
+    Invoke-NoraButton 'HomeNavButton'
+    Write-Host 'Report center opens, starts off, toggles, and refuses empty reports.'
+}
+
 # Require native caption, sizing frame, and both Windows system buttons.
 $nativeFlags = 0x00CF0000
 if (([NoraWindowSmoke]::Style($handle, -16) -band $nativeFlags) -ne $nativeFlags) {
@@ -60,6 +85,7 @@ if (([NoraWindowSmoke]::Style($handle, -16) -band $nativeFlags) -ne $nativeFlags
 Send-WindowCommand 0xF030 # Maximize.
 if (![NoraWindowSmoke]::IsZoomed($handle)) { throw 'Maximize failed.' }
 Assert-LabelsInButtons
+Assert-ReportsOptIn
 Send-WindowCommand 0xF120 # Restore.
 if ([NoraWindowSmoke]::IsZoomed($handle)) { throw 'Restore from maximized failed.' }
 Send-WindowCommand 0xF020 # Minimize.

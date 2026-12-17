@@ -6,6 +6,11 @@ if (args is ["--xray-owner-smoke", string testDirectory])
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
     return;
 }
+if (args is ["--openvpn-loopback", string binary])
+{
+    await WindowsOpenVpnLoopback.RunAsync(binary);
+    return;
+}
 WindowsXrayProfileTests.Run();
 await WindowsXraySessionTests.RunAsync();
 
@@ -124,18 +129,23 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
-// OpenVPN --config consumes a file path; it does not read its config from stdin.
-// Verify the session-scoped handoff is complete and stays under the current user's data folder.
-var sessionConfig = WindowsOpenVpn.CreateSessionConfig(inline);
-try
+var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
+Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
+    !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&
+    command.RedirectStandardError && !command.UseShellExecute, "OpenVPN must consume anonymous pipes");
+await using (var state = new WindowsOpenVpn(inline))
 {
-    var expectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "NoraProxy", "sessions") + Path.DirectorySeparatorChar;
-    Assert(sessionConfig.StartsWith(expectedRoot, StringComparison.OrdinalIgnoreCase),
-        "OpenVPN session config escaped the per-user session directory");
-    Assert(File.ReadAllText(sessionConfig) == inline, "OpenVPN session config was truncated or changed");
+    state.ObserveLine("PUSH: Received control message: Initialization Sequence Completed");
+    state.ObserveLine("Initialization Sequence Completed With Errors");
+    Assert(!state.IsInitialized, "Untrusted server text or incomplete route setup claimed a connection");
+    state.ObserveLine("Initialization Sequence Completed");
+    Assert(state.IsInitialized, "OpenVPN success was lost");
+    state.ObserveLine("SIGUSR1[soft,ping-restart] received, process restarting");
+    Assert(!state.IsInitialized, "OpenVPN stale connection after restart");
+    state.ObserveLine("Initialization Sequence Completed");
+    state.ObserveLine("AUTH_FAILED");
+    Assert(!state.IsInitialized, "OpenVPN stale connection after authentication failure");
 }
-finally { File.Delete(sessionConfig); }
 Assert(SubscriptionImport.Parse(inline.Replace("1194 udp", "443 tcp-client")).Single().Kind == "openvpn", "OpenVPN TCP");
 Reject(inline + "\nup bad");
 Reject(inline + "\nmanagement localhost 55");

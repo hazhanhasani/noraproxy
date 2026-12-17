@@ -467,7 +467,9 @@ public partial class MainWindow : Window
         var kind = _locationProtocol;
         var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
         var matches = Entries.Where(entry => entry.Kind != "subscription" &&
-            (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
+            (string.IsNullOrEmpty(kind) || entry.Kind == kind ||
+             (kind == "supported" && entry.CanTunnel) ||
+             (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess")) &&
             (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
             (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||

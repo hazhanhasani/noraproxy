@@ -80,53 +80,43 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     private volatile bool online;
     private volatile bool authFailed;
     private volatile bool tlsFailed;
-    private string? configPath;
-    private string? logPath;
-    private long logPosition;
+    private bool launched;
 
-    // OpenVPN's --config option takes a file path, not stdin. Keep a per-session,
-    // randomly named file under the current user's LocalAppData and remove it on teardown.
-    // The profile parser rejects external file references and scripts before this point.
-    internal static string CreateSessionConfig(string value)
-    {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "NoraProxy", "sessions");
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "NoraProxy-OpenVPN-" + Guid.NewGuid().ToString("N") + ".ovpn");
-        var bytes = new UTF8Encoding(false, true).GetBytes(value);
-        try
-        {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
-                4096, FileOptions.WriteThrough);
-            stream.Write(bytes);
-            stream.Flush(true);
-            File.SetAttributes(path, FileAttributes.Hidden);
-            return path;
-        }
-        catch
-        {
-            try { File.Delete(path); } catch { }
-            throw;
-        }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
-    }
-
-    public async Task StartAsync(CancellationToken cancellation)
+    public Task StartAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var binary = InstalledClient.Require(@"OpenVPN\bin\openvpn.exe");
-        configPath = CreateSessionConfig(config);
-        logPath = Path.ChangeExtension(configPath, ".log");
+        return StartProcessAsync(InstalledClient.Require(@"OpenVPN\bin\openvpn.exe"), cancellation);
+    }
+
+    // OpenVPN 2.6 read_config_file and 2.7 options_parse.c recognize the literal
+    // "stdin". Close the anonymous pipe at EOF. Never put keys in argv or on disk.
+    internal static ProcessStartInfo Command(string binary, string name) =>
+        InstalledClient.Command(binary, "--config", "stdin", "--service", name, "0",
+            "--verb", "3", "--suppress-timestamps");
+
+    internal async Task StartProcessAsync(string binary, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         var name = @"Global\NoraExit-" + Guid.NewGuid().ToString("N");
         exit = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        process = new Process { StartInfo = InstalledClient.Command(binary, "--config", configPath,
-            "--log", logPath, "--service", name, "0", "--verb", "3") };
+        process = new Process { StartInfo = Command(binary, name) };
         process.OutputDataReceived += ObserveMessage;
         process.ErrorDataReceived += ObserveMessage;
-        if (!process.Start()) throw new TunnelError("شروع OpenVPN ممکن نیست.");
+        launched = process.Start();
+        if (!launched) throw new TunnelError("شروع OpenVPN ممکن نیست.");
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        await Task.CompletedTask;
+        byte[] bytes = new UTF8Encoding(false, true).GetBytes(config + "\n");
+        try
+        {
+            await process.StandardInput.BaseStream.WriteAsync(bytes, cancellation);
+            await process.StandardInput.BaseStream.FlushAsync(cancellation);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            process.StandardInput.Close();
+        }
     }
 
     private void ObserveMessage(object sender, DataReceivedEventArgs args)
@@ -135,37 +125,29 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
         if (args.Data is { } line) ObserveLine(line);
     }
 
-    private void ObserveLine(string line)
+    internal void ObserveLine(string line)
     {
         if (line.Contains("AUTH_FAILED", StringComparison.Ordinal)) authFailed = true;
         if (line.Contains("VERIFY ERROR:", StringComparison.Ordinal)) tlsFailed = true;
         if (line.Contains("SIGUSR1", StringComparison.Ordinal) ||
             line.Contains("Restart pause", StringComparison.Ordinal) ||
-            line.Contains("SIGTERM", StringComparison.Ordinal)) online = false;
-        else if (line.Contains("Initialization Sequence Completed", StringComparison.Ordinal))
-            online = true;
+            line.Contains("SIGTERM", StringComparison.Ordinal) ||
+            line.Contains("Inactivity timeout", StringComparison.Ordinal) ||
+            line.Contains("Connection reset", StringComparison.Ordinal) ||
+            line.Contains("TLS Error:", StringComparison.Ordinal)) online = false;
+        // A server message or a partial initialization with route errors is not a connection.
+        else if (line == "Initialization Sequence Completed") online = true;
     }
 
-    private void ReadLog()
-    {
-        if (logPath == null || !File.Exists(logPath)) return;
-        using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
-        if (stream.Length < logPosition) logPosition = 0;
-        stream.Position = logPosition;
-        using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);
-        while (reader.ReadLine() is { } line) ObserveLine(line);
-        logPosition = stream.Position;
-    }
+    internal bool IsInitialized => online && !authFailed && !tlsFailed;
 
     public Task<string?> ObserveAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        ReadLog();
         if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.", "credential_rejected");
         if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.", "openvpn_tls_failed");
         if (process == null || process.HasExited) throw new IOException();
-        return Task.FromResult(online ? "OpenVPN" : null);
+        return Task.FromResult(IsInitialized ? "OpenVPN" : null);
     }
 
     public async ValueTask DisposeAsync()
@@ -173,7 +155,7 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
         try
         {
             exit?.Set();
-            if (process is { HasExited: false })
+            if (launched && process is { HasExited: false })
             {
                 using var deadline = new CancellationTokenSource(7000);
                 try { await process.WaitForExitAsync(deadline.Token); }
@@ -188,14 +170,6 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
         {
             process?.Dispose();
             exit?.Dispose();
-            try
-            {
-                if (configPath != null && File.Exists(configPath)) File.Delete(configPath);
-                if (logPath != null && File.Exists(logPath)) File.Delete(logPath);
-            }
-            catch { throw new TunnelError("پاک‌سازی فایل‌های موقت OpenVPN انجام نشد.", "tunnel_stop_failed"); }
-            configPath = null;
-            logPath = null;
         }
     }
 }

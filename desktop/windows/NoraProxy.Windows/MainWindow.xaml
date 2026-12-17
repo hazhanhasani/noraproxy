@@ -158,8 +158,12 @@
           <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
                    AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
                    Margin="0,0,0,8"/>
-          <UniformGrid Columns="4" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
+          <UniformGrid Columns="3" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
             <RadioButton x:Name="LocationAllProtocols" GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="supported" Content="سازگار"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="xray" Content="Xray"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationProtocol" Tag="ssh" Content="SSH"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
@@ -426,7 +430,7 @@
                 <TextBlock Text="مرکز گزارش‌ها" FontSize="17" FontWeight="Bold"/>
                 <TextBlock Text="ارسال اختیاری است. خطاها فقط در همین اجرا شمرده می‌شوند. خاموش کردن، گزارش‌های ارسال‌نشده را پاک می‌کند."
                            Style="{StaticResource MutedStyle}" Margin="0,8,0,14"/>
-                <CheckBox x:Name="ReportConsent" Content="ثبت خطا در همین اجرا" Foreground="{DynamicResource TextBrush}"
+                <CheckBox x:Name="ReportConsent" AutomationProperties.AutomationId="ReportConsent" Content="ثبت خطا در همین اجرا" Foreground="{DynamicResource TextBrush}"
                           Checked="ReportConsent_Changed" Unchecked="ReportConsent_Changed" Padding="6,0"/>
               </StackPanel>
             </Border>
@@ -434,7 +438,7 @@
               <StackPanel>
                 <TextBlock Text="خلاصهٔ گزارش" FontWeight="Bold"/>
                 <TextBlock x:Name="ReportCount" Style="{StaticResource MutedStyle}" LineHeight="24" Margin="0,6,0,10"/>
-                <Button x:Name="SendReport" Content="بازبینی و ارسال گزارش" Click="SendReport_Click" IsEnabled="False"/>
+                <Button x:Name="SendReport" AutomationProperties.AutomationId="SendReport" Content="بازبینی و ارسال گزارش" Click="SendReport_Click" IsEnabled="False"/>
                 <Button x:Name="ClearReports" Content="پاک کردن گزارش‌های ارسال‌نشده" Click="ClearReports_Click" IsEnabled="False" Margin="0,8,0,4"/>
                 <TextBlock x:Name="ReportFeedback" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 <TextBlock Text="آدرس سرور، رمز، کلید، متن کانفیگ و مشخصات دستگاه در گزارش نیستند." Style="{StaticResource MutedStyle}" Margin="0,9,0,0"/>

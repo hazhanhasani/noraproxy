@@ -40,6 +40,7 @@ public partial class MainWindow
     private void SelectProfile(SubscriptionEntry? profile)
     {
         _selected = profile;
+        RefreshLocations();
         SelectedTitle.Text = profile?.DisplayName ?? "بدون لوکیشن";
         SelectedKind.Text = profile?.Kind ?? "مسیر انتخاب‌نشده";
 
@@ -62,7 +63,11 @@ public partial class MainWindow
 
     private void RefreshHomeAction()
     {
-        ConnectButton.Content = _session is not null ? "قطع اتصال" : _selected is not null ? "اتصال" :
+        ConnectButton.Content = _session is not null ? TunnelState.Text switch {
+            "در حال اتصال" or "بازیابی اتصال" => "لغو اتصال",
+            "در حال قطع" => "در حال قطع",
+            _ => "قطع اتصال"
+        } : _selected is not null ? "اتصال" :
             Entries.Count == 0 ? "افزودن اشتراک" : "انتخاب لوکیشن";
     }
 
@@ -95,10 +100,12 @@ public partial class MainWindow
             MessageBoxImage.Warning) != MessageBoxResult.OK) return;
         using var session = new CancellationTokenSource();
         _session = session;
+        Present("در حال اتصال", entry.DisplayName);
         try
         {
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
                 Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token));
+            Present("خاموش", "اتصال قطع شد.");
         }
         catch (TunnelError error) { TrackWindowsError(error.Code); Present("نیاز به بررسی", error.Message); }
         catch (Exception) when (session.IsCancellationRequested) { Present("خاموش", "اتصال قطع شد."); }
