@@ -6,6 +6,7 @@ on:
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - '.github/workflows/windows-xray-helper.yml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - '.github/workflows/windows-xray-helper.yml'
