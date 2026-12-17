@@ -13,6 +13,7 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine
     private WindowsXrayBrokerClient? _broker;
     private uint? _lastVerified;
     private long _nextProbe;
+    private WindowsDefaultRouteEvidence.Snapshot? _beforeStart;
 
     private static readonly IPAddress Target = IPAddress.Parse("1.1.1.1");
     private static readonly IPAddress V6 = IPAddress.Parse("2606:4700:4700::1111");
@@ -28,6 +29,12 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new TunnelError("موتور امن نصب یا تأیید نشد. بستهٔ موتور ویندوز همین نسخه را بررسی کنید.", "runtime_unavailable");
+        }
+        // Capture existing host state before asking for UAC or starting the protected broker.
+        try { _beforeStart = WindowsDefaultRouteEvidence.Capture("NoraProxy"); }
+        catch (Exception ex) when (ex is IOException or NetworkInformationException or PlatformNotSupportedException)
+        {
+            throw new TunnelError("وضعیت اولیهٔ مسیر و DNS قابل بررسی نیست.", "preparation_failed");
         }
         try { _broker = await WindowsXrayBrokerClient.StartAsync(share, cancellation); }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -139,12 +146,22 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine
             await broker.DisposeAsync();
             for (int i = 0; i < 30; i++)
             {
-                if (WindowsTunRouteEvidence.AdapterInterface("NoraProxy", AddressFamily.InterNetwork) == null &&
-                    WindowsTunRouteEvidence.AdapterInterface("NoraProxy", AddressFamily.InterNetworkV6) == null) return;
+                bool ownedAdapterStillUp = NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                    n.OperationalStatus == OperationalStatus.Up &&
+                    string.Equals(n.Name, "NoraProxy", StringComparison.OrdinalIgnoreCase));
+                if (!ownedAdapterStillUp && _beforeStart is { } before)
+                {
+                    try
+                    {
+                        if (WindowsDefaultRouteEvidence.Restored(before,
+                                WindowsDefaultRouteEvidence.Capture("NoraProxy"), ownedAdapterStillUp)) return;
+                    }
+                    catch (Exception e) when (e is IOException or NetworkInformationException) { }
+                }
                 await Task.Delay(150);
             }
         }
         catch (Exception) { /* Surface only a fixed message. */ }
-        throw new TunnelError("توقف موتور تأیید نشد. رابط و مسیرهای ویندوز را بررسی کنید.", "tunnel_stop_failed");
+        throw new TunnelError("بازگشت مسیرهای پیش‌فرض و DNS پس از قطع تأیید نشد. وضعیت شبکهٔ ویندوز را بررسی کنید.", "tunnel_stop_failed");
     }
 }
