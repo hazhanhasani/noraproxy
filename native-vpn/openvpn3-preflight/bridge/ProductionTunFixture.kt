@@ -30,6 +30,8 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
         return callbacks?.establish(plan)?.use { it.detachFd() } ?: -1
     }
 
+    fun onAuthenticatedData(): Boolean = callbacks?.onAuthenticatedData() == true
+
     fun requestStop(): Boolean {
         val active = callbacks ?: return false
         active.requestStop()

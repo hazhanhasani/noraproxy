@@ -5,17 +5,26 @@ import android.os.ParcelFileDescriptor
 /** Dormant app-side start/stop entry point; native runner must not return before its worker joins. */
 internal class EmbeddedOpenVpnSession(private val tun: EmbeddedOpenTun) {
     internal class Callbacks(private val tun: EmbeddedOpenTun, private val token: EmbeddedOpenTunCallbacks.Token) {
-        @Volatile private var stopping = false
-        fun protect(fd: Int): Boolean = !stopping && tun.protectSocket(token, fd)
+        enum class Phase { STARTING, CONNECTED, STOPPING }
+        @Volatile var phase = Phase.STARTING
+            private set
+        fun protect(fd: Int): Boolean = phase != Phase.STOPPING && tun.protectSocket(token, fd)
         fun establish(plan: EmbeddedOpenTunPlan): ParcelFileDescriptor? =
-            if (stopping) null else tun.establish(token, plan)
+            if (phase == Phase.STOPPING) null else tun.establish(token, plan)
+
+        /** Call only after an authenticated data-plane check, never on core startup alone. */
+        @Synchronized fun onAuthenticatedData(): Boolean {
+            if (phase != Phase.STARTING) return false
+            phase = Phase.CONNECTED
+            return true
+        }
 
         @Synchronized fun requestStop() {
-            if (stopping) return
-            stopping = true
+            if (phase == Phase.STOPPING) return
+            phase = Phase.STOPPING
             tun.end(token)
         }
-        fun isStopping(): Boolean = stopping
+        fun isStopping(): Boolean = phase == Phase.STOPPING
     }
 
     private var running = false
