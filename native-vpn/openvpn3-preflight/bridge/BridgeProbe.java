@@ -234,16 +234,28 @@ public final class BridgeProbe extends Activity {
             try {
                 System.loadLibrary("nora-openvpn3-vpn-probe");
                 sessionToken = 41;
-                productionTun = new ProductionTunFixture(this);
                 String ca = fixture("ca.crt"), cert = fixture("client.crt");
                 String key = fixture("client.key"), nonce = fixture("nonce");
-                int result = productionTun.run(() -> verifyLocal(this, ca, cert, key, nonce, cancelWhileConnecting));
-                if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
-                if (result == 0) {
-                    Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
-                    Log.i(TAG, cancelWhileConnecting ? "LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS" : "LOCAL_OPENVPN_DATA_PASS");
+                for (int attempt = 0; attempt < (cancelWhileConnecting ? 1 : 2); attempt++) {
+                    String roundNonce = attempt == 0 ? nonce :
+                        (nonce.startsWith("A") ? "B" : "A") + nonce.substring(1);
+                    int result;
+                    try (ProductionTunFixture fixture = new ProductionTunFixture(this)) {
+                        productionTun = fixture;
+                        result = fixture.run(() -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting));
+                    }
+                    productionTun = null;
+                    if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
+                    if (result == 0) {
+                        Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
+                        Log.i(TAG, cancelWhileConnecting ? "LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS" : "LOCAL_OPENVPN_DATA_PASS");
+                    }
+                    else {
+                        Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
+                        return;
+                    }
                 }
-                else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
+                if (!cancelWhileConnecting) Log.i(TAG, "LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS");
             } catch (Exception | LinkageError unexpected) {
                 Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
             } finally {
