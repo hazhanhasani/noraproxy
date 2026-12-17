@@ -92,6 +92,12 @@ try {
     Write-Host 'Repeat installation declined without changing the protected runtime.'
     dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $runtime
     if ($LASTEXITCODE -ne 0) { throw 'Installed tunnel exercise failed.' }
+    if ($CombinedDesktop) {
+        # The client helper and DLL come from Program Files; the peer stays in CI staging.
+        $peerFixture = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+        & (Join-Path $PSScriptRoot 'live_tunnel_windows.ps1') -RuntimeDirectory $runtime -PeerRuntimeDirectory $peerFixture
+        Write-Host 'HTTP and wrong-ID rejection verified using the installed Xray runtime.'
+    }
 } finally {
     $uninstaller = Join-Path $runtime 'unins000.exe'
     if (Test-Path -LiteralPath $uninstaller) {

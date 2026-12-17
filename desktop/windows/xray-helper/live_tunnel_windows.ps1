@@ -1,10 +1,13 @@
-param([Parameter(Mandatory)][string] $RuntimeDirectory)
+param(
+    [Parameter(Mandatory)][string] $RuntimeDirectory,
+    [string] $PeerRuntimeDirectory = $RuntimeDirectory
+)
 
 $ErrorActionPreference = 'Stop'
 $prefix = '198.18.7.2/32'
 $adapterName = 'NoraProxyTrafficCi'
 $runtime = (Resolve-Path $RuntimeDirectory).Path
-$xray = Join-Path $runtime 'verified/xray.exe'
+$xray = Join-Path (Resolve-Path $PeerRuntimeDirectory).Path 'verified/xray.exe'
 $helper = Join-Path $runtime 'nora-xray-helper.exe'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $marker = 'nora-' + [Guid]::NewGuid().ToString('N')
@@ -136,10 +139,11 @@ $origin = $null
 $server = $null
 $tunnel = $null
 $originSource = Join-Path $PSScriptRoot 'live_origin.py'
-$portFile = Join-Path $runtime ($marker + '.port')
+$fixtureDirectory = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$portFile = Join-Path $fixtureDirectory ($marker + '.port')
 try {
     $python = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    $origin = Open-Process $python.Source @('-u', $originSource, $portFile, $marker) $runtime
+    $origin = Open-Process $python.Source @('-u', $originSource, $portFile, $marker) $fixtureDirectory
     for ($i = 0; !(Test-Path $portFile); $i++) {
         if ($origin.HasExited -or $i -ge 40) { throw 'Local HTTP origin did not listen.' }
         Start-Sleep -Milliseconds 125
