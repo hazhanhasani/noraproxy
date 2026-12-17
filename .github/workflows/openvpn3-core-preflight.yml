@@ -167,13 +167,17 @@ jobs:
           androidjar="$ANDROID_HOME/platforms/android-35/android.jar"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p "$deps/bridgeclasses"
-          javac --release 8 -cp "$androidjar" -d "$deps/bridgeclasses" "$app/BridgeProbe.java"
+          protocols="$GITHUB_WORKSPACE/native-vpn/protocols"
+          kotlinc -version
+          kotlinc -jvm-target 1.8 -cp "$androidjar" -include-runtime -d "$deps/production-tun-fixture.jar" \
+            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$app/ProductionTunFixture.kt"
+          javac --release 8 -cp "$androidjar:$deps/production-tun-fixture.jar" -d "$deps/bridgeclasses" "$app/BridgeProbe.java"
           mapfile -t classes < <(find "$deps/bridgeclasses" -type f -name '*.class')
-          "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "${classes[@]}"
+          "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "$deps/production-tun-fixture.jar" "${classes[@]}"
           "$bt/aapt2" link -I "$androidjar" --manifest "$app/AndroidManifest.xml" -o "$deps/bridge.apk"
           mkdir -p "$deps/bridgeapk/assets" "$deps/local-peer"
           bash native-vpn/openvpn3-preflight/bridge/prepare_local_peer.sh "$deps/local-peer" "$deps/bridgeapk/assets"
-          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes.dex lib/x86_64/libnora-openvpn3-vpn-probe.so assets/{ca.crt,client.crt,client.key,nonce})
+          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes*.dex lib/x86_64/libnora-openvpn3-vpn-probe.so assets/{ca.crt,client.crt,client.key,nonce})
           "$bt/zipalign" -f 4 "$deps/bridge.apk" "$deps/aligned-bridge.apk"
           "$bt/apksigner" sign --ks "$deps/test.jks" --ks-pass pass:android --key-pass pass:android \
             --out "$deps/signed-bridge.apk" "$deps/aligned-bridge.apk"
