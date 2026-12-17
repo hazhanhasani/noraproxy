@@ -1,0 +1,4 @@
+{
+    global: Java_nora_qa_NoraOpenVpnOfflineProbe_evaluateSyntheticProfiles;
+    local: *;
+};

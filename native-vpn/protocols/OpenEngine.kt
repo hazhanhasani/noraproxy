@@ -86,7 +86,7 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
                 initial.complete(Unit)
                 return
             }
-            if (!starting || replaced) return
+            if (!starting || replaced || stopped.isCompleted) return
             if (uuid.isNullOrBlank() || uuid == previous) return
             if (owned == null) {
                 owned = uuid
@@ -119,7 +119,7 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
         // A temporary profile avoids adding a permanent copy to the other app's profile list.
         starting = true
         try {
-            remote.startVPN(spec.text)
+            remote.startVPN(spec.engineText)
         } catch (_: android.os.RemoteException) {
             if (owned == null) starting = false
             throw TunnelFailure(Failure.OPENVPN)

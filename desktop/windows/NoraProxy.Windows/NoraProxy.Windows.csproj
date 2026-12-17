@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>NoraProxy</AssemblyName>
     <RootNamespace>NoraProxy.Windows</RootNamespace>
-    <Version>0.1.7</Version>
+    <Version>0.2.2</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/NoraProxy.ico</ApplicationIcon>
   </PropertyGroup>
@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/nora_icon.jpg" />
+    <Resource Include="Assets/Flags.zip" />
+    <None Update="FlagIcons.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/NoraProxy.ico" />
     <Resource Include="../../../native-vpn/assets/font/vazirmatn_regular.ttf" Link="Assets/Fonts/vazirmatn_regular.ttf" />
     <Resource Include="../../../native-vpn/assets/font/vazirmatn_medium.ttf" Link="Assets/Fonts/vazirmatn_medium.ttf" />

@@ -15,6 +15,20 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraForegroundRefreshTest {
+
+    @Test
+    fun onlyCompleteNonEmptyShareListsAreAccepted() {
+        assertTrue(NoraGroupRefreshStatus.completeShareList(2, 2))
+        assertFalse(NoraGroupRefreshStatus.completeShareList(2, 1))
+        assertFalse(NoraGroupRefreshStatus.completeShareList(0, 0))
+        val success = NoraGroupRefreshStatus().finished(true, 42L, 2)
+        val failed = success.started(NoraGroupRefreshSource.Manual).finished(false, 43L, reason = "incomplete")
+        assertEquals(2, success.importedCount)
+        assertEquals(42L, failed.lastSuccessAtMillis)
+        assertEquals(0, failed.importedCount)
+        assertEquals("incomplete", failed.failure)
+    }
+
     @Test fun exactPinOnlyFollowsOneIdenticalReplacement() {
         val before = mapOf("old-a" to "exact-A", "old-b" to "exact-B", "old-c" to "removed", "live" to "kept")
         val after = mapOf("a-new" to "exact-A", "b-one" to "exact-B", "b-two" to "exact-B",

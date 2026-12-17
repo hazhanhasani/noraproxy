@@ -1,0 +1,188 @@
+name: Validate Nora Windows Xray helper
+
+on:
+  push:
+    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
+    paths:
+      - 'desktop/windows/xray-helper/**'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
+      - 'desktop/windows/NoraProxy.TunnelBroker/**'
+      - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
+      - 'desktop/windows/installer/NoraTunnelRuntime.iss'
+      - '.github/workflows/windows-xray-helper.yml'
+  pull_request:
+    paths:
+      - 'desktop/windows/xray-helper/**'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
+      - 'desktop/windows/NoraProxy.TunnelBroker/**'
+      - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
+      - 'desktop/windows/installer/NoraTunnelRuntime.iss'
+      - '.github/workflows/windows-xray-helper.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned official Xray core
+        uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: 676eaf66f8f05d4d558ee7a74b4736623d3feeb9
+          path: upstream-xray
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: upstream-xray/go.sum
+      - name: Build and test helper against Xray core
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+          New-Item -Path $out, 'upstream-xray/norahelper' -ItemType Directory -Force | Out-Null
+          Copy-Item 'desktop/windows/xray-helper/*.go' 'upstream-xray/norahelper/'
+          Push-Location upstream-xray
+          try {
+            go test ./norahelper
+            go build -trimpath -o (Join-Path $out 'nora-xray-helper.exe') ./norahelper
+          } finally { Pop-Location }
+      - name: Verify TUN adapter and test route are cleaned up on pipe close
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+          $zip = Join-Path $out 'xray.zip'
+          Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d') { throw 'Untrusted archive' }
+          Expand-Archive $zip (Join-Path $out 'verified')
+          Copy-Item (Join-Path $out 'verified/wintun.dll') $out
+          $prefix = '198.18.7.1/32'
+          if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Test route already exists' }
+          $config = @{
+            log = @{ loglevel = 'none' }
+            inbounds = @(@{ port = 0; protocol = 'tun'; settings = @{
+              name = 'NoraProxyCi'; gateway = @('169.254.81.1/30'); mtu = 1400
+              autoSystemRoutingTable = @($prefix); autoOutboundsInterface = 'auto'
+            } })
+            outbounds = @(@{ protocol = 'blackhole' })
+          } | ConvertTo-Json -Depth 8 -Compress
+          $data = [System.Text.Encoding]::UTF8.GetBytes($config)
+          $start = [Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = Join-Path $out 'nora-xray-helper.exe'
+          $start.WorkingDirectory = $out
+          $start.UseShellExecute = $false
+          $start.RedirectStandardInput = $true
+          $start.RedirectStandardOutput = $true
+          $start.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $child = [Diagnostics.Process]::Start($start)
+          try {
+            $size = [BitConverter]::GetBytes([uint32]$data.Length)
+            $pipe = $child.StandardInput.BaseStream
+            $pipe.Write($size, 0, $size.Length)
+            $pipe.Write($data, 0, $data.Length)
+            $pipe.Flush()
+            $ready = $child.StandardOutput.ReadLineAsync()
+            if (!$ready.Wait(25000) -or $ready.Result -ne 'ENGINE_STARTED') { throw 'Engine start was not confirmed' }
+            $adapter = Get-NetAdapter -Name 'NoraProxyCi' -ErrorAction Stop
+            $route = Get-NetRoute -DestinationPrefix $prefix -ErrorAction Stop
+            if ($route.InterfaceIndex -notcontains $adapter.ifIndex) { throw 'Test route does not use the Nora TUN' }
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) { throw 'Helper did not exit cleanly' }
+            if ($child.StandardOutput.ReadLine() -ne 'ENGINE_STOPPED') { throw 'Stop was not confirmed' }
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Test route was not restored' }
+          } finally {
+            if (!$child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(4000) }
+            $child.Dispose()
+          }
+
+      - name: Install .NET for the desktop engine owner
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify the desktop engine owner and route cleanup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
+          $prefixes = @('198.18.7.3/32', 'fd5e:6e6f:7261:7::3/128')
+          foreach ($prefix in $prefixes) {
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Owner test route already exists' }
+          }
+          dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $out
+          foreach ($prefix in $prefixes) {
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Desktop owner left its route behind' }
+          }
+      - name: Transfer real HTTP through Wintun and the synthetic VLESS peer
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/live_tunnel_windows.ps1' -RuntimeDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-test')
+
+      - name: Stage verified Windows x64 runtime after data-path tests
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/stage_runtime_windows.ps1' `
+             -BuiltRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-test') `
+             -StageDirectory (Join-Path $env:RUNNER_TEMP 'nora-xray-stage')
+      - name: Build the separate broker with the tested helper identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $env:RUNNER_TEMP 'nora-xray-stage'
+          $helper = Join-Path $stage 'nora-xray-helper.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $helper).Hash.ToLowerInvariant()
+          $broker = Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build'
+          dotnet publish desktop/windows/NoraProxy.TunnelBroker/NoraProxy.TunnelBroker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:NoraXrayHelperSha256=$hash" -o $broker
+          if (!(Test-Path (Join-Path $broker 'NoraProxy.TunnelBroker.exe'))) { throw 'Broker output missing.' }
+          # A default invocation must never start an engine or prompt for UAC.
+          $p = Start-Process -FilePath (Join-Path $broker 'NoraProxy.TunnelBroker.exe') -Wait -PassThru
+          if ($p.ExitCode -ne 2) { throw 'Broker did not reject the missing session parameters.' }
+      - name: Verify protected installation, owned routing, and rejection of tampering
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/verify_installed_broker_windows.ps1' `
+            -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
+            -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build/NoraProxy.TunnelBroker.exe')
+      - name: Exercise private runtime installer with no publication
+        if: github.ref == 'refs/heads/feat/windows-private-runtime-package'
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/verify_private_runtime_installer.ps1' `
+            -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
+            -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
+            -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
+      - name: Install and validate the combined x64 desktop and protected Xray review package
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray') -CombinedDesktop
+      - name: Retain unsigned combined setup only as short-lived PR test output
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Xray-Combined-Review-win-x64
+          path: ${{ runner.temp }}/nora-runtime-review/NoraProxy-Xray-Combined-Review-win-x64.exe*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save reviewed runtime build manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Xray-Windows-x64-build-manifest
+          path: ${{ runner.temp }}/nora-xray-stage/runtime-build.sha256
+          if-no-files-found: error
+          retention-days: 7

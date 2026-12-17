@@ -12,6 +12,23 @@ const labels = {
     underlying_network_lost: "شبکه اصلی هنگام اتصال قطع شد",
     auto_recovery_failed: "بازیابی خودکار ناموفق بود",
   };
+const windowsLabels = {
+  "invalid_configuration": "کانفیگ نامعتبر",
+  "native_start_failed": "راه‌اندازی ناموفق موتور",
+  "preparation_failed": "اشکال در آماده‌سازی",
+  "confirmation_timeout": "پایان مهلت تأیید اتصال",
+  "active_route_probe_failed": "تأیید نشدن مسیر تونل",
+  "underlying_network_lost": "قطع شبکهٔ اصلی",
+  "auto_recovery_failed": "بازیابی ناموفق",
+  "vpn_permission_denied": "رد مجوز اتصال",
+  "subscription_refresh_failed": "دریافت ناموفق اشتراک",
+  "credential_rejected": "رد احراز هویت",
+  "runtime_unavailable": "موتور نصب یا تأیید نشد",
+  "tunnel_stop_failed": "توقف تأیید نشد",
+  "ssh_host_key_mismatch": "اثر انگشت SSH ناسازگار بود",
+  "openvpn_tls_failed": "تأیید نشدن گواهی OpenVPN",
+  "wireguard_unconfirmed": "تأیید نشدن تبادل کلید WireGuard"
+};
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 const DAY = 86400000;
 const dateFmt = new Intl.DateTimeFormat("fa-IR", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -26,18 +43,20 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({
 })[c]);
 const isVersion = v => typeof v === "string" && /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-dev)?$/.test(v);
 const isApi = v => /^(?:2[4-9]|[3-9]\d|100)$/.test(String(v));
-const hasCode = code => Object.hasOwn(labels, code);
+const labelsFor = platform => platform === "windows" ? windowsLabels : labels;
 
 export function filters(params) {
   const days = Number(params.get("days"));
   const app = params.get("version");
   const api = params.get("api");
   const code = params.get("code");
+  const platform = params.get("platform") === "windows" ? "windows" : "android";
   return {
     days: [1, 7, 14, 30].includes(days) ? days : 7,
     version: isVersion(app) ? app : "",
-    api: isApi(api) ? api : "",
-    code: hasCode(code) ? code : ""
+    platform,
+    api: platform === "android" && isApi(api) ? api : "",
+    code: Object.hasOwn(labelsFor(platform), code) ? code : ""
   };
 }
 
@@ -45,7 +64,8 @@ export async function renderDashboard(url, db, now = Date.now()) {
   const f = filters(url.searchParams);
   const today = Math.floor(now / DAY) * DAY;
   const dates = Array.from({ length: f.days }, (_, i) => iso(today - (f.days - 1 - i) * DAY));
-  const terms = ["day BETWEEN ? AND ?"];
+  const platformSql = f.platform === "windows" ? "api = 0" : "api BETWEEN 24 AND 100";
+  const terms = ["day BETWEEN ? AND ?", platformSql];
   const values = [dates[0], dates.at(-1)];
   // Only constant column names enter SQL. All query values go through D1 bindings.
   for (const [column, value] of [["app", f.version], ["api", Number(f.api)], ["code", f.code]]) {
@@ -56,14 +76,14 @@ export async function renderDashboard(url, db, now = Date.now()) {
        GROUP BY ${column} ORDER BY total DESC, ${column} LIMIT ${limit}`
   ).bind(...values);
   const [series, kinds, versions, levels, options, apiList] = await db.batch([
-    group("day", 30), group("code", 10), group("app", 10), group("api", 77),
-    db.prepare("SELECT DISTINCT app FROM report_daily WHERE day BETWEEN ? AND ? ORDER BY app DESC LIMIT 100")
+    group("day", 30), group("code", Object.keys(labelsFor(f.platform)).length), group("app", 10), group("api", 77),
+    db.prepare(`SELECT DISTINCT app FROM report_daily WHERE day BETWEEN ? AND ? AND ${platformSql} ORDER BY app DESC LIMIT 100`)
       .bind(iso(today - 29 * DAY), iso(today)),
-    db.prepare("SELECT DISTINCT api FROM report_daily WHERE day BETWEEN ? AND ? ORDER BY api DESC LIMIT 77")
+    db.prepare("SELECT DISTINCT api FROM report_daily WHERE day BETWEEN ? AND ? AND api BETWEEN 24 AND 100 ORDER BY api DESC LIMIT 77")
       .bind(iso(today - 29 * DAY), iso(today))
   ]);
   let daily = null;
-  try {
+  if (f.platform === "android") try {
     const row = await db.prepare("SELECT COUNT(*) AS n FROM activity_receipts WHERE day = ?")
       .bind(today / DAY).first();
     if (Number.isSafeInteger(row?.n) && row.n >= 0) daily = row.n;
@@ -116,12 +136,12 @@ function page({ f, trend, total, latest, daily, apps, apis, kinds, versions, lev
   const table = trend.slice().reverse().map(({ date, count }) =>
     `<tr><th scope="row">${day(date)}</th><td dir="ltr">${date}</td><td>${num(count)}</td></tr>`).join("");
   const selection = [
-    num(f.days) + " روز", f.version, f.api && "API " + f.api, labels[f.code]
+    f.platform === "windows" ? "ویندوز" : "اندروید", num(f.days) + " روز", f.version, f.api && "API " + f.api, labelsFor(f.platform)[f.code]
   ].filter(Boolean).map(s => `<bdi>${esc(s)}</bdi>`).join(" ‌·‌ ");
   const dayOptions = [1, 7, 14, 30].map(n => option(n, n === 1 ? "امروز" : num(n) + " روز اخیر", f.days)).join("");
   const versionsList = apps.map(v => option(v, v, f.version)).join("");
   const apiOptions = apis.map(n => option(n, "API " + n, f.api)).join("");
-  const codes = Object.entries(labels).map(([k, title]) => option(k, title, f.code)).join("");
+  const codes = Object.entries(labelsFor(f.platform)).map(([k, title]) => option(k, title, f.code)).join("");
   return `<!doctype html><html lang="fa" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مرکز گزارش‌ها | نوراپروکسی</title><style>${CSS}</style></head>
@@ -132,15 +152,16 @@ function page({ f, trend, total, latest, daily, apps, apis, kinds, versions, lev
 <form action="/" method="get" class="card">
 <label>بازهٔ زمانی<select name="days">${dayOptions}</select></label>
 <label>نسخهٔ نورا<select name="version"><option value="">همهٔ نسخه‌ها</option>${versionsList}</select></label>
-<label>اندروید<select name="api"><option value="">همهٔ سطوح API</option>${apiOptions}</select></label>
+<label>پلتفرم<select name="platform">${option("android", "اندروید", f.platform)}${option("windows", "ویندوز", f.platform)}</select></label>
+${f.platform === "android" ? `<label>اندروید<select name="api"><option value="">همهٔ سطوح API</option>${apiOptions}</select></label>` : ""}
 <label>نوع خطا<select name="code"><option value="">همهٔ خطاها</option>${codes}</select></label>
-<button>${icon("tune")} اعمال فیلتر</button><a href="/">پاک کردن</a>
+<button>${icon("tune")} اعمال فیلتر</button><a href="/?platform=${f.platform}">پاک کردن</a>
 </form>
 <div class="metrics">
 ${metric("pulse", "کل رخدادها", num(total), "در بازهٔ انتخابی")}
 ${metric("grid", "انواع خطا", num(kinds.length), "دسته‌های گزارش‌شده")}
 ${metric("clock", "آخرین دریافت", latest ? day(latest) : "—", "تاریخ بر پایهٔ UTC")}
-${metric("check", "رسیدهای امروز", daily === null ? "نامشخص" : num(daily), "همهٔ نسخه‌ها ‌·‌ مستقل از فیلتر")}
+${f.platform === "windows" ? metric("check", "روزهای دارای گزارش", num(trend.filter(x => x.count).length), "در بازهٔ انتخابی") : metric("check", "رسیدهای امروز", daily === null ? "نامشخص" : num(daily), "همهٔ نسخه‌ها ‌·‌ مستقل از فیلتر")}
 </div>
 ${total ? `<div class="analysis"><section class="card">
 <div class="row"><h2>روند روزانه</h2><small>میانگین روزانه ‌ ${num(total / f.days)}</small></div>
@@ -148,13 +169,13 @@ ${total ? `<div class="analysis"><section class="card">
 <div class="row axis" dir="ltr"><small>${day(trend[0].date)}</small><small>${f.days > 1 ? day(trend.at(-1).date) : ""}</small></div>
 <details><summary>جدول روزانه و تاریخ میلادی</summary>
 <table><thead><tr><th>روز</th><th>تاریخ UTC</th><th>رخدادها</th></tr></thead><tbody>${table}</tbody></table></details></section>
-${rank("سهم هر خطا", kinds, x => hasCode(x.code) ? labels[x.code] : "سایر", total)}
+${rank("سهم هر خطا", kinds, x => Object.hasOwn(labelsFor(f.platform), x.code) ? labelsFor(f.platform)[x.code] : "سایر", total)}
 ${rank("نسخه‌های پرتکرار ‌·‌ حداکثر ۱۰ مورد", versions, x => isVersion(x.app) ? x.app : "نامشخص", total)}
-${rank("سطح API اندروید", levels, x => isApi(x.api) ? "API " + x.api : "نامشخص", total)}
+${f.platform === "android" ? rank("سطح API اندروید", levels, x => isApi(x.api) ? "API " + x.api : "نامشخص", total) : ""}
 </div>` : `<section class="card empty">${icon("pulse")}<h2>در این بازه گزارشی پیدا نشد</h2>
-<p>بازه یا فیلترها را تغییر بده.</p><a href="/?days=30">نمایش ۳۰ روز گذشته</a></section>`}
+<p>بازه یا فیلترها را تغییر بده.</p><a href="/?days=30&amp;platform=${f.platform}">نمایش ۳۰ روز گذشته</a></section>`}
 <footer>آمار فقط شامل گزارش‌های اختیاری است. درصدها سهم هر دسته از کل رخدادهای فیلترشده را نشان می‌دهند.
-رسید امروز با هر نصب گزارش‌دهنده در روز UTC ثبت می‌شود. نصب دوباره یا تغییر رضایت ممکن است شمارش را تغییر دهد.</footer>
+${f.platform === "windows" ? "فقط خطاهایی شمرده می‌شوند که کاربر ویندوز بازبینی و ارسال کرده است." : "رسید امروز با هر نصب گزارش‌دهنده در روز UTC ثبت می‌شود. نصب دوباره یا تغییر رضایت ممکن است شمارش را تغییر دهد."}</footer>
 </main></body></html>`;
 }
 

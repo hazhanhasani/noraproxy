@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.dto.SubscriptionUpdateResult
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.AngConfigManager
@@ -47,14 +48,20 @@ internal enum class NoraGroupRefreshSource { Foreground, Manual }
 internal data class NoraGroupRefreshStatus(
     val phase: NoraGroupRefreshPhase = NoraGroupRefreshPhase.Idle,
     val source: NoraGroupRefreshSource? = null,
-    val lastSuccessAtMillis: Long? = null
+    val lastSuccessAtMillis: Long? = null,
+    val importedCount: Int = 0,
+    val failure: String? = null
 ) {
     fun started(origin: NoraGroupRefreshSource) =
-        copy(phase = NoraGroupRefreshPhase.Refreshing, source = origin)
+        copy(phase = NoraGroupRefreshPhase.Refreshing, source = origin, importedCount = 0, failure = null)
 
-    fun finished(succeeded: Boolean, nowMillis: Long) = if (succeeded) {
-        copy(phase = NoraGroupRefreshPhase.Succeeded, lastSuccessAtMillis = nowMillis)
-    } else copy(phase = NoraGroupRefreshPhase.Failed)
+    fun finished(succeeded: Boolean, nowMillis: Long, count: Int = 0, reason: String? = null) = if (succeeded) {
+        copy(phase = NoraGroupRefreshPhase.Succeeded, lastSuccessAtMillis = nowMillis, importedCount = count, failure = null)
+    } else copy(phase = NoraGroupRefreshPhase.Failed, importedCount = 0, failure = reason)
+
+    companion object {
+        fun completeShareList(rows: Int, accepted: Int) = rows > 0 && accepted == rows
+    }
 }
 
 /**
@@ -108,7 +115,7 @@ internal object NoraForegroundSubscriptions {
             NoraPingRouteKey.of(it, MmkvManager.decodeServerRaw(guid))
         }
 
-    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache): Boolean {
+    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache): SubscriptionUpdateResult {
         // Upstream allocates new GUIDs on import, even for unchanged configurations.
         // Match the exact profile and raw payload locally, ignoring only creation time.
         val before = runCatching {
@@ -123,7 +130,7 @@ internal object NoraForegroundSubscriptions {
             }.toMap()
         }.getOrDefault(emptyMap())
         val result = AngConfigManager.updateConfigViaSub(current)
-        if (result.successCount <= 0) return false
+        if (result.successCount <= 0) return result
         // Cache continuity is best-effort, never reported as a successful test.
         runCatching {
             val after = MmkvManager.decodeServerList(id).mapNotNull { guid ->
@@ -138,7 +145,7 @@ internal object NoraForegroundSubscriptions {
                 }
             }
         }
-        return true
+        return result
     }
 
     private fun history(context: Context): SharedPreferences =
@@ -175,15 +182,16 @@ internal object NoraForegroundSubscriptions {
         } ?: return false
         if (!current.enabled || current.url.isBlank()) return false
         _groupStatuses.update { it + (id to running) }
-        val succeeded = try {
+        val result = try {
             updateKeepingMeasuredDelays(id, SubscriptionCache(id, current))
         } catch (cancel: CancellationException) {
             _groupStatuses.update { it + (id to before) }
             throw cancel
         } catch (_: Exception) {
-            false
+            SubscriptionUpdateResult(failureCount = 1)
         }
-        val finished = running.finished(succeeded, System.currentTimeMillis())
+        val succeeded = result.successCount > 0
+        val finished = running.finished(succeeded, System.currentTimeMillis(), result.configCount, result.refreshFailure)
         _groupStatuses.update { it + (id to finished) }
         if (succeeded) finished.lastSuccessAtMillis?.let { stamp ->
             runCatching { preferences.edit().putLong(id, stamp).apply() }

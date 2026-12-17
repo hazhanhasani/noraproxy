@@ -40,9 +40,9 @@ internal static class InstalledClient
     internal static string Require(string relative)
     {
         var path = Path.Combine(Programs, relative);
-        if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.");
+        if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.", "runtime_unavailable");
         if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-            throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.");
+            throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.", "vpn_permission_denied");
         var file = new TrustFile { Size = (uint)Marshal.SizeOf<TrustFile>(), Path = path };
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
         try
@@ -51,7 +51,7 @@ internal static class InstalledClient
             var data = new TrustData { Size = (uint)Marshal.SizeOf<TrustData>(), Ui = 2, Choice = 1, File = ptr };
             var action = new Guid("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
             if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0)
-                throw new TunnelError("امضای برنامه نصب‌شده تأیید نشد.");
+                throw new TunnelError("امضای برنامه نصب‌شده تأیید نشد.", "runtime_unavailable");
         }
         finally
         {
@@ -73,60 +73,52 @@ internal static class InstalledClient
     }
 }
 
-internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
+internal sealed class WindowsOpenVpn(string config) : IVpnEngine
 {
     private Process? process;
     private EventWaitHandle? exit;
     private volatile bool online;
     private volatile bool authFailed;
     private volatile bool tlsFailed;
-    private string? configPath;
-    private string? logPath;
-    private long logPosition;
+    internal string Diagnostic => phase;
+    private volatile string phase = "starting";
+    private bool launched;
 
-    // OpenVPN's --config option takes a file path, not stdin. Keep a per-session,
-    // randomly named file under the current user's LocalAppData and remove it on teardown.
-    // The profile parser rejects external file references and scripts before this point.
-    internal static string CreateSessionConfig(string value)
-    {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "NoraProxy", "sessions");
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "NoraProxy-OpenVPN-" + Guid.NewGuid().ToString("N") + ".ovpn");
-        var bytes = new UTF8Encoding(false, true).GetBytes(value);
-        try
-        {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
-                4096, FileOptions.WriteThrough);
-            stream.Write(bytes);
-            stream.Flush(true);
-            File.SetAttributes(path, FileAttributes.Hidden);
-            return path;
-        }
-        catch
-        {
-            try { File.Delete(path); } catch { }
-            throw;
-        }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
-    }
-
-    public async Task StartAsync(CancellationToken cancellation)
+    public Task StartAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var binary = InstalledClient.Require(@"OpenVPN\bin\openvpn.exe");
-        configPath = CreateSessionConfig(config);
-        logPath = Path.ChangeExtension(configPath, ".log");
+        return StartProcessAsync(InstalledClient.Require(@"OpenVPN\bin\openvpn.exe"), cancellation);
+    }
+
+    // OpenVPN 2.6 read_config_file and 2.7 options_parse.c recognize the literal
+    // "stdin". Close the anonymous pipe at EOF. Never put keys in argv or on disk.
+    internal static ProcessStartInfo Command(string binary, string name) =>
+        InstalledClient.Command(binary, "--config", "stdin", "--service", name, "0",
+            "--verb", "3", "--suppress-timestamps");
+
+    internal async Task StartProcessAsync(string binary, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         var name = @"Global\NoraExit-" + Guid.NewGuid().ToString("N");
         exit = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        process = new Process { StartInfo = InstalledClient.Command(binary, "--config", configPath,
-            "--log", logPath, "--service", name, "0", "--verb", "3") };
+        process = new Process { StartInfo = Command(binary, name) };
         process.OutputDataReceived += ObserveMessage;
         process.ErrorDataReceived += ObserveMessage;
-        if (!process.Start()) throw new TunnelError("شروع OpenVPN ممکن نیست.");
+        launched = process.Start();
+        if (!launched) throw new TunnelError("شروع OpenVPN ممکن نیست.");
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        await Task.CompletedTask;
+        byte[] bytes = new UTF8Encoding(false, true).GetBytes(config + "\n");
+        try
+        {
+            await process.StandardInput.BaseStream.WriteAsync(bytes, cancellation);
+            await process.StandardInput.BaseStream.FlushAsync(cancellation);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            process.StandardInput.Close();
+        }
     }
 
     private void ObserveMessage(object sender, DataReceivedEventArgs args)
@@ -135,37 +127,40 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
         if (args.Data is { } line) ObserveLine(line);
     }
 
-    private void ObserveLine(string line)
+    internal void ObserveLine(string line)
     {
+        // Fixed categories only. Do not retain native messages, argument values or certificate subjects.
+        if (line.Contains("Options error", StringComparison.OrdinalIgnoreCase)) phase = "configuration";
+        else if (line.Contains("OpenSSL:", StringComparison.Ordinal)) phase = "crypto";
+        else if (line.Contains("TCP connection established", StringComparison.Ordinal)) phase = "transport";
+        else if (line.Contains("TAP-Windows", StringComparison.Ordinal)) phase = "driver";
+        else if (line.Contains("VERIFY OK:", StringComparison.Ordinal)) phase = "certificate";
+        else if (line.Contains("Peer Connection Initiated", StringComparison.Ordinal)) phase = "peer";
+        else if (line.Contains("TLS Error:", StringComparison.Ordinal)) phase = "tls";
+        else if (line.Contains("socket bind failed", StringComparison.Ordinal)) phase = "bind";
+        else if (line.Contains("Cannot load", StringComparison.Ordinal)) phase = "key-load";
         if (line.Contains("AUTH_FAILED", StringComparison.Ordinal)) authFailed = true;
         if (line.Contains("VERIFY ERROR:", StringComparison.Ordinal)) tlsFailed = true;
-        if (line.Contains("SIGUSR1", StringComparison.Ordinal) ||
+        if (line.StartsWith("Initialization Sequence Completed With Errors", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("SIGUSR1", StringComparison.Ordinal) ||
             line.Contains("Restart pause", StringComparison.Ordinal) ||
-            line.Contains("SIGTERM", StringComparison.Ordinal)) online = false;
-        else if (line.Contains("Initialization Sequence Completed", StringComparison.Ordinal))
-            online = true;
+            line.Contains("SIGTERM", StringComparison.Ordinal) ||
+            line.Contains("Inactivity timeout", StringComparison.Ordinal) ||
+            line.Contains("Connection reset", StringComparison.Ordinal) ||
+            line.Contains("TLS Error:", StringComparison.Ordinal)) online = false;
+        // A server message or a partial initialization with route errors is not a connection.
+        else if (line == "Initialization Sequence Completed") { online = true; phase = "initialized"; }
     }
 
-    private void ReadLog()
-    {
-        if (logPath == null || !File.Exists(logPath)) return;
-        using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
-        if (stream.Length < logPosition) logPosition = 0;
-        stream.Position = logPosition;
-        using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);
-        while (reader.ReadLine() is { } line) ObserveLine(line);
-        logPosition = stream.Position;
-    }
+    internal bool IsInitialized => online && !authFailed && !tlsFailed;
 
     public Task<string?> ObserveAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        ReadLog();
-        if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.");
-        if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.");
+        if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.", "credential_rejected");
+        if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.", "openvpn_tls_failed");
         if (process == null || process.HasExited) throw new IOException();
-        return Task.FromResult(online ? "OpenVPN" : null);
+        return Task.FromResult(IsInitialized ? "OpenVPN" : null);
     }
 
     public async ValueTask DisposeAsync()
@@ -173,14 +168,14 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
         try
         {
             exit?.Set();
-            if (process is { HasExited: false })
+            if (launched && process is { HasExited: false })
             {
                 using var deadline = new CancellationTokenSource(7000);
                 try { await process.WaitForExitAsync(deadline.Token); }
                 catch (OperationCanceledException)
                 {
                     if (!process.HasExited) process.Kill();
-                    throw new TunnelError("توقف عادی OpenVPN تأیید نشد. مسیرها و DNS را بررسی کنید.");
+                    throw new TunnelError("توقف عادی OpenVPN تأیید نشد. مسیرها و DNS را بررسی کنید.", "tunnel_stop_failed");
                 }
             }
         }
@@ -188,24 +183,48 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
         {
             process?.Dispose();
             exit?.Dispose();
-            try
-            {
-                if (configPath != null && File.Exists(configPath)) File.Delete(configPath);
-                if (logPath != null && File.Exists(logPath)) File.Delete(logPath);
-            }
-            catch { throw new TunnelError("پاک‌سازی فایل‌های موقت OpenVPN انجام نشد."); }
-            configPath = null;
-            logPath = null;
         }
     }
 }
 
-internal sealed class WindowsWireGuard(string config) : IWindowsTunnel
+internal sealed class WindowsWireGuard(string config) : IVpnEngine
 {
     private readonly string name = "Nora" + Guid.NewGuid().ToString("N")[..10];
     private string? manager, tool, path;
     private bool submitted;
     private int expected;
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenSCManager(string? machine, string? database, int access);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenService(IntPtr manager, string name, int access);
+    [DllImport("advapi32.dll")]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    private bool ServiceRemoved()
+    {
+        var scm = OpenSCManager(null, null, 1); // SC_MANAGER_CONNECT
+        if (scm == IntPtr.Zero) throw new IOException();
+        try
+        {
+            var service = OpenService(scm, "WireGuardTunnel$" + name, 4); // SERVICE_QUERY_STATUS
+            if (service != IntPtr.Zero)
+            {
+                CloseServiceHandle(service);
+                return false;
+            }
+            return Marshal.GetLastWin32Error() switch {
+                1060 => true, // ERROR_SERVICE_DOES_NOT_EXIST
+                1072 => false, // ERROR_SERVICE_MARKED_FOR_DELETE
+                _ => throw new IOException()
+            };
+        }
+        finally { CloseServiceHandle(scm); }
+    }
+
+    private async Task<bool> InterfaceExistsAsync(CancellationToken token) =>
+        (await Run(tool!, token, "show", "interfaces"))
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(name, StringComparer.OrdinalIgnoreCase);
 
     public async Task StartAsync(CancellationToken cancellation)
     {
@@ -236,6 +255,15 @@ internal sealed class WindowsWireGuard(string config) : IWindowsTunnel
         cancellation.ThrowIfCancellationRequested();
         submitted = true;
         await Run(manager, CancellationToken.None, "/installtunnelservice", path);
+        // The official installer returns after StartService. Driver enumeration can
+        // lag behind the SCM by several seconds, especially on the first install.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!await InterfaceExistsAsync(limit.Token))
+        {
+            if (ServiceRemoved()) throw new IOException();
+            await Task.Delay(350, limit.Token);
+        }
     }
 
     private static async Task<string> Run(string exe, CancellationToken token, params string[] args)
@@ -260,18 +288,31 @@ internal sealed class WindowsWireGuard(string config) : IWindowsTunnel
     {
         var evidence = await Run(tool!, cancellation, "show", name, "latest-handshakes");
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var peers = evidence.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return peers.Length == expected && peers.All(x => long.TryParse(x.Split('\t').Last(), out var t)
-            && t > 0 && now - t is >= 0 and <= 180) ? "WireGuard" : null;
+        return Confirmed(evidence, expected, now) ? "WireGuard" : null;
+    }
+
+    internal static bool Confirmed(string output, int expected, long now)
+    {
+        var peers = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return expected > 0 && peers.Length == expected && peers.All(row =>
+            row.Split('\t') is [var peer, var stamp] && peer.Length > 0 && seen.Add(peer) &&
+            long.TryParse(stamp, out var t) && t > 0 && now - t is >= 0 and <= 180);
     }
 
     public async ValueTask DisposeAsync()
     {
         try
         {
-            if (submitted) await Run(manager!, CancellationToken.None, "/uninstalltunnelservice", name);
+            if (submitted)
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                if (!ServiceRemoved()) await Run(manager!, limit.Token, "/uninstalltunnelservice", name);
+                while (!ServiceRemoved() || await InterfaceExistsAsync(limit.Token))
+                    await Task.Delay(250, limit.Token);
+            }
             if (path != null && File.Exists(path)) File.Delete(path);
         }
-        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید."); }
+        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید.", "tunnel_stop_failed"); }
     }
 }

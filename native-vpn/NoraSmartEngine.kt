@@ -118,40 +118,116 @@ internal object NoraTransportSelection {
         preferred(validated.takeIf { it.isNotEmpty() } ?: transports)
 }
 
+/** Foreground diagnostics only. A physical handover is not a lost network if
+ * a replacement becomes usable during the short callback-settling window. */
+internal class NoraNetworkTracker<N : Any>(private val onChanged: (String?, String?) -> Unit) {
+    private data class Path(val transport: String, val validated: Boolean)
+    private val paths = linkedMapOf<N, Path?>()
+    private var previous: N? = null
+    private var previousTransport: String? = null
+
+    var lossPending = false
+        private set
+
+    fun available(network: N) {
+        if (network !in paths) paths[network] = null
+    }
+
+    fun capabilities(network: N, transport: String?, validated: Boolean) {
+        if (network !in paths) return // No current onAvailable; e.g. a retired network.
+        paths[network] = transport?.let { Path(it, validated) }
+        reconcile()
+    }
+
+    fun lost(network: N) {
+        if (network !in paths) return
+        paths.remove(network)
+        reconcile()
+    }
+
+    fun settleLoss() {
+        if (!lossPending) return
+        lossPending = false
+        publish(null, null)
+    }
+
+    fun reset() {
+        paths.clear()
+        previous = null
+        previousTransport = null
+        lossPending = false
+    }
+
+    private fun reconcile() {
+        val available = paths.values.filterNotNull()
+        val validated = available.filter { it.validated }
+        val selected = NoraTransportSelection.preferred(
+            available.map { it.transport }, validated.map { it.transport }
+        )
+        if (selected == null) {
+            lossPending = previous != null
+            return
+        }
+        lossPending = false
+        val candidates = paths.filterValues {
+            it != null && it.transport == selected && (validated.isEmpty() || it.validated)
+        }.keys
+        publish(previous?.takeIf { it in candidates } ?: candidates.firstOrNull(), selected)
+    }
+
+    private fun publish(network: N?, transport: String?) {
+        if (previous == network && previousTransport == transport) return
+        val old = previousTransport
+        previous = network
+        previousTransport = transport
+        onChanged(old, transport)
+    }
+}
+
 internal class NoraNetworkObserver(
     context: Context,
-    private val onTransportChanged: (previous: String?, next: String?) -> Unit
+    onTransportChanged: (previous: String?, next: String?) -> Unit
 ) {
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val main = Handler(Looper.getMainLooper())
-    private var previousTransport: String? = null
+    private val tracker = NoraNetworkTracker<Network>(onTransportChanged)
     private var callback: ConnectivityManager.NetworkCallback? = null
-    private var previousNetwork: Network? = null
-    // Updated exclusively on the main Handler. Android may report several
-    // physical networks, even when the app has only one effective route.
-    private val networkTransports = mutableMapOf<Network, Pair<String, Boolean>>()
+    private var lossTask: Runnable? = null
 
-    private fun dispatchIfEffectiveNetworkChanged() {
-        val available = networkTransports.values.map { it.first }
-        val validated = networkTransports.values.filter { it.second }.map { it.first }
-        val next = NoraTransportSelection.preferred(available, validated)
-        val candidates = networkTransports.filterValues {
-            it.first == next && (validated.isEmpty() || it.second)
-        }.keys
-        val current = previousNetwork?.takeIf { it in candidates } ?: candidates.firstOrNull()
-        if (previousTransport != next || previousNetwork != current) {
-            val previous = previousTransport
-            previousTransport = next
-            previousNetwork = current
-            onTransportChanged(previous, next)
+    // Only diagnostics are deferred. This never changes the active network or VPN.
+    private fun scheduleLossIfNeeded() {
+        if (!tracker.lossPending) {
+            clearLossTask()
+        } else if (lossTask == null) {
+            val registration = callback
+            val task = Runnable {
+                lossTask = null
+                if (callback === registration) tracker.settleLoss()
+            }
+            lossTask = task
+            main.postDelayed(task, 250L)
         }
+    }
+
+    private fun clearLossTask() {
+        lossTask?.let { main.removeCallbacks(it) }
+        lossTask = null
     }
 
     // One callback per registration. A delayed delivery from a retired registration
     // must not be assigned to a new foreground session.
     private fun newCallback() = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            main.post {
+                if (callback !== this) return@post
+                tracker.available(network)
+            }
+        }
+
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val transport = when {
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) -> null
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
@@ -160,26 +236,23 @@ internal class NoraNetworkObserver(
             val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             main.post {
                 if (callback !== this) return@post
-                if (transport == null) networkTransports.remove(network)
-                else networkTransports[network] = transport to validated
-                dispatchIfEffectiveNetworkChanged()
+                tracker.capabilities(network, transport, validated)
+                scheduleLossIfNeeded()
             }
         }
 
         override fun onLost(network: Network) {
             main.post {
                 if (callback !== this) return@post
-                networkTransports.remove(network)
-                dispatchIfEffectiveNetworkChanged()
+                tracker.lost(network)
+                scheduleLossIfNeeded()
             }
         }
     }
 
     fun start() {
         if (callback != null) return
-        networkTransports.clear()
-        previousTransport = null
-        previousNetwork = null
+        tracker.reset()
         runCatching {
             val request = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -194,9 +267,8 @@ internal class NoraNetworkObserver(
     fun stop() {
         val listener = callback ?: return
         callback = null
+        clearLossTask()
         runCatching { connectivity.unregisterNetworkCallback(listener) }
-        networkTransports.clear()
-        previousTransport = null
-        previousNetwork = null
+        tracker.reset()
     }
 }

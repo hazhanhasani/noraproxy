@@ -10,6 +10,7 @@
     <SolidColorBrush x:Key="MutedBrush" Color="#ADC1D8"/>
     <SolidColorBrush x:Key="AccentBrush" Color="#82C6FF"/>
     <SolidColorBrush x:Key="VioletBrush" Color="#56E4BF"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFB9B9"/>
     <SolidColorBrush x:Key="WarningBrush" Color="#FFC374"/>
     <SolidColorBrush x:Key="TextBrush" Color="#F3F8FF"/>
     <SolidColorBrush x:Key="EdgeBrush" Color="#283B53"/>
@@ -19,6 +20,36 @@
       <GradientStop Offset="0" Color="#122E4A"/>
       <GradientStop Offset="1" Color="#111E2F"/>
     </LinearGradientBrush>
+    <Style x:Key="AppearanceSegmentStyle" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Segment" CornerRadius="13" Padding="4,8"
+                    Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Segment" Property="Background" Value="{DynamicResource ControlBrush}"/>
+                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
@@ -40,7 +71,7 @@
             <Border x:Name="Plate" CornerRadius="12" Background="{TemplateBinding Background}"
                     Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -60,8 +91,36 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="HeaderIconStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Width" Value="42"/>
+      <Setter Property="Height" Value="42"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="3,0"/>
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Disk" CornerRadius="21" Background="{TemplateBinding Background}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Disk" Property="Opacity" Value=".72"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Disk" Property="BorderThickness" Value="2"/>
+                <Setter TargetName="Disk" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="BottomTabStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Padding" Value="5,7"/>
+      <Setter Property="Padding" Value="3,5"/>
+      <Setter Property="MinHeight" Value="60"/>
       <Setter Property="Margin" Value="2,0"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -69,7 +128,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="NavPlate" CornerRadius="17" Background="{TemplateBinding Background}"
-                    BorderThickness="1" BorderBrush="{DynamicResource EdgeBrush}">
+                    Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -114,7 +173,8 @@
       <Setter Property="FontSize" Value="15"/>
       <Setter Property="FontWeight" Value="Bold"/>
       <Setter Property="Margin" Value="0"/>
-      <Setter Property="Background" Value="{DynamicResource ControlBrush}"/>
+      <Setter Property="Background" Value="#62E3FF"/>
+      <Setter Property="Foreground" Value="#072344"/>
     </Style>
     <Style x:Key="InputStyle" TargetType="TextBox">
       <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
@@ -122,6 +182,16 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
       <Setter Property="Padding" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border CornerRadius="15" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" Padding="{TemplateBinding Padding}">
+              <ScrollViewer x:Name="PART_ContentHost"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
       <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="FontSize" Value="13"/>

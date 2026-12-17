@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="nora.qa">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <application android:label="Nora offline OpenVPN preflight" android:extractNativeLibs="true">
+        <activity android:name=".NoraOpenVpnOfflineProbe" android:exported="true" />
+    </application>
+</manifest>

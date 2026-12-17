@@ -10,3 +10,9 @@
 *.aab
 .env
 .DS_Store
+
+# Local .NET builds and Python test caches
+/desktop/windows/**/bin/
+/desktop/windows/**/obj/
+/desktop/windows/**/*_wpftmp.csproj
+__pycache__/

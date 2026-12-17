@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -22,6 +23,8 @@ def adb(*args, binary=False):
         try:
             data = subprocess.check_output([*prefix, *args], timeout=70, stderr=subprocess.PIPE)
             break
+        except subprocess.TimeoutExpired:
+            raise AssertionError("Android command timeout during " + args[0]) from None
         except subprocess.CalledProcessError as error:
             # Never log a dumpsys payload or a profile passed to am. Replay reads only.
             if not read_only or attempt == 2 or (error.returncode != 255 and b"offline" not in error.stderr):
@@ -112,7 +115,7 @@ def reveal_update():
 
 
 def native_profile_check():
-    # Keep airplane mode on. This intentionally unusable loopback profile never receives VPN consent.
+    # Keep airplane mode on. The intentionally unusable profile can never contact a real server.
     # No real keys, imported files, clipboard content, screenshots of secrets or server traffic.
     import base64
     import secrets
@@ -170,6 +173,79 @@ def native_profile_check():
     assert not any("سرویس روشن است" in label for label, _ in nodes)
     print("Native share, duplicate, encrypted vault, process recreation and denied VPN permission passed.")
 
+    # Retry the same profile and explicitly grant the OS permission this time.
+    # With both radios still off, waiting for a physical network must become a
+    # visible timeout, not "connected" or a second overlapping start.
+    tap_exact("اتصال NoraProxy", "اتصال")
+    find("اتصال به SSH")
+    tap_exact("اتصال")
+    for _ in range(6):
+        ok = next((bounds for label, bounds in screen(include_system=True)
+                   if label.strip().lower() in ("ok", "تأیید", "تایید")), None)
+        if ok:
+            x, y, u, v = map(int, re.findall(r"\d+", ok))
+            adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Android VPN consent dialog did not expose an OK control")
+    deadline = time.monotonic() + 65
+    while time.monotonic() < deadline:
+        nodes = screen()
+        assert not any("سرویس روشن است" in label for label, _ in nodes), "Offline start looked online"
+        if any("زمان تأیید اتصال تمام شد" in label for label, _ in nodes):
+            print("Offline native start reports a timeout without claiming connectivity.")
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Offline native connection never reported its timeout")
+    # Close the test app before the existing upgrade/visual checks continue.
+    adb("shell", "am", "force-stop", APP)
+    launch()
+
+
+def native_documents_check():
+    # Exercise Nora's Keystore plus the official Android WireGuard parser, still offline.
+    # Only throwaway material is generated. Do not retain screenshots of the import dialog.
+    import base64
+    import secrets
+    def key():
+        return base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    private = key()
+    wire = (f"[Interface]\nPrivateKey={private}\nAddress=10.1.0.2/32,fd01::2/128\n"
+            "DNS=10.1.0.1,fd01::1\nMTU=1400\n"
+            f"[Peer]\nPublicKey={key()}\nEndpoint=192.0.2.1:51820\nAllowedIPs=0.0.0.0/0\n"
+            f"[Peer]\nPublicKey={key()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0")
+    ca = subprocess.check_output([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=Nora disposable emulator CA", "-keyout", os.devnull,
+    ], stderr=subprocess.DEVNULL, text=True)
+    password = secrets.token_urlsafe(24)
+    client = ("client\ndev tun\nremote 192.0.2.1 1194 udp\nremote-cert-tls server\n"
+              f"<ca>\n{ca}</ca>\n<auth-user-pass>\nexample\n{password}\n</auth-user-pass>")
+    def vault():
+        return adb("exec-out", "run-as", APP, "cat", "no_backup/nora-tunnels.v1", binary=True)
+    for profile, accepted in [(wire, True), (client, True), (client + "\nscript-security 2", False)]:
+        before = vault()
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
+            "-a", "android.intent.action.SEND", "-t", "text/plain", "--es",
+            "android.intent.extra.TEXT", shlex.quote(profile))
+        find("وارد کردن", tap=True)
+        time.sleep(2)
+        find("انتخاب لوکیشن")
+        after = vault()
+        assert (after != before) == accepted, "Unexpected vault change after native document validation"
+        assert private.encode() not in after and password.encode() not in after
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    find("انتخاب لوکیشن", tap=True)
+    nodes = find("WireGuard · ")
+    for kind in ("WireGuard", "OpenVPN", "SSH"):
+        assert sum(bool(re.fullmatch(kind + r" · [0-9a-f]{6}", label)) for label, _ in nodes) == 1, \
+            "Expected one persistent " + kind + " profile"
+    print("Dual-stack WireGuard, OpenVPN, script rejection and three-profile recovery passed.")
+
 
 def run():
     # Wait until Android's initial setup finishes changing display and radio settings.
@@ -187,6 +263,10 @@ def run():
     has_reports = decline_reports()
     find("چه چیزی تغییر کرده")
     capture("01-upgrade")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    find("چه چیزی تغییر کرده")
     find("متوجه شدم", tap=True)
     adb("shell", "am", "force-stop", APP)
     launch()
@@ -239,17 +319,19 @@ def run():
     capture("10-compact-import")
     print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
     native_profile_check()
+    native_documents_check()
 
 
-try:
-    run()
-except Exception:
-    capture("diagnostic")
-    # Keep exception class and source locations only, without SDK messages or settings.
-    crash = adb("logcat", "-d", "-b", "crash", "-t", "100")
-    for line in crash.splitlines():
-        if "AndroidRuntime" in line:
-            match = re.search(r"(?:[a-zA-Z0-9_$.]+(?:Exception|Error)\b|at com\.v2ray\.ang\.[^ ]+)", line)
-            if match:
-                print(match[0][:220])
-    raise
+if __name__ == '__main__':
+    try:
+        run()
+    except Exception:
+        capture("diagnostic")
+        # Keep exception class and source locations only, without SDK messages or settings.
+        crash = adb("logcat", "-d", "-b", "crash", "-t", "100")
+        for line in crash.splitlines():
+            if "AndroidRuntime" in line:
+                match = re.search(r"(?:[a-zA-Z0-9_$.]+(?:Exception|Error)\b|at com\.v2ray\.ang\.[^ ]+)", line)
+                if match:
+                    print(match[0][:220])
+        raise

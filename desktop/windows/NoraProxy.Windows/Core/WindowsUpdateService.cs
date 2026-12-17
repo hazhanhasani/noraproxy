@@ -141,6 +141,11 @@ public sealed class WindowsUpdateService : IDisposable
             Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "updates");
         Directory.CreateDirectory(destination);
         var finalPath = Path.Combine(destination, update.FileName);
+        if (await HasVerifiedCacheAsync(finalPath, expected, ct))
+        {
+            progress?.Report(100);
+            return finalPath;
+        }
         var tempPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".part";
 
         try
@@ -186,6 +191,19 @@ public sealed class WindowsUpdateService : IDisposable
             return finalPath;
         }
         finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+    }
+
+    public static async Task<bool> HasVerifiedCacheAsync(string path, string expected, CancellationToken ct)
+    {
+        try
+        {
+            await using var input = File.OpenRead(path);
+            if (input.Length is <= 0 || input.Length > MaxInstallerBytes) return false;
+            var digest = await SHA256.HashDataAsync(input, ct);
+            return MatchesChecksum(expected, Convert.ToHexString(digest));
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     public static bool IsOfficialDownload(WindowsUpdate item)

@@ -1,0 +1,381 @@
+name: OpenVPN 3 core host preflight
+
+on:
+  pull_request:
+    paths:
+      - 'native-vpn/openvpn3-preflight/**'
+      - '.github/workflows/openvpn3-core-preflight.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - name: Install host-only build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev openvpn tcpdump socat
+      - name: Link the exact OpenVPN 3 client core and evaluate synthetic profiles
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -DHAVE_LZ4 \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp \
+            native-vpn/openvpn3-preflight/main.cpp -pthread -lssl -lcrypto -llz4 \
+            -o "$RUNNER_TEMP/nora-openvpn3-preflight"
+          timeout 20s "$RUNNER_TEMP/nora-openvpn3-preflight"
+
+      - name: Invoke the local OpenVPN profile evaluator through JNI on the host JVM
+        run: |
+          set -euxo pipefail
+          jvm="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+          jni="$RUNNER_TEMP/nora-openvpn3-jni"
+          mkdir -p "$jni"
+          c++ -std=c++17 -O1 -fPIC -shared -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -DHAVE_LZ4 \
+            -Iopenvpn3-upstream -I"$jvm/include" -I"$jvm/include/linux" \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/offline_jni.cpp \
+            -pthread -lssl -lcrypto -llz4 -Wl,--version-script=native-vpn/openvpn3-preflight/offline_jni.exports \
+            -o "$jni/libnora-openvpn3-offline.so"
+          "$jvm/bin/javac" -d "$jni" native-vpn/openvpn3-preflight/NoraOpenVpnOfflineProbe.java
+          timeout 20s "$jvm/bin/java" -cp "$jni" nora.qa.NoraOpenVpnOfflineProbe "$jni/libnora-openvpn3-offline.so"
+      - name: Exercise one-time TUN descriptor ownership with local POSIX pipes
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff"
+          timeout 10s "$RUNNER_TEMP/nora-tun-handoff"
+      - name: Set up Android SDK and pinned NDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'ndk;27.2.12479018 platforms;android-35 build-tools;35.0.0 emulator platform-tools system-images;android-35;google_apis;x86_64'
+      - name: Cross-link the same ownership proof for Android ARM64
+        run: |
+          set -euxo pipefail
+          toolchain="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$toolchain/aarch64-linux-android24-clang++"
+          "$toolchain/aarch64-linux-android24-clang++" -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff-android"
+          "$toolchain/llvm-readelf" -h "$RUNNER_TEMP/nora-tun-handoff-android" | grep -F 'AArch64'
+
+      - name: Fetch the pinned OpenSSL source for Android
+        uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-android-source
+          persist-credentials: false
+      - name: Cross-link the actual OpenVPN 3 client core and OpenSSL for Android ARM64
+        run: |
+          set -euxo pipefail
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          toolchain="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$toolchain:$PATH"
+          deps="$RUNNER_TEMP/nora-openvpn3-android"
+          mkdir -p "$deps/include"
+          # ASIO is header-only; avoid adding host /usr/include to the Android include path.
+          cp -a /usr/include/asio /usr/include/asio.hpp "$deps/include/"
+          test "$(git -C openssl-android-source rev-parse HEAD)" = "938b2b47eb2a7c2d12fd0f23aa14b560249883ca"
+          (
+            cd openssl-android-source
+            ./Configure android-arm64 -D__ANDROID_API__=24 no-shared no-tests no-apps -fPIC --prefix="$deps/tls"
+            make -j2 build_libs
+          )
+          "$toolchain/aarch64-linux-android24-clang++" -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL \
+            -I"$deps/include" -Iopenvpn3-upstream -Iopenssl-android-source/include \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/main.cpp \
+            openssl-android-source/libssl.a openssl-android-source/libcrypto.a -pthread -ldl -llog \
+            -o "$deps/nora-openvpn3-preflight-android"
+          "$toolchain/llvm-readelf" -h "$deps/nora-openvpn3-preflight-android" > "$deps/elf-header.txt"
+          "$toolchain/llvm-nm" -C "$deps/nora-openvpn3-preflight-android" > "$deps/elf-symbols.txt"
+          grep -F 'AArch64' "$deps/elf-header.txt"
+          grep -F 'OpenVPNClient::eval_config' "$deps/elf-symbols.txt"
+          "$toolchain/aarch64-linux-android24-clang++" -std=c++17 -O1 -fPIC -shared -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL \
+            -I"$deps/include" -Iopenvpn3-upstream -Iopenssl-android-source/include \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/offline_jni.cpp \
+            openssl-android-source/libssl.a openssl-android-source/libcrypto.a -pthread -ldl -llog \
+            -Wl,--version-script=native-vpn/openvpn3-preflight/offline_jni.exports -Wl,-z,defs \
+            -o "$deps/libnora-openvpn3-offline.so"
+          "$toolchain/llvm-nm" -D --defined-only "$deps/libnora-openvpn3-offline.so" > "$deps/jni-symbols.txt"
+          test "$(wc -l < "$deps/jni-symbols.txt")" -eq 1
+          grep -F 'Java_nora_qa_NoraOpenVpnOfflineProbe_evaluateSyntheticProfiles' "$deps/jni-symbols.txt"
+
+      - name: Cross-link the same JNI evaluator for the x86-64 emulator
+        run: |
+          set -euxo pipefail
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          toolchain="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$toolchain:$PATH"
+          deps="$RUNNER_TEMP/nora-openvpn3-android"
+          tls="$RUNNER_TEMP/nora-openssl-x86"
+          git -C openssl-android-source worktree add --detach "$tls" 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          (
+            cd "$tls"
+            ./Configure android-x86_64 -D__ANDROID_API__=24 no-shared no-tests no-apps -fPIC
+            make -j2 build_libs
+          )
+          mkdir -p "$deps/testapk/lib/x86_64"
+          "$toolchain/x86_64-linux-android24-clang++" -std=c++17 -O1 -fPIC -shared -static-libstdc++ \
+            -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -I"$deps/include" -Iopenvpn3-upstream -I"$tls/include" \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/offline_jni.cpp \
+            "$tls/libssl.a" "$tls/libcrypto.a" -pthread -ldl -llog \
+            -Wl,--version-script=native-vpn/openvpn3-preflight/offline_jni.exports -Wl,-z,defs \
+            -o "$deps/testapk/lib/x86_64/libnora-openvpn3-offline.so"
+          mkdir -p "$deps/bridgeapk/lib/x86_64"
+          "$toolchain/x86_64-linux-android24-clang++" -std=c++17 -O1 -fPIC -shared -static-libstdc++ \
+            -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -I"$deps/include" -Iopenvpn3-upstream -I"$tls/include" \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/bridge/vpn_boundary.cpp native-vpn/openvpn3-preflight/bridge/positive_android.cpp \
+            "$tls/libssl.a" "$tls/libcrypto.a" -pthread -ldl -llog \
+            -Wl,--version-script=native-vpn/openvpn3-preflight/bridge/vpn_boundary.exports -Wl,-z,defs \
+            -o "$deps/bridgeapk/lib/x86_64/libnora-openvpn3-vpn-probe.so"
+      - name: Build and verify a local test-only APK with no network permission
+        run: |
+          set -euxo pipefail
+          deps="$RUNNER_TEMP/nora-openvpn3-android"
+          app="$GITHUB_WORKSPACE/native-vpn/openvpn3-preflight/android"
+          androidjar="$ANDROID_HOME/platforms/android-35/android.jar"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p "$deps/classes"
+          javac --release 8 -cp "$androidjar" -d "$deps/classes" "$app/NoraOpenVpnOfflineProbe.java"
+          "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/testapk" "$deps/classes/nora/qa/NoraOpenVpnOfflineProbe.class"
+          "$bt/aapt2" link -I "$androidjar" --manifest "$app/AndroidManifest.xml" -o "$deps/test.apk"
+          (cd "$deps/testapk" && zip -q "$deps/test.apk" classes.dex lib/x86_64/libnora-openvpn3-offline.so)
+          "$bt/zipalign" -f 4 "$deps/test.apk" "$deps/aligned.apk"
+          keytool -genkeypair -keystore "$deps/test.jks" -storepass android -keypass android \
+            -alias test -dname CN=NoraOfflineCI -keyalg RSA -keysize 2048 -validity 1
+          "$bt/apksigner" sign --ks "$deps/test.jks" --ks-pass pass:android --key-pass pass:android \
+            --out "$deps/signed-test.apk" "$deps/aligned.apk"
+          "$bt/apksigner" verify "$deps/signed-test.apk"
+          "$bt/aapt2" dump permissions "$deps/signed-test.apk" > "$deps/permissions.txt"
+          if grep -F 'uses-permission' "$deps/permissions.txt"; then exit 1; fi
+
+      - name: Build a separate disposable VPN boundary fixture APK
+        run: |
+          set -euxo pipefail
+          deps="$RUNNER_TEMP/nora-openvpn3-android"
+          app="$GITHUB_WORKSPACE/native-vpn/openvpn3-preflight/bridge"
+          androidjar="$ANDROID_HOME/platforms/android-35/android.jar"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p "$deps/bridgeclasses"
+          protocols="$GITHUB_WORKSPACE/native-vpn/protocols"
+          kotlinc -version
+          kotlinc -jvm-target 1.8 -cp "$androidjar" -include-runtime -d "$deps/production-tun-fixture.jar" \
+            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$protocols/EmbeddedOpenVpnSession.kt" "$app/ProductionTunFixture.kt"
+          javac --release 8 -cp "$androidjar:$deps/production-tun-fixture.jar" -d "$deps/bridgeclasses" "$app/BridgeProbe.java"
+          mapfile -t classes < <(find "$deps/bridgeclasses" -type f -name '*.class')
+          "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "$deps/production-tun-fixture.jar" "${classes[@]}"
+          "$bt/aapt2" link -I "$androidjar" --manifest "$app/AndroidManifest.xml" -o "$deps/bridge.apk"
+          mkdir -p "$deps/bridgeapk/assets" "$deps/local-peer"
+          bash native-vpn/openvpn3-preflight/bridge/prepare_local_peer.sh "$deps/local-peer" "$deps/bridgeapk/assets"
+          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes*.dex lib/x86_64/libnora-openvpn3-vpn-probe.so assets/{ca.crt,client.crt,client.key,nonce})
+          "$bt/zipalign" -f 4 "$deps/bridge.apk" "$deps/aligned-bridge.apk"
+          "$bt/apksigner" sign --ks "$deps/test.jks" --ks-pass pass:android --key-pass pass:android \
+            --out "$deps/signed-bridge.apk" "$deps/aligned-bridge.apk"
+          "$bt/apksigner" verify "$deps/signed-bridge.apk"
+          "$bt/aapt2" dump permissions "$deps/signed-bridge.apk" > "$deps/bridge-permissions.txt"
+          printf "%s\n" "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'" "uses-permission: name='android.permission.INTERNET'" > "$deps/bridge-expected.txt"
+          LC_ALL=C grep -F 'uses-permission' "$deps/bridge-permissions.txt" | LC_ALL=C sort > "$deps/bridge-actual.txt"
+          diff -u "$deps/bridge-expected.txt" "$deps/bridge-actual.txt"
+      - name: Execute the offline OpenVPN JNI evaluator on Android 15
+        timeout-minutes: 12
+        run: |
+          set -euxo pipefail
+          deps="$RUNNER_TEMP/nora-openvpn3-android"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -e /dev/kvm
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-openvpn-emulator-home"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          timeout 90s bash -c 'echo no | avdmanager create avd --name nora-openvpn-offline --package "$1" --force --path "$ANDROID_AVD_HOME/nora-openvpn-offline.avd"' _ "$image"
+          test -s "$ANDROID_AVD_HOME/nora-openvpn-offline.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-openvpn-offline.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-openvpn-offline.ini"
+          emulator -list-avds | grep -Fx nora-openvpn-offline
+          export ANDROID_SERIAL=emulator-5554
+          timeout 20s adb start-server
+          emulator -avd nora-openvpn-offline -port 5554 -no-window -no-snapshot -no-boot-anim \
+            -no-audio -gpu swiftshader -camera-back none -camera-front none > "$deps/emulator.log" 2>&1 &
+          pid=$!
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              tail -80 "$deps/emulator.log" || true
+              timeout 5s adb devices -l || true
+            fi
+            kill "$pid" 2>/dev/null || true
+          }
+          peer_ns_owned=false
+          cleanup_all() {
+            status=$?
+            timeout 5s adb reverse --remove tcp:21194 || true
+            if test -s "$deps/local-peer/relay.pid"; then sudo kill "$(cat "$deps/local-peer/relay.pid")" || true; fi
+            if test -s "$deps/local-peer/server.pid"; then sudo kill "$(cat "$deps/local-peer/server.pid")" || true; fi
+            if [ "$status" -ne 0 ]; then
+              tail -50 "$deps/emulator.log" || true
+              if [ -f "$deps/local-peer/tun-headers.log" ]; then
+                grep -E 'IP 198\.18\.96\.[12]\.[0-9]+ > 198\.18\.96\.[12]\.[0-9]+: UDP' "$deps/local-peer/tun-headers.log" | tail -12 || true
+              fi
+              timeout 8s adb shell ip route show table all | grep -E '^198\.18\.96\.' | tail -8 || true
+              if [ -f "$deps/local-peer/server.log" ]; then
+                sudo grep -Eo 'VERIFY OK|Peer Connection Initiated|MULTI: primary virtual IP|PUSH_REPLY|AUTH_FAILED|SIGTERM' "$deps/local-peer/server.log" | sort | uniq -c || true
+              fi
+              timeout 8s adb logcat -d -s 'NoraVPNBridge:I' 'AndroidRuntime:E' '*:S' | tail -65 || true
+              timeout 8s adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -6 || true
+            fi
+            if $peer_ns_owned; then
+              for owned_pid in $(sudo ip netns pids nora-openvpn-peer); do sudo kill "$owned_pid" || true; done
+              sudo ip netns delete nora-openvpn-peer || true
+            fi
+            kill "$pid" 2>/dev/null || true
+            return "$status"
+          }
+          trap cleanup_all EXIT
+          deadline=$((SECONDS + 240))
+          while :; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "Android 15 boot deadline exceeded" >&2; exit 1; fi
+            sleep 2
+          done
+          timeout 10s adb shell input keyevent KEYCODE_WAKEUP
+          timeout 10s adb shell wm dismiss-keyguard
+          timeout 10s adb shell svc wifi disable
+          timeout 10s adb shell svc data disable
+          timeout 45s adb install "$deps/signed-test.apk"
+          timeout 10s adb logcat -c
+          timeout 30s adb shell am start -W -n nora.qa/.NoraOpenVpnOfflineProbe
+          for i in {1..20}; do
+            timeout 8s adb logcat -d -s 'NoraOpenVPNProbe:I' '*:S' > "$deps/probe.log"
+            if grep -F 'FIXED_PROFILES_PASS' "$deps/probe.log"; then break; fi
+            if grep -E 'FIXED_PROFILES_FAIL|JNI_LINK_FAILURE' "$deps/probe.log"; then exit 1; fi
+            sleep 1
+          done
+          grep -F 'FIXED_PROFILES_PASS' "$deps/probe.log"
+          timeout 45s adb install "$deps/signed-bridge.apk"
+          timeout 10s adb logcat -c
+          timeout 10s adb shell am force-stop nora.bridgeqa
+          timeout 30s adb shell am start -W -n nora.bridgeqa/.BridgeProbe
+          python3 native-vpn/openvpn3-preflight/bridge/accept_test_consent.py
+          for i in {1..40}; do
+            timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/bridge-probe.log"
+            if grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"; then
+              break
+            fi
+            if grep -E 'BRIDGE_(FAIL|EXCEPTION|CONSENT_FAILURE|BIND_FAILURE)' "$deps/bridge-probe.log"; then exit 1; fi
+            sleep 1
+          done
+          cat "$deps/bridge-probe.log"
+          grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"
+          timeout 10s adb shell am force-stop nora.bridgeqa
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          peer="$deps/local-peer"
+          timeout 20s python3 - "$peer/cancel-ready" <<'CANCEL_PEER' &
+          import pathlib, socket, sys
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+              listener.bind(("127.0.0.1", 21195))
+              listener.listen(1)
+              listener.settimeout(12)
+              pathlib.Path(sys.argv[1]).touch()
+              connection, _ = listener.accept()
+              with connection:
+                  connection.settimeout(8)
+                  assert connection.recv(1), "expected OpenVPN client handshake bytes"
+                  print("LOCAL_OPENVPN_CANCEL_PEER_BYTES_PASS", flush=True)
+                  while connection.recv(1024):
+                      pass
+          CANCEL_PEER
+          cancel_peer_pid=$!
+          for i in {1..20}; do test ! -f "$peer/cancel-ready" || break; sleep .2; done
+          test -f "$peer/cancel-ready"
+          timeout 10s adb reverse tcp:21194 tcp:21195
+          timeout 10s adb logcat -c
+          timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true --ez cancel_connecting true
+          for i in {1..15}; do
+            timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/cancel-probe.log"
+            if grep -Fq 'LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS' "$deps/cancel-probe.log"; then break; fi
+            if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/cancel-probe.log"; then exit 1; fi
+            sleep 1
+          done
+          grep -F 'LOCAL_OPENVPN_CANCEL_CONNECTING_JOIN_PASS' "$deps/cancel-probe.log"
+          grep -F 'LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS' "$deps/cancel-probe.log"
+          if grep -F 'LOCAL_OPENVPN_APP_DATA_READY_PASS' "$deps/cancel-probe.log"; then exit 1; fi
+          wait "$cancel_peer_pid"
+          timeout 10s adb reverse --remove tcp:21194
+          timeout 10s adb shell am force-stop nora.bridgeqa
+          test -z "$(ss -H -ltn 'sport = :21194')"
+          sudo ip netns add nora-openvpn-peer
+          peer_ns_owned=true
+          sudo ip -n nora-openvpn-peer link set lo up
+          test -z "$(sudo ip -n nora-openvpn-peer route show default)"
+          sudo ip netns exec nora-openvpn-peer openvpn --local 127.0.0.1 --port 21194 --proto tcp4-server \
+            --dev noraovpnqa --dev-type tun --topology subnet --server 198.18.96.0 255.255.255.0 \
+            --disable-dco --dh none --ca "$peer/ca.crt" --cert "$peer/server.crt" --key "$peer/server.key" \
+            --remote-cert-tls client --data-ciphers AES-256-GCM --cipher AES-256-GCM \
+            --daemon --log "$peer/server.log" --writepid "$peer/server.pid"
+          for i in {1..30}; do
+            if sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"; then break; fi
+            sleep 1
+          done
+          sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"
+          sudo ip netns exec nora-openvpn-peer timeout 40s tcpdump -p -n -q -l -s 96 -c 10 -i noraovpnqa \
+            'ip and udp and port 21543 and (host 198.18.96.1 and (src net 198.18.96.0/24 and dst net 198.18.96.0/24))' \
+            > "$peer/tun-headers.log" 2> "$peer/tun-capture-status.log" &
+          for i in {1..20}; do
+            if grep -Fq 'listening on noraovpnqa' "$peer/tun-capture-status.log"; then break; fi
+            sleep .2
+          done
+          grep -Fq 'listening on noraovpnqa' "$peer/tun-capture-status.log"
+          sudo ip netns exec nora-openvpn-peer timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
+          echo_pid=$!
+          for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
+          test -f "$peer/ready"
+          relay="$peer/relay-to-netns.sh"
+          [[ "$relay" =~ ^/[A-Za-z0-9_./-]+$ ]]
+          cat > "$relay" <<'RELAY_SCRIPT'
+          #!/bin/bash
+          set -euo pipefail
+          args=(netns exec nora-openvpn-peer socat STDIO TCP4:127.0.0.1:21194)
+          exec ip "${args[@]}"
+          RELAY_SCRIPT
+          chmod 0700 "$relay"
+          bash -n "$relay"
+          sudo sh -c 'printf "%s\n" "$$" > "$1"; shift; exec "$@"' sh "$peer/relay.pid" \
+            socat TCP4-LISTEN:21194,bind=127.0.0.1,reuseaddr,fork "EXEC:$relay,nofork" &
+          for i in {1..20}; do
+            if test -n "$(ss -H -ltn 'sport = :21194')"; then break; fi
+            sleep .2
+          done
+          test -n "$(ss -H -ltn 'sport = :21194')"
+          timeout 10s adb reverse tcp:21194 tcp:21194
+          timeout 10s adb logcat -c
+          timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true
+          for i in {1..32}; do
+            timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/local-probe.log"
+            if grep -Fq 'LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS' "$deps/local-probe.log"; then break; fi
+            if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/local-probe.log"; then exit 1; fi
+            sleep 1
+          done
+          grep -F 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_APP_DATA_READY_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_OUT_OF_BAND_STOP_PASS' "$deps/local-probe.log"
+          for marker in LOCAL_OPENVPN_DATA_PASS LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS LOCAL_OPENVPN_APP_DATA_READY_PASS LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS; do
+            test "$(grep -Fc "$marker" "$deps/local-probe.log")" -eq 2
+          done
+          wait "$echo_pid"
+          timeout 15s adb uninstall nora.bridgeqa

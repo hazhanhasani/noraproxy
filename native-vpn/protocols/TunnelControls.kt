@@ -74,28 +74,35 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
     LaunchedEffect(status.stage, status.issue) {
         if (status.stage == Stage.FAILED) status.issue?.let { message(it.messageFa) }
     }
-    var awaiting by rememberSaveable { mutableStateOf(false) }
-    var grants by rememberSaveable { mutableIntStateOf(0) }
+    var awaiting by rememberSaveable { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        awaiting = false
-        if (it.resultCode == Activity.RESULT_OK) grants++ else NativeSession.denied(Failure.PERMISSION)
+        val attempt = awaiting
+        awaiting = null
+        if (attempt != null) NativeSession.permissionResult(attempt, it.resultCode == Activity.RESULT_OK)
     }
-    LaunchedEffect(status.id, status.stage, grants, rows) {
-        if (status.stage != Stage.AUTHORIZING || awaiting) return@LaunchedEffect
+    LaunchedEffect(status, awaiting, rows) {
+        if (status.stage != Stage.AUTHORIZING || awaiting != null) return@LaunchedEffect
         val row = rows.firstOrNull { it.id == status.id } ?: return@LaunchedEffect
+        val attempt = status.authorization ?: return@LaunchedEffect
         try {
             val request = if (row.kind == TunnelKind.OPENVPN) {
                 withContext(Dispatchers.IO) { OpenBinding.permission(context.applicationContext) }
             } else VpnService.prepare(context)
-            if (request == null) NativeSession.launch(context, row.id)
-            else if (grants >= 2) NativeSession.denied(Failure.PERMISSION)
+            if (NativeSession.state.value.authorization != attempt) return@LaunchedEffect
+            if (request == null) NativeSession.launch(context, row.id, attempt)
+            else if (status.permissionGrants >= 2) NativeSession.permissionResult(attempt, false)
             else {
-                awaiting = true
+                awaiting = attempt
                 permission.launch(request)
             }
-        } catch (e: TunnelFailure) { NativeSession.denied(e.issue) }
+        } catch (e: TunnelFailure) {
+            NativeSession.denied(e.issue, attempt)
+        }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { awaiting = false; NativeSession.denied(Failure.PERMISSION) }
+        catch (_: Exception) {
+            if (awaiting == attempt) awaiting = null
+            NativeSession.permissionResult(attempt, false)
+        }
     }
     val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
     val attachment by SharedTunnel.attachment.collectAsStateWithLifecycle()
@@ -153,8 +160,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             title = { Text("اتصال به " + row.name) }, text = { Text(info ?: "در حال بررسی") },
             confirmButton = { TextButton(enabled = info != null && !status.active, onClick = {
                 controls.confirming = null
-                grants = 0
-                awaiting = false
+                // Keep the in-flight result bound to its original attempt. Reserving creates a fresh grant budget.
                 NativeSession.reserve(row.id)
             }) { Text("اتصال") } },
             dismissButton = { TextButton(onClick = { controls.confirming = null }) { Text("لغو") } })

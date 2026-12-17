@@ -6,23 +6,40 @@ using Renci.SshNet.Common;
 
 namespace NoraProxy.Windows.Core;
 
-internal sealed class TunnelError(string text) : Exception(text);
-
-internal interface IWindowsTunnel : IAsyncDisposable
+internal sealed class TunnelError(string text, string code = "native_start_failed") : Exception(text)
 {
-    Task StartAsync(CancellationToken cancellation);
-    Task<string?> ObserveAsync(CancellationToken cancellation);
+    internal string Code { get; } = code;
 }
 
 internal static class WindowsTunnel
 {
     internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token)
     {
-        NativeProfile.Validate(entry.Kind, entry.Value);
+        if (!entry.CanTunnel) throw new TunnelError("کانفیگ یا روش انتقال پشتیبانی نمی‌شود.", "invalid_configuration");
+        if (!entry.CanUseXray) NativeProfile.Validate(entry.Kind, entry.Value);
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy");
         Directory.CreateDirectory(directory);
         using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        await RunEngineAsync(entry, report, token, CreateEngine);
+    }
+
+    private static IVpnEngine CreateEngine(SubscriptionEntry entry)
+    {
+        return entry.Kind switch {
+            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
+            "ssh" => new WindowsSsh(entry.Value),
+            "openvpn" => new WindowsOpenVpn(entry.Value),
+            "wireguard" => new WindowsWireGuard(entry.Value),
+            _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
+        };
+    }
+
+    // Only the engine boundary is substituted in tests; no route or privilege options
+    // are exposed to the desktop, installer or privileged broker.
+    internal static async Task RunEngineAsync(SubscriptionEntry entry, Action<string,string> report,
+        CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine)
+    {
         int failures = 0;
         while (true)
         {
@@ -30,26 +47,36 @@ internal static class WindowsTunnel
             report("در حال اتصال", entry.DisplayName);
             try
             {
-                await using IWindowsTunnel engine = entry.Kind switch {
-                    "ssh" => new WindowsSsh(entry.Value),
-                    "openvpn" => new WindowsOpenVpn(entry.Value),
-                    "wireguard" => new WindowsWireGuard(entry.Value),
-                    _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
-                };
+                await using IVpnEngine engine = createEngine(entry);
                 using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
                 start.CancelAfter(TimeSpan.FromSeconds(45));
                 await engine.StartAsync(start.Token);
+                start.Token.ThrowIfCancellationRequested();
+                start.CancelAfter(Timeout.InfiniteTimeSpan);
                 long? waiting = Environment.TickCount64, healthy = null;
                 string? previous = null;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    var state = await engine.ObserveAsync(token);
+                    string? state;
+                    using (var observation = CancellationTokenSource.CreateLinkedTokenSource(token))
+                    {
+                        observation.CancelAfter(TimeSpan.FromSeconds(30));
+                        state = await engine.ObserveAsync(observation.Token);
+                        // A native call may return its last result after cancellation.
+                        observation.Token.ThrowIfCancellationRequested();
+                    }
                     if (state == null)
                     {
                         healthy = null;
                         waiting ??= Environment.TickCount64;
-                        if (Environment.TickCount64 - waiting >= 45000) throw new TimeoutException();
+                        if (Environment.TickCount64 - waiting >= 45000)
+                        {
+                            if (entry.CanUseXray) throw new TunnelError("پاسخ امن از مسیر Xray تأیید نشد.", "active_route_probe_failed");
+                            if (entry.Kind == "wireguard" && failures >= 3)
+                                throw new TunnelError("تبادل کلید همتاها تأیید نشد.", "wireguard_unconfirmed");
+                            throw new TimeoutException();
+                        }
                         if (previous != null) report("بازیابی اتصال", entry.DisplayName);
                     }
                     else
@@ -66,7 +93,10 @@ internal static class WindowsTunnel
             catch (Exception ex) when (!token.IsCancellationRequested &&
                 ex is TimeoutException or IOException or SshConnectionException or System.Net.Sockets.SocketException or OperationCanceledException)
             {
-                if (++failures > 3) throw new TunnelError("تأیید اتصال ممکن نشد. شبکه و سرور را بررسی کنید.");
+                // Do not loop consent prompts for privileged starts. The live broker
+                // already gets a bounded recovery window for interrupted connectivity.
+                if (entry.CanUseXray) throw new TunnelError("اتصال موتور برقرار نشد. دوباره تلاش کنید.", "confirmation_timeout");
+                if (++failures > 3) throw new TunnelError("تأیید اتصال ممکن نشد. شبکه و سرور را بررسی کنید.", "auto_recovery_failed");
                 report("بازیابی اتصال", entry.DisplayName);
                 await Task.Delay(TimeSpan.FromSeconds(1 << failures), token);
             }
@@ -74,7 +104,7 @@ internal static class WindowsTunnel
     }
 }
 
-internal sealed class WindowsSsh(string text) : IWindowsTunnel
+internal sealed class WindowsSsh(string text) : IVpnEngine
 {
     // RSA keys are usable with SHA-2. Do not send an initial SHA-1 request to servers
     // that disconnect clients immediately on a disabled public key algorithm.
@@ -118,8 +148,8 @@ internal sealed class WindowsSsh(string text) : IWindowsTunnel
         try
         {
             try { await client.ConnectAsync(cancellation); }
-            catch (Exception) when (mismatch) { throw new TunnelError("اثر انگشت SSH با سرور مطابقت ندارد."); }
-            catch (SshAuthenticationException) { throw new TunnelError("احراز هویت SSH ناموفق بود."); }
+            catch (Exception) when (mismatch) { throw new TunnelError("اثر انگشت SSH با سرور مطابقت ندارد.", "ssh_host_key_mismatch"); }
+            catch (SshAuthenticationException) { throw new TunnelError("احراز هویت SSH ناموفق بود.", "credential_rejected"); }
         }
         finally { CryptographicOperations.ZeroMemory(spec.Pin); }
         socks = new ForwardedPortDynamic("127.0.0.1", 0);
@@ -141,6 +171,7 @@ internal sealed class WindowsSsh(string text) : IWindowsTunnel
 
     public Task<string?> ObserveAsync(CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         if (client?.IsConnected != true || socks?.IsStarted != true || !client.ForwardedPorts.All(x => x.IsStarted))
             throw new IOException();
         return Task.FromResult<string?>($"SOCKS5 · 127.0.0.1:{socks.BoundPort} · فقط برنامه‌های دارای تنظیم پروکسی");

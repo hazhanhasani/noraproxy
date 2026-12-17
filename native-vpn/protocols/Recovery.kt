@@ -6,6 +6,10 @@ internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     VAULT("خواندن پروفایل رمزگذاری‌شده ممکن نیست"),
     AUTH("نام کاربری، رمز عبور یا کلید پذیرفته نشد"),
     HOST("اثر انگشت SSH با سرور مطابقت ندارد"),
+    PROTECT("اندروید نتوانست سوکت SSH را از تونل خارج کند"),
+    UNREACHABLE("سرور SSH در دسترس نیست. آدرس و پورت را بررسی کنید", true),
+    SSH_HANDSHAKE("مذاکرهٔ SSH با سرور کامل نشد", true),
+    SSH_CRYPTO("الگوریتم‌های امن SSH در دستگاه و سرور سازگار نیستند"),
     FORWARD("انتقال پورت در دسترس نیست"),
     OPENVPN("نسخه معتبر OpenVPN for Android از F-Droid لازم است"),
     TLS("گواهی یا تنظیمات TLS پذیرفته نشد"),
@@ -21,12 +25,20 @@ internal class TunnelFailure(val issue: Failure) : Exception(issue.name)
 internal enum class Signal { WAITING, HEALTHY, RECONNECTING, DOWN }
 internal enum class Stage { IDLE, AUTHORIZING, STARTING, ONLINE, RECOVERING, STOPPING, FAILED }
 internal data class TunnelState(
-    val id: String? = null, val stage: Stage = Stage.IDLE, val issue: Failure? = null, val since: Long? = null
+    val id: String? = null, val stage: Stage = Stage.IDLE, val issue: Failure? = null, val since: Long? = null,
+    val authorization: String? = null, val permissionGrants: Int = 0
 ) {
     val active get() = id != null && stage !in listOf(Stage.IDLE, Stage.FAILED)
     val online get() = stage == Stage.ONLINE
 
-    fun reserveFor(next: String) = if (active) null else TunnelState(next, Stage.AUTHORIZING)
+    fun reserveFor(next: String, attempt: String) = if (active) null else
+        TunnelState(next, Stage.AUTHORIZING, authorization = attempt)
+
+    fun permissionResult(attempt: String, granted: Boolean): TunnelState {
+        if (stage != Stage.AUTHORIZING || authorization != attempt) return this
+        return if (granted) copy(permissionGrants = permissionGrants + 1)
+        else finishFor(requireNotNull(id), Failure.PERMISSION)
+    }
 
     // A previous engine must never advance a replacement profile or resurrect a stopped session.
     fun advance(next: TunnelState): TunnelState {

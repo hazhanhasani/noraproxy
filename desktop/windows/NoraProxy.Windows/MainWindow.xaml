@@ -1,48 +1,77 @@
 <Window x:Class="NoraProxy.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NoraProxy" Width="520" Height="845" MinWidth="350" MinHeight="520"
-        ResizeMode="CanResize" WindowStyle="SingleBorderWindow"
+        xmlns:local="clr-namespace:NoraProxy.Windows"
+        Title="NoraProxy" Width="520" Height="845" MinWidth="350" MinHeight="420"
+        ResizeMode="CanResizeWithGrip" WindowStyle="SingleBorderWindow"
         Icon="/NoraProxy;component/Assets/NoraProxy.ico" PreviewKeyDown="Window_PreviewKeyDown"
-        WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterScreen" FlowDirection="LeftToRight" UseLayoutRounding="True"
         Background="{DynamicResource CanvasBrush}" FontFamily="{StaticResource NoraFont}">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="VisibleIf"/>
   </Window.Resources>
   <!-- Same visual hierarchy as Android MainScreen: header, no-scroll Home, bottom tabs. -->
-  <Grid MaxWidth="610" HorizontalAlignment="Stretch" Margin="16,8,16,6">
+  <Grid MaxWidth="610" HorizontalAlignment="Stretch" Margin="16,8,16,14" FlowDirection="RightToLeft">
     <Grid.RowDefinitions>
-      <RowDefinition Height="74"/>
+      <RowDefinition Height="64"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="74"/>
+      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- Android NoraHeader: real icon, app name, subtitle and state pill. -->
-    <Grid Grid.Row="0" VerticalAlignment="Center">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="62"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-      <Border Width="60" Height="60" CornerRadius="20" HorizontalAlignment="Right" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
-        <Border.Background>
-          <ImageBrush ImageSource="/NoraProxy;component/Assets/nora_icon.jpg" Stretch="UniformToFill"/>
-        </Border.Background>
+    <Grid x:Name="NoraHeader" Grid.Row="0" VerticalAlignment="Center">
+      <Grid x:Name="BrandHeader">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Border Width="40" Height="40" CornerRadius="14">
+          <Border.Background>
+            <ImageBrush ImageSource="/NoraProxy;component/Assets/nora_icon.jpg" Stretch="UniformToFill"/>
+          </Border.Background>
+        </Border>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="9,0"
+                    Background="Transparent" MouseLeftButtonDown="BrandCaption_MouseLeftButtonDown">
+          <TextBlock Text="NoraProxy" FontSize="21" FontWeight="Bold" FlowDirection="LeftToRight"
+                     HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button Grid.Column="2" Style="{StaticResource HeaderIconStyle}" Click="LocalDiagnostics_Click"
+                AutomationProperties.Name="عیب‌یابی اتصال" ToolTip="عیب‌یابی اتصال">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M12,6 A8,8 0 1 1 12,22 A8,8 0 1 1 12,6 M10,2 L14,2 M12,14 L15,11 M18,7 L20,5" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
+        <Button Grid.Column="3" Style="{StaticResource HeaderIconStyle}" Click="Settings_Click"
+                AutomationProperties.Name="تنظیمات" ToolTip="تنظیمات">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M12,3 L13.8,3.5 L14.4,5.7 L16.4,6.5 L18.5,5.5 L20,7 L19,9.1 L19.5,11 L21.8,12 L21.2,14 L18.9,14.4 L18,16.2 L19,18.4 L17.4,19.9 L15.1,18.9 L13.3,19.4 L12.5,21.7 L10.3,21.7 L9.5,19.4 L7.7,18.9 L5.4,19.9 L3.8,18.4 L4.8,16.2 L3.9,14.4 L1.6,14 L1,12 L3.3,11 L3.8,9.1 L2.8,7 L4.3,5.5 L6.4,6.5 L8.4,5.7 L9,3.5 Z M11.5,9 A3,3 0,1 0,11.5,15 A3,3 0,1 0,11.5,9" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
+      </Grid>
+      <Border x:Name="SectionHeader" Visibility="Collapsed" CornerRadius="24" Padding="6,5"
+              Background="{DynamicResource SurfaceBrush}">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Button Style="{StaticResource HeaderIconStyle}" Click="HeaderBack_Click"
+                  Background="{DynamicResource Surface2Brush}" AutomationProperties.Name="بازگشت" ToolTip="بازگشت">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M9,5 L16,12 L9,19" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
+          <TextBlock x:Name="SectionTitle" Grid.Column="1" Style="{StaticResource TitleStyle}" VerticalAlignment="Center"
+                     Margin="6,0" TextTrimming="CharacterEllipsis"/>
+          <Border Grid.Column="2" CornerRadius="18" Background="{DynamicResource Surface2Brush}" Padding="10,6"
+                  Margin="5,0" VerticalAlignment="Center">
+            <TextBlock x:Name="HeaderStatus" Text="بدون مسیر" Foreground="{DynamicResource AccentBrush}" FontSize="11"/>
+          </Border>
+        </Grid>
       </Border>
-      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
-        <TextBlock Text="NoraProxy" FontSize="25" FontWeight="ExtraBold" FlowDirection="LeftToRight"
-                   HorizontalAlignment="Right"/>
-        <TextBlock Text="ویندوز · پیش‌نمایش رابط" Foreground="{DynamicResource MutedBrush}" FontSize="11"
-                   HorizontalAlignment="Right" Margin="0,4,0,0"/>
-      </StackPanel>
-      <Border Grid.Column="2" CornerRadius="30" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-              Padding="12,8" VerticalAlignment="Center">
-        <TextBlock x:Name="HeaderStatus" Text="○ خاموش" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
-      </Border>
-      <Button Grid.Column="3" x:Name="FullScreenButton" Click="FullScreen_Click" MinWidth="40"
-              Padding="7" Margin="8,0,0,0" VerticalAlignment="Center"
-              AutomationProperties.Name="تمام‌صفحه" ToolTip="تمام‌صفحه (F11)" Content="⛶"/>
     </Grid>
 
-    <Grid Grid.Row="1">
+    <Grid x:Name="NoraPageContainer" Grid.Row="1" SizeChanged="HomeBounds_Changed">
       <!-- Android NoraHomeContent: same order, card shapes, palette and proportions. -->
       <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <Grid>
@@ -62,37 +91,32 @@
                 Background="{DynamicResource HeroBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                 Margin="0,0,0,14">
           <StackPanel>
-            <Border CornerRadius="20" Background="{DynamicResource Surface2Brush}" Padding="12,6"
-                    HorizontalAlignment="Center">
-              <TextBlock x:Name="TunnelState" Text="آماده اتصال" FontSize="12" FontWeight="Medium"/>
-            </Border>
-            <TextBlock Text="اتصال نورا" FontSize="23" FontWeight="Bold" TextAlignment="Center" Margin="0,10,0,0"/>
-            <TextBlock x:Name="TunnelInfo" Text="برای شروع، اشتراک یا کانفیگ اضافه کن."
-                       Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,5,0,0"/>
-            <Viewbox Width="102" Height="88" Stretch="Uniform" Margin="0,6">
-              <Grid Width="108" Height="90" FlowDirection="LeftToRight">
-                <Ellipse Width="104" Height="58" Stroke="{DynamicResource EdgeBrush}" StrokeThickness="1" />
-                <Ellipse Width="89" Height="66" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1" Opacity=".62"
-                         RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="-34"/></Ellipse.RenderTransform></Ellipse>
-                <Ellipse Width="60" Height="60" Fill="{DynamicResource Surface2Brush}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1"/>
-                <Ellipse Width="7" Height="7" Fill="{DynamicResource VioletBrush}" HorizontalAlignment="Right" Margin="0,0,5,9"/>
-                <Path Data="M54,31 L54,44 M47,36 A10,10 0 1 0 61,36" Stroke="{DynamicResource AccentBrush}"
-                      StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              </Grid>
-            </Viewbox>
-            <Button x:Name="ConnectButton" Height="48" HorizontalAlignment="Stretch"
+            <Grid x:Name="HeroBody" MinHeight="160" Margin="0,0,0,12">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                <Border CornerRadius="20" Background="#25FFFFFF" Padding="12,5" HorizontalAlignment="Left">
+                  <TextBlock x:Name="HomeProtocol" Text="شبکهٔ دستگاه" Foreground="#DEF3FF" FontSize="11" FontWeight="Medium"/>
+                </Border>
+                <TextBlock x:Name="TunnelState" Text="شروع با نورا" Foreground="White"
+                           FontSize="22" FontWeight="Bold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <TextBlock x:Name="TunnelInfo" Text="لینک یا فایل کانفیگ را وارد کن."
+                           Foreground="#C9DCF7" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
+              </StackPanel>
+              <local:NoraOrbitGlyph x:Name="HomeOrbit" Grid.Column="1" Height="156"
+                                   FlowDirection="LeftToRight" IsHitTestVisible="False" />
+            </Grid>
+            <Button x:Name="ConnectButton" AutomationProperties.AutomationId="ConnectButton" Height="56" HorizontalAlignment="Stretch"
                     Style="{StaticResource NoraPowerStyle}" Click="HomeAction_Click"
                     AutomationProperties.Name="اقدام اتصال" Content="افزودن اشتراک"/>
           </StackPanel>
         </Border>
-        <Grid Grid.Row="5" Margin="0,0,0,8">
+        <Grid x:Name="SelectedHeading" Grid.Row="5" Margin="0,0,0,8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock Text="لوکیشن انتخابی" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <Button Grid.Column="1" Click="Locations_Click" Content="همه لوکیشن‌ها  ←"
                   Style="{StaticResource FlatLinkStyle}"/>
         </Grid>
-        <Button Grid.Row="6" Click="Locations_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,12">
+        <Button x:Name="SelectedCard" Grid.Row="6" Click="Locations_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,12">
           <Grid Margin="12,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="43"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12"
@@ -100,46 +124,52 @@
               <TextBlock Text="🌐" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0">
-              <TextBlock x:Name="SelectedTitle" Text="بدون لوکیشن" FontSize="14" FontWeight="Bold"/>
+              <TextBlock x:Name="SelectedTitle" TextTrimming="CharacterEllipsis" Text="بدون لوکیشن" FontSize="14" FontWeight="Bold"/>
               <TextBlock x:Name="SelectedKind" Text="مسیر انتخاب‌نشده" Foreground="{DynamicResource MutedBrush}"
                          FontSize="10" Margin="0,3,0,0"/>
             </StackPanel>
-            <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left">
-              <TextBlock Text="پینگ نامشخص" Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                         FontWeight="SemiBold"/>
-              <TextBlock Text="بدون سنجش" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                         HorizontalAlignment="Left" Margin="0,3,0,0"/>
+            <StackPanel x:Name="SessionDuration" Visibility="Collapsed" Grid.Column="2" VerticalAlignment="Center">
+              <TextBlock Text="مدت اتصال" Foreground="{DynamicResource MutedBrush}" FontSize="10"/>
+              <TextBlock x:Name="ElapsedLabel" FontWeight="SemiBold" FontSize="12"
+                         FlowDirection="LeftToRight" Margin="0,3,0,0"/>
             </StackPanel>
           </Grid>
         </Button>
-        <Border Grid.Row="7" Background="{DynamicResource SurfaceBrush}" CornerRadius="22" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-                Padding="15,13" Margin="0,0,0,10">
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <StackPanel>
-              <TextBlock Text="حجم باقی‌مانده" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
-              <TextBlock Text="نامشخص" FontSize="13" FontWeight="Bold" Margin="0,5,0,0"/>
-            </StackPanel>
-            <Border Grid.Column="1" Background="{DynamicResource Surface2Brush}" Margin="0,0" />
-            <StackPanel Grid.Column="2" Margin="14,0,0,0">
-              <TextBlock Text="اعتبار اشتراک" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
-              <TextBlock Text="نامشخص" FontSize="13" FontWeight="Bold" Margin="0,5,0,0"/>
-            </StackPanel>
-          </Grid>
-        </Border>
-        <Grid Grid.Row="8" Margin="0,0,0,7">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="اشتراک‌های ذخیره‌شده" FontSize="14" FontWeight="SemiBold"/>
-          <TextBlock Grid.Column="1" x:Name="HomeCount" Text="۰ اشتراک" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-        </Grid>
+        <Button Grid.Row="7" x:Name="UsageCard" Visibility="Collapsed" Click="Subscriptions_Click"
+                AutomationProperties.Name="اطلاعات اشتراک انتخابی" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
+          <StackPanel Margin="15,13">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="حجم اشتراک" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="UsageTraffic" TextWrapping="Wrap" FontSize="13" FontWeight="Bold" Margin="0,5,0,0"/>
+              </StackPanel>
+              <Border Grid.Column="1" Background="{DynamicResource Surface2Brush}"/>
+              <StackPanel Grid.Column="2" Margin="12,0,0,0">
+                <TextBlock Text="اعتبار اشتراک" FontSize="10" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="UsageValidity" TextWrapping="Wrap" FontSize="13" FontWeight="Bold" Margin="0,5,0,0"/>
+              </StackPanel>
+            </Grid>
+            <ProgressBar x:Name="UsageMeter" Height="5" Margin="0,10,0,0" BorderThickness="0" Maximum="100"
+                         AutomationProperties.Name="درصد مصرف اشتراک" Foreground="{DynamicResource AccentBrush}"
+                         Background="{DynamicResource Surface2Brush}"/>
+          </StackPanel>
+        </Button>
         <Button Grid.Row="9" Click="Subscriptions_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
-          <Grid Margin="12,9">
+          <Grid Margin="12,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="＋" FontSize="18" VerticalAlignment="Center" Margin="0,0,9,0"/>
-            <TextBlock Grid.Column="1" Text="افزودن و مدیریت اشتراک‌ها"
-                       Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="2" Text="‹" Foreground="{DynamicResource AccentBrush}"
-                       FontSize="20" Margin="6,0,0,0"/>
+            <Border CornerRadius="12" Background="{DynamicResource Surface2Brush}" Width="38" Height="38">
+              <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M6,3 L14,3 L19,8 L19,21 L6,21 Z M14,3 L14,8 L19,8 M9,12 L16,12 M9,16 L16,16" Stroke="{DynamicResource VioletBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
+              <TextBlock Text="اشتراک‌ها و کانفیگ‌ها" FontWeight="SemiBold" FontSize="14"/>
+              <TextBlock x:Name="HomeCount" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,3,0,0"/>
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource MutedBrush}"
+                       FontSize="14" VerticalAlignment="Center"/>
           </Grid>
         </Button>
       </Grid>
@@ -148,38 +178,126 @@
       <ScrollViewer x:Name="LocationsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-          <TextBlock Text="لوکیشن‌ها" Style="{StaticResource TitleStyle}"/>
-          <TextBlock Text="جست‌وجو و انتخاب مسیر" Style="{StaticResource MutedStyle}" Margin="0,2,0,10"/>
+          <Grid Margin="0,6,0,9">
           <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
                    AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
-                   Margin="0,0,0,8"/>
-          <ComboBox x:Name="LocationProtocol" AutomationProperties.Name="فیلتر نوع پروتکل"
-                    SelectionChanged="LocationFilter_Changed" SelectedIndex="0" Margin="0,0,0,12">
-            <ComboBoxItem Content="همهٔ پروتکل‌ها" Tag=""/>
-            <ComboBoxItem Content="SSH" Tag="ssh"/>
-            <ComboBoxItem Content="OpenVPN" Tag="openvpn"/>
-            <ComboBoxItem Content="WireGuard" Tag="wireguard"/>
-          </ComboBox>
+                   Margin="0"/>
+            <TextBlock Text="کشور، پرچم، پروتکل یا نام سرور" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource MutedBrush}" Margin="14,0" FontSize="12">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text,ElementName=LocationSearch}" Value="">
+                      <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+          <UniformGrid Columns="3" Margin="0,0,0,8" AutomationProperties.Name="دسته‌بندی لوکیشن">
+            <RadioButton x:Name="LocationAllSection" GroupName="LocationSection" Tag="all" Content="همه" IsChecked="True"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationSection" Tag="favorites" Content="علاقه‌مندی‌ها"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationSection" Tag="recent" Content="اخیر"
+                         Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
+
+          <UniformGrid Columns="3" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
+            <RadioButton x:Name="LocationAllProtocols" GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="supported" Content="سازگار"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="xray" Content="Xray"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="ssh" Content="SSH"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="openvpn" Content="OpenVPN"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="LocationProtocol" Tag="wireguard" Content="WireGuard"
+                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
+          <DockPanel Margin="0,0,0,8" LastChildFill="True">
+            <Button x:Name="ClearLocationFilters" DockPanel.Dock="Left" Click="ClearLocationFilters_Click"
+                    Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
+            <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
-                     Style="{StaticResource MutedStyle}" Margin="0,0,0,12"/>
+                     Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Tag="{Binding}" Click="Choose_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,8">
-                  <Grid Margin="12,10">
+                <Border CornerRadius="20" BorderThickness="1" Margin="0,0,0,8">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+                      <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                          <Setter Property="Background" Value="{DynamicResource ControlBrush}"/>
+                          <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                  <Grid Margin="5,4">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <Border Grid.Column="1" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="8,4">
-                      <TextBlock Text="{Binding Kind}" FlowDirection="LeftToRight" Foreground="{DynamicResource AccentBrush}"/>
-                    </Border>
+                    <Button Tag="{Binding Entry}" Click="Choose_Click" IsEnabled="{Binding Entry.CanTunnel}"
+                            AutomationProperties.Name="{Binding Entry.DisplayName}">
+                      <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource CardButtonStyle}">
+                          <Setter Property="Background" Value="Transparent"/>
+                          <Setter Property="Margin" Value="0"/>
+                        </Style>
+                      </Button.Style>
+                      <Grid Margin="6,5">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Width="38" Height="38"
+                                Margin="0,0,8,0">
+                          <Grid>
+                            <TextBlock Text="◎" FontSize="21" Foreground="{DynamicResource AccentBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Setter Property="Visibility" Value="Collapsed"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Flag}" Value="{x:Null}">
+                                      <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                            <Image Source="{Binding Flag}" Width="28" Height="21" Stretch="Uniform"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   FlowDirection="LeftToRight" IsHitTestVisible="False"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="0,0,7,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Entry.DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding Caption}" Style="{StaticResource MutedStyle}" FontSize="11"/>
+                        </StackPanel>
+                        <Border Grid.Column="2" Background="{DynamicResource Surface2Brush}" CornerRadius="8" Padding="6,3"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Entry.Kind}" FlowDirection="LeftToRight"
+                                     FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+                        </Border>
+                      </Grid>
+                    </Button>
+                    <Button Grid.Column="1" Tag="{Binding Entry}" Click="FavoriteLocation_Click"
+                            Content="{Binding Star}" ToolTip="{Binding FavoriteLabel}" AutomationProperties.Name="{Binding FavoriteLabel}"
+                            MinWidth="38" FontSize="19" Foreground="{DynamicResource WarningBrush}" Margin="0"/>
                   </Grid>
-                </Button>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <Button Click="Subscriptions_Click" Content="افزودن یا مدیریت پروفایل"/>
-          <TextBlock Text="پروفایل‌های Xray در نسخه ویندوز فقط ذخیره می‌شوند." Style="{StaticResource MutedStyle}" />
+          <TextBlock Text="برای اتصال، یک کانفیگ سازگار را از لوکیشن‌ها انتخاب کنید." Style="{StaticResource MutedStyle}" />
         </StackPanel>
       </ScrollViewer>
 
@@ -190,33 +308,69 @@
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0">
-          <TextBlock Text="اشتراک" Style="{StaticResource TitleStyle}"/>
-          <Expander Header="＋ افزودن کانفیگ یا اشتراک" IsExpanded="True"
-                    Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource AccentBrush}"
-                    BorderBrush="{DynamicResource EdgeBrush}" Padding="13" Margin="0,8,0,12">
-            <StackPanel>
-              <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
-                         Style="{StaticResource MutedStyle}" FontSize="12"/>
-              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
-                       VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
-                       FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
-              <Button Click="File_Click" Content="انتخاب فایل" Margin="0,9,0,0"/>
-              <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
-                      Margin="0,11,0,0" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource EdgeBrush}"/>
-              <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
-            </StackPanel>
-          </Expander>
+          <Button Click="OpenImport_Click" Height="48" Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10"
+                  Background="#495F99" AutomationProperties.Name="افزودن اشتراک یا کانفیگ">
+            <TextBlock Text="＋ افزودن اشتراک یا کانفیگ" Foreground="White" FontWeight="Bold"/>
+          </Button>
+          <UniformGrid Columns="2" Margin="0,0,0,8" AutomationProperties.Name="فهرست اشتراک و کانفیگ">
+            <RadioButton x:Name="SubscriptionLinks" GroupName="SubscriptionSection" Tag="subscriptions"
+                         Content="اشتراک‌ها" IsChecked="True" Checked="SubscriptionSection_Checked"
+                         Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton x:Name="SubscriptionConfigs" GroupName="SubscriptionSection" Tag="configs"
+                         Content="کانفیگ‌ها" Checked="SubscriptionSection_Checked"
+                         Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
+          <Grid Margin="0,6,0,9">
+          <TextBox x:Name="SubscriptionSearch" TextChanged="SubscriptionFilter_Changed"
+                   AutomationProperties.Name="جست‌وجوی اشتراک‌ها" Style="{StaticResource InputStyle}"
+                   MaxLength="100" Margin="0"/>
+            <TextBlock Text="جست‌وجوی نام گروه یا کانفیگ" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource MutedBrush}" Margin="14,0" FontSize="12">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text,ElementName=SubscriptionSearch}" Value="">
+                      <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+
+          <TextBlock x:Name="SubscriptionFeedback" Style="{StaticResource MutedStyle}" Margin="0,0,0,7"/>
+
         </StackPanel>
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
-          <TextBlock Text="گروه‌های من" FontSize="19" FontWeight="Bold" Margin="0,0,0,6"/>
           <TextBlock x:Name="GroupCounter" Text="هنوز اشتراکی افزوده نشده" FontSize="12"
                      Foreground="{DynamicResource MutedBrush}"/>
+          <TextBlock x:Name="SubscriptionEmpty" Style="{StaticResource MutedStyle}"
+                     TextWrapping="Wrap" Margin="0,5,0,0"/>
         </StackPanel>
-        <ListBox Grid.Row="2" ItemsSource="{Binding Entries}" Background="Transparent"
+        <ListBox x:Name="SubscriptionEntries" Grid.Row="2" Background="Transparent"
                  BorderThickness="0" Foreground="{DynamicResource TextBrush}">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+              <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="RowFrame" CornerRadius="20" BorderThickness="1" BorderBrush="Transparent">
+                      <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsSelected" Value="True">
+                        <Setter TargetName="RowFrame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter TargetName="RowFrame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
               <Setter Property="Padding" Value="0"/>
               <Setter Property="Margin" Value="0,0,0,9"/>
             </Style>
@@ -228,10 +382,10 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="Bold"/>
-                    <TextBlock Text="ذخیره‌شده روی این دستگاه" FontSize="11"
+                    <TextBlock Text="{Binding Kind}" FontSize="11"
                                Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0"/>
                   </StackPanel>
-                  <Expander Grid.Column="1" Header="مدیریت گروه" Padding="4"
+                  <Expander Grid.Column="1" Header="مدیریت"  Padding="4"
                             Foreground="{DynamicResource MutedBrush}">
                     <StackPanel>
                       <StackPanel Visibility="{Binding CanTunnel,Converter={StaticResource VisibleIf}}">
@@ -239,8 +393,10 @@
                         <Button Content="ویرایش" Click="Edit_Click" Tag="{Binding}"/>
                         <Button Content="خروجی" Click="Export_Click" Tag="{Binding}"/>
                       </StackPanel>
+                      <Button Content="دریافت کانفیگ‌ها" Click="RefreshSubscription_Click" Tag="{Binding}"
+                              Visibility="{Binding CanRefresh,Converter={StaticResource VisibleIf}}"/>
                       <Button Content="حذف" Click="Remove_Click" Tag="{Binding}"
-                            Margin="0,9,0,0" Foreground="#FFB9B9"/>
+                            Margin="0,9,0,0" Foreground="{DynamicResource DangerBrush}"/>
                     </StackPanel>
                   </Expander>
                 </Grid>
@@ -253,34 +409,60 @@
       <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed"
                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-          <TextBlock Text="تنظیمات" Style="{StaticResource TitleStyle}"/>
+          <StackPanel x:Name="SettingsIndex">
           <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
             <StackPanel>
               <TextBlock Text="ظاهر برنامه" FontSize="16" FontWeight="Bold"/>
-              <TextBlock Text="رنگ‌بندی نورای اندروید" Style="{StaticResource MutedStyle}" Margin="0,4,0,6"/>
-              <ComboBox x:Name="AppearanceMode" AutomationProperties.Name="ظاهر برنامه"
-                        SelectionChanged="AppearanceMode_Changed">
-                <ComboBoxItem Content="دستگاه" Tag="system"/>
-                <ComboBoxItem Content="روشن" Tag="light"/>
-                <ComboBoxItem Content="تاریک" Tag="dark"/>
-              </ComboBox>
+              <UniformGrid Columns="3" Margin="0,5,0,0" AutomationProperties.Name="ظاهر برنامه">
+                <RadioButton x:Name="AppearanceSystem" GroupName="Appearance" Tag="system"
+                             Content="دستگاه" Checked="AppearanceMode_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+                <RadioButton x:Name="AppearanceLight" GroupName="Appearance" Tag="light"
+                             Content="روشن" Checked="AppearanceMode_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+                <RadioButton x:Name="AppearanceDark" GroupName="Appearance" Tag="dark"
+                             Content="تاریک" Checked="AppearanceMode_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+              </UniformGrid>
             </StackPanel>
           </Border>
-          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}"
-                  Margin="0,10,0,13">
+            <Border CornerRadius="21" Background="{DynamicResource SurfaceBrush}" Padding="8">
+              <StackPanel>
+                <Button x:Name="FullScreenButton" Click="FullScreen_Click" Content="تمام‌صفحه (F11)"
+                        AutomationProperties.Name="تمام‌صفحه" HorizontalAlignment="Stretch"/>
+                <Button Click="SettingsPrivacy_Click" AutomationProperties.Name="حریم خصوصی" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="محافظت از پروفایل‌های ذخیره‌شده" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
+                <Button Click="SettingsReports_Click" AutomationProperties.Name="مرکز گزارش‌ها" AutomationProperties.AutomationId="ReportsNavButton" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="مرکز گزارش‌ها" FontWeight="SemiBold"/><TextBlock x:Name="ReportSummary" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
+                <Button Click="SettingsUpdate_Click" AutomationProperties.Name="به‌روزرسانی برنامه" HorizontalContentAlignment="Stretch">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="به‌روزرسانی برنامه" FontWeight="SemiBold"/><TextBlock x:Name="SettingsUpdateSummary" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsPrivacyPanel" Visibility="Collapsed">
+          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
             <StackPanel>
-              <TextBlock Text="اتصال هوشمند" FontSize="16" FontWeight="Bold"/>
-              <TextBlock Text="پس از تکمیل موتور VPN ویندوز فعال خواهد شد"
-                         Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                         TextWrapping="Wrap" Margin="0,6,0,0"/>
-              <CheckBox Content="بازیابی خودکار اتصال" IsEnabled="False" Margin="0,15,0,0"
-                        Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+              <TextBlock Text="اشتراک‌ها با DPAPI روی حساب ویندوز شما رمزگذاری می‌شوند."
+                         Style="{StaticResource MutedStyle}" FontSize="12" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsUpdatePanel" Visibility="Collapsed">
           <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}"
                   Margin="0,0,0,13">
             <StackPanel>
-              <TextBlock Text="به‌روزرسانی برنامه" FontSize="16" FontWeight="Bold"/>
               <TextBlock x:Name="CurrentWinVersion" Text="Windows Preview"
                          Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,7,0,10"/>
               <TextBlock x:Name="UpdateStatus" Text="بررسی انتشارهای رسمی ویندوز در GitHub"
@@ -296,27 +478,55 @@
                       Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
               <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
                          Style="{StaticResource MutedStyle}" FontSize="11"/>
-              <TextBlock Text="نسخه پیش‌نمایش امضای دیجیتال ناشر ندارد؛ SmartScreen ممکن است هشدار دهد."
+              <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
           </Border>
-          <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
-            <StackPanel>
-              <TextBlock Text="حریم خصوصی" FontSize="15" FontWeight="Bold"/>
-              <TextBlock Text="اشتراک‌ها با DPAPI روی حساب ویندوز شما رمزگذاری می‌شوند."
-                         Style="{StaticResource MutedStyle}" FontSize="12" Margin="0,6,0,0"/>
-            </StackPanel>
-          </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsReportPanel" Visibility="Collapsed">
+            <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock x:Name="ConsentHeading" Text="گزارش‌دهی خاموش است" FontSize="16" FontWeight="Bold"/>
+                <TextBlock x:Name="ReportHost" TextWrapping="Wrap" FlowDirection="LeftToRight" FontSize="11"
+                           Foreground="{DynamicResource AccentBrush}" Margin="0,5,0,8"/>
+                <TextBlock Text="ارسال اختیاری است. خطاها فقط در همین اجرا شمرده می‌شوند. خاموش کردن، گزارش‌های ارسال‌نشده را پاک می‌کند."
+                           Style="{StaticResource MutedStyle}" Margin="0,8,0,14"/>
+                <CheckBox x:Name="ReportConsent" AutomationProperties.AutomationId="ReportConsent" Content="ثبت خطا در همین اجرا" Foreground="{DynamicResource TextBrush}"
+                          Checked="ReportConsent_Changed" Unchecked="ReportConsent_Changed" Padding="6,0"/>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}">
+              <StackPanel>
+                <TextBlock Text="خلاصهٔ گزارش" FontWeight="Bold"/>
+                <TextBlock x:Name="ReportCount" Style="{StaticResource MutedStyle}" LineHeight="24" Margin="0,6,0,10"/>
+                <Button x:Name="SendReport" AutomationProperties.AutomationId="SendReport" Content="بازبینی و ارسال گزارش" Click="SendReport_Click" IsEnabled="False"/>
+                <Button x:Name="ClearReports" Content="پاک کردن گزارش‌های ارسال‌نشده" Click="ClearReports_Click" IsEnabled="False" Margin="0,8,0,4"/>
+                <TextBlock x:Name="ReportFeedback" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="آدرس سرور، رمز، کلید، متن کانفیگ و مشخصات دستگاه در گزارش نیستند." Style="{StaticResource MutedStyle}" Margin="0,9,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="20" Padding="16" Margin="0,10,0,0" Background="{DynamicResource SurfaceBrush}">
+              <StackPanel>
+                <TextBlock Text="عیب‌یابی روی دستگاه" FontWeight="Bold" FontSize="15"/>
+                <TextBlock Text="وضعیت اتصال و موتور را روی همین دستگاه ببینید. گزارشی ارسال نمی‌شود."
+                           Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                <Button Content="مشاهدهٔ گزارش اتصال" Click="LocalDiagnostics_Click"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </Grid>
 
     <!-- Exact Android tabs and icons, fixed at the bottom (not a Windows sidebar). -->
-    <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="24" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-            Padding="7,8,7,8" Margin="-4,7,-4,3">
+    <Border x:Name="NoraNavigation" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="24" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
+            Padding="6,5" Margin="-4,7,-4,3">
       <UniformGrid Columns="4" FlowDirection="RightToLeft">
-        <Button x:Name="HomeNavButton" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="HomeNavButton" AutomationProperties.AutomationId="HomeNavButton" AutomationProperties.Name="خانه" Click="Home_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
+            <Grid Height="32">
+              <Border x:Name="HomeNavPill" Width="32" Height="32" CornerRadius="16"
+                      HorizontalAlignment="Center" Background="{DynamicResource AccentBrush}" Opacity="0"/>
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M3,10 L12,3 L21,10 M5.5,9.5 L5.5,21 L18.5,21 L18.5,9.5 M10,21 L10,14 L14,14 L14,21"
@@ -324,11 +534,15 @@
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="خانه" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </Grid>
+            <TextBlock AutomationProperties.AutomationId="HomeNavLabel" Text="خانه" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="LocationsNavButton" Click="Locations_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="LocationsNavButton" AutomationProperties.AutomationId="LocationsNavButton" AutomationProperties.Name="لوکیشن‌ها" Click="Locations_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
+            <Grid Height="32">
+              <Border x:Name="LocationsNavPill" Width="32" Height="32" CornerRadius="16"
+                      HorizontalAlignment="Center" Background="{DynamicResource AccentBrush}" Opacity="0"/>
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M12,2 A10,10 0,1 0,12,22 A10,10 0,1 0,12,2 M2,12 L22,12 M12,2 C6.8,7 6.8,17 12,22 M12,2 C17.2,7 17.2,17 12,22"
@@ -336,11 +550,15 @@
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="لوکیشن‌ها" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </Grid>
+            <TextBlock AutomationProperties.AutomationId="LocationsNavLabel" Text="لوکیشن‌ها" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="SubscriptionsNavButton" Click="Subscriptions_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="SubscriptionsNavButton" AutomationProperties.AutomationId="SubscriptionsNavButton" AutomationProperties.Name="اشتراک" Click="Subscriptions_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
+            <Grid Height="32">
+              <Border x:Name="SubscriptionsNavPill" Width="32" Height="32" CornerRadius="16"
+                      HorizontalAlignment="Center" Background="{DynamicResource AccentBrush}" Opacity="0"/>
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M6,3 L15,3 L19,7 L19,21 L6,21 Z M14.8,3 L14.8,7.5 L19,7.5 M9,11 L16,11 M9,15 L16,15 M9,19 L14,19"
@@ -348,11 +566,15 @@
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="اشتراک" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </Grid>
+            <TextBlock AutomationProperties.AutomationId="SubscriptionsNavLabel" Text="اشتراک" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button x:Name="SettingsNavButton" Click="Settings_Click" Style="{StaticResource BottomTabStyle}">
+        <Button x:Name="SettingsNavButton" AutomationProperties.AutomationId="SettingsNavButton" AutomationProperties.Name="تنظیمات" Click="Settings_Click" Style="{StaticResource BottomTabStyle}">
           <StackPanel HorizontalAlignment="Center">
+            <Grid Height="32">
+              <Border x:Name="SettingsNavPill" Width="32" Height="32" CornerRadius="16"
+                      HorizontalAlignment="Center" Background="{DynamicResource AccentBrush}" Opacity="0"/>
             <Viewbox Width="24" Height="24" HorizontalAlignment="Center">
               <Canvas Width="24" Height="24">
                 <Path Data="M12,3 L13.8,3.5 L14.4,5.7 L16.4,6.5 L18.5,5.5 L20,7 L19,9.1 L19.5,11 L21.8,12 L21.2,14 L18.9,14.4 L18,16.2 L19,18.4 L17.4,19.9 L15.1,18.9 L13.3,19.4 L12.5,21.7 L10.3,21.7 L9.5,19.4 L7.7,18.9 L5.4,19.9 L3.8,18.4 L4.8,16.2 L3.9,14.4 L1.6,14 L1,12 L3.3,11 L3.8,9.1 L2.8,7 L4.3,5.5 L6.4,6.5 L8.4,5.7 L9,3.5 Z M11.5,9 A3,3 0,1 0,11.5,15 A3,3 0,1 0,11.5,9"
@@ -360,10 +582,38 @@
                       StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Canvas>
             </Viewbox>
-            <TextBlock Text="تنظیمات" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </Grid>
+            <TextBlock AutomationProperties.AutomationId="SettingsNavLabel" Text="تنظیمات" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="11" Margin="0,3,0,0" TextAlignment="Center" HorizontalAlignment="Center"/>
           </StackPanel>
         </Button>
       </UniformGrid>
     </Border>
+    <Grid x:Name="ImportDialog" Grid.RowSpan="3" Panel.ZIndex="30" Background="#AA050915" Visibility="Collapsed"
+          KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="افزودن اشتراک">
+      <Border CornerRadius="24" Padding="20" Margin="8" VerticalAlignment="Center"
+              Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel>
+            <TextBlock Text="افزودن اشتراک یا کانفیگ" Style="{StaticResource TitleStyle}"/>
+              <TextBlock Text="لینک‌های اشتراک، یک آدرس SSH با اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
+                         Style="{StaticResource MutedStyle}" FontSize="12"/>
+              <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
+                       VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
+                       FlowDirection="LeftToRight" ToolTip="هر لینک HTTPS یا کانفیگ خام در یک خط"/>
+              <UniformGrid Columns="2" Margin="0,9,0,0">
+              <Button Click="PasteImport_Click" Content="کلیپ‌بورد"/>
+              <Button Click="File_Click" Content="انتخاب فایل"/>
+            </UniformGrid>
+              <Button x:Name="ImportButton" Content="افزودن و ذخیره کانفیگ" Click="Import_Click"
+                      Margin="0,11,0,0" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource EdgeBrush}"/>
+              <TextBlock x:Name="ImportFeedback" Style="{StaticResource MutedStyle}" FontSize="11"/>
+            <UniformGrid Columns="2">
+              <Button Content="پاک کردن" Click="ClearImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+              <Button Content="بستن" Click="CloseImport_Click" Style="{StaticResource ChipButtonStyle}"/>
+            </UniformGrid>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
   </Grid>
 </Window>

@@ -4,16 +4,16 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /** A deliberately restricted client dialect. Never pass an arbitrary file, script or plugin to a VPN engine. */
-internal class OpenSpec private constructor(text: String, val advisory: Set<String>) :
+internal class OpenSpec private constructor(text: String, val advisory: Set<String>, val engineText: String) :
     TunnelSpec(TunnelKind.OPENVPN, text) {
     companion object {
         private val transport = setOf("tcp", "tcp-client", "tcp4", "tcp4-client", "tcp6", "tcp6-client", "udp", "udp4", "udp6")
         private val blocks = setOf("auth-user-pass", "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "extra-certs")
         private val flags = setOf("client", "nobind", "persist-key", "persist-tun", "pull", "remote-random",
-            "auth-nocache", "float", "route-nopull", "remote-random-hostname")
+            "auth-nocache", "float", "route-nopull", "remote-random-hostname", "tls-client")
         private val numbers = setOf("ping", "ping-restart", "reneg-sec", "connect-timeout",
             "connect-retry-max", "tun-mtu", "sndbuf", "rcvbuf")
-        private val safeToken = Regex("[a-zA-Z0-9_.:/+-]+")
+        private val safeToken = Regex("[a-zA-Z0-9_.:/+!-]+")
         private fun pem(name: String, body: List<String>) {
             val value = body.joinToString("\n")
             when (name) {
@@ -39,7 +39,9 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
         fun parse(text: String): OpenSpec {
             val seen = mutableSetOf<String>()
             val advisory = mutableSetOf<String>()
-            val lines = text.lines()
+            val lines = text.lines().toMutableList()
+            val resolvers = mutableListOf<Int>()
+            var searchDomain = false
             var index = 0
             while (index < lines.size) {
                 val line = lines[index++].trim()
@@ -69,7 +71,7 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                 when (name) {
                     in flags -> {
                         checkProfile(args.isEmpty(), error)
-                        // The companion owns persistence and credentials, and discards these two options.
+                        // The companion owns persistence and credentials and discards these options.
                         if (name == "persist-key" || name == "auth-nocache") advisory += name
                     }
                     "dev" -> checkProfile(value == "tun", error)
@@ -89,34 +91,55 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     "key-direction" -> checkProfile(value in setOf("0", "1"), error)
                     "auth-user-pass" -> checkProfile(args.isEmpty(), "اطلاعات ورود خارجی را داخل کانفیگ قرار دهید")
                     in blocks -> throw ProfileError("فایل خارجی خط " + index + " را داخل بخش <$name> قرار دهید")
-                    "route" -> checkProfile(args.size in 1..4 && ipv4(args[0]) &&
+                    // The client translates route prefixes to VpnService routes. It cannot
+                    // preserve an arbitrary gateway or metric, so reject those at import.
+                    "route" -> checkProfile(args.size in 1..3 && ipv4(args[0]) &&
                         (args.size < 2 || ipv4(args[1])) &&
-                        (args.size < 3 || ipv4(args[2]) || args[2] in setOf("vpn_gateway","net_gateway")) &&
-                        (args.size < 4 || args.last().toInt() >= 0), error)
-                    "route-ipv6" -> checkProfile(args.size in 1..3 && ':' in args[0] &&
-                        isIp(args[0].substringBefore('/')) && args[0].substringAfter('/').toInt() in 0..128 &&
-                        (args.size < 2 || ':' in args[1] && isIp(args[1])) &&
-                        (args.size < 3 || args[2].toInt() >= 0), error)
-                    "redirect-gateway" -> checkProfile(args.all { it in setOf("def1", "ipv6", "!ipv4", "bypass-dhcp", "bypass-dns") }, error)
-                    "dhcp-option" -> checkProfile(args.size == 2 && when (args[0]) {
-                        "DNS", "DNS6" -> isIp(args[1])
-                        "DOMAIN" -> validHost(args[1])
-                        else -> false
-                    }, error)
+                        (args.size < 3 || args[2] in setOf("vpn_gateway","net_gateway")), error)
+                    "route-ipv6" -> checkProfile(args.size == 1 && ':' in value &&
+                        isIp(value.substringBefore('/')) && value.substringAfter('/').toInt() in 0..128, error)
+                    "redirect-gateway" -> checkProfile(args.all { it in setOf("def1", "ipv6", "!ipv4") } &&
+                        ("!ipv4" !in args || "ipv6" in args), error)
+                    "dhcp-option" -> {
+                        checkProfile(args.size == 2, error)
+                        when (args[0]) {
+                            "DNS", "DNS6" -> {
+                                checkProfile(resolvers.size < 2 && isIp(args[1]) &&
+                                    (args[0] != "DNS6" || ':' in args[1]), error)
+                                // The companion recognizes DNS for both families and drops DNS6.
+                                // Normalize only the engine copy. Keep the saved and exported input unchanged.
+                                lines[index - 1] = "dhcp-option DNS " + args[1]
+                                resolvers.add(index - 1)
+                            }
+                            "DOMAIN" -> {
+                                checkProfile(!searchDomain && validHost(args[1]), error)
+                                searchDomain = true
+                            }
+                            else -> throw ProfileError(error)
+                        }
+                    }
                     "verb" -> checkProfile(value.toInt() in 0..4, error)
-                    "resolv-retry" -> checkProfile(value == "infinite" || value.toInt() >= 0, error)
+                    "resolv-retry" -> {
+                        checkProfile(value == "infinite" || value.toInt() >= 0, error)
+                        if (value == "60") advisory += "resolv-retry 60"
+                    }
                     "keepalive" -> checkProfile(args.size == 2 && args.all { it.toInt() > 0 }, error)
                     "explicit-exit-notify", "mssfix" -> checkProfile(args.isEmpty() || value.toInt() > 0, error)
                     in numbers -> checkProfile(value.toInt() >= 0, error)
                     else -> throw ProfileError(error)
                 }
             }
-            checkProfile(seen.containsAll(listOf("client", "remote", "ca", "dev", "remote-cert-tls")),
-                "گزینه‌های client، remote، dev tun، گواهی CA و remote-cert-tls server لازم‌اند")
+            val clientMode = "client" in seen || ("pull" in seen && "tls-client" in seen)
+            checkProfile(clientMode && seen.containsAll(listOf("remote", "ca", "dev", "remote-cert-tls")),
+                "حالت client (یا pull و tls-client)، remote، dev tun، گواهی CA و remote-cert-tls server لازم‌اند")
             checkProfile(("cert" in seen) == ("key" in seen) && ("cert" in seen || "auth-user-pass" in seen),
                 "گواهی و کلید کاربر یا auth-user-pass لازم است")
             checkProfile(seen.count { it in listOf("tls-auth", "tls-crypt", "tls-crypt-v2") } <= 1, "چند روش ناسازگار TLS وارد شده است")
-            return OpenSpec(text, advisory)
+            // Version 0.7.69 uses 9.9.9.9 as an empty-slot sentinel. It would silently
+            // overwrite it when another DNS entry follows, changing resolver priority.
+            checkProfile(resolvers.size < 2 || lines[resolvers.first()] != "dhcp-option DNS 9.9.9.9",
+                "با این نسخه OpenVPN، اگر 9.9.9.9 اولین DNS باشد، DNS دوم جای آن را می‌گیرد")
+            return OpenSpec(text, advisory, lines.joinToString("\n"))
         }
     }
 }
