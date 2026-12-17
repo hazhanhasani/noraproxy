@@ -38,6 +38,17 @@ $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 
 if (!(Test-Path -LiteralPath $iscc)) { choco install innosetup --yes --no-progress }
 & $iscc "/DRuntimeSource=$VerifiedRuntime" "/DBrokerSource=$Broker" "/DOutputPath=$OutputPath" 'desktop/windows/installer/NoraTunnelRuntime.iss'
 $setup = Join-Path $OutputPath 'NoraProxy-TunnelRuntime-Review-win-x64.exe'
+# Build a distinct, newer candidate for the refusal rehearsal. Its notice bytes
+# differ deliberately; never upload the candidate or use it for the first install.
+$upgradeInput = Join-Path $env:RUNNER_TEMP 'nora-review-upgrade-input'
+$upgradeOutput = Join-Path $env:RUNNER_TEMP 'nora-review-upgrade-output'
+Copy-Item -LiteralPath $VerifiedRuntime -Destination $upgradeInput -Recurse
+Add-Content -LiteralPath (Join-Path $upgradeInput 'notices/Sources.txt') -Value 'Synthetic review-only newer package.'
+& $iscc "/DRuntimeSource=$upgradeInput" "/DBrokerSource=$Broker" "/DOutputPath=$upgradeOutput" '/DReviewVersion=0.2.3' 'desktop/windows/installer/NoraTunnelRuntime.iss'
+$upgradeSetup = Join-Path $upgradeOutput 'NoraProxy-TunnelRuntime-Review-win-x64.exe'
+if ((Get-FileHash -LiteralPath $setup).Hash -ceq (Get-FileHash -LiteralPath $upgradeSetup).Hash) {
+    throw 'The candidate installer must differ from the installed review package.'
+}
 $runtime = Join-Path $root 'TunnelRuntime'
 $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 try {
@@ -46,29 +57,32 @@ try {
     $binary = Join-Path $runtime 'NoraProxy.TunnelBroker.exe'
     $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
     if ($checked.ExitCode -ne 0) { throw "Broker rejected installed runtime ($($checked.ExitCode))." }
-    # This review package refuses an in-place replacement. Verify the actual installer
-    # fails closed without changing the existing payload before exercising the tunnel.
-    $ownedNames = @('NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll')
+    # Rehearse a newer install over the known working runtime. This package
+    # intentionally does not support in-place upgrades; it must fail closed.
+    $ownedNames = @('NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll', 'notices/Sources.txt')
     $before = @{}
     foreach ($name in $ownedNames) {
-        $before[$name] = (Get-FileHash -LiteralPath (Join-Path $runtime $name) -Algorithm SHA256).Hash
+        $item = Join-Path $runtime $name
+        $before[$name] = @((Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash, (Get-Acl -LiteralPath $item).Sddl)
     }
-    $retry = Start-Process -FilePath $setup -ArgumentList $options -PassThru
+    $retry = Start-Process -FilePath $upgradeSetup -ArgumentList $options -PassThru
     try {
         if (!$retry.WaitForExit(30000)) {
             $retry.Kill($true)
-            throw 'Review installer did not promptly refuse a repeat installation.'
+            throw 'Review installer did not promptly refuse the newer package.'
         }
         if ($retry.ExitCode -eq 0) { throw 'Review installer accepted an unsupported in-place install.' }
     } finally { $retry.Dispose() }
     foreach ($name in $ownedNames) {
-        if ((Get-FileHash -LiteralPath (Join-Path $runtime $name) -Algorithm SHA256).Hash -cne $before[$name]) {
-            throw 'A rejected repeat installation changed the protected runtime.'
+        $item = Join-Path $runtime $name
+        if ((Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash -cne $before[$name][0] -or
+            (Get-Acl -LiteralPath $item).Sddl -cne $before[$name][1]) {
+            throw 'A rejected upgrade changed protected runtime content or permissions.'
         }
     }
     $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
-    if ($checked.ExitCode -ne 0) { throw 'The previously installed runtime was invalidated by a rejected repeat install.' }
-    Write-Host 'Repeat installation declined without changing the protected runtime.'
+    if ($checked.ExitCode -ne 0) { throw 'The previously installed runtime was invalidated by a rejected upgrade.' }
+    Write-Host 'Newer review package refused without changing the protected files or permissions.'
     dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $runtime
     if ($LASTEXITCODE -ne 0) { throw 'Installed tunnel exercise failed.' }
 } finally {

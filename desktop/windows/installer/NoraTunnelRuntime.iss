@@ -8,13 +8,16 @@
 #ifndef OutputPath
   #error OutputPath is required
 #endif
+#ifndef ReviewVersion
+  #define ReviewVersion "0.2.2"
+#endif
 [Setup]
 AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
 AppName=NoraProxy Tunnel Runtime
-AppVersion=0.2.2
+AppVersion={#ReviewVersion}
 AppPublisher=NoraProxy
 AppPublisherURL=https://github.com/hazhanhasani/noraproxy
-AppVerName=NoraProxy Tunnel Runtime 0.2.2 (Review)
+AppVerName=NoraProxy Tunnel Runtime {#ReviewVersion} (Review)
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
