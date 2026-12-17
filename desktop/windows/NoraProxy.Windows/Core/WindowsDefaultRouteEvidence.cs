@@ -129,6 +129,10 @@ internal static class WindowsDefaultRouteEvidence
         if (ownedAdapterStillUp || before.Routes.Length != after.Routes.Length ||
             before.Resolvers.Length != after.Resolvers.Length)
             return false;
+        // Each snapshot must identify each underlay adapter exactly once.
+        if (before.Resolvers.Select(r => r.AdapterId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != before.Resolvers.Length ||
+            after.Resolvers.Select(r => r.AdapterId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != after.Resolvers.Length)
+            return false;
         var afterCounts = after.Routes.GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count());
         return before.Routes.GroupBy(r => r).All(g => afterCounts.TryGetValue(g.Key, out int count) && count == g.Count()) &&
             before.Resolvers.ToHashSet().SetEquals(after.Resolvers);

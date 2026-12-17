@@ -25,6 +25,15 @@ internal static class WindowsDefaultRouteEvidenceTests
         Require(!WindowsDefaultRouteEvidence.Restored(before, new([ipv4, ipv6], [first]), false),
             "network handover makes restoration unconfirmed rather than falsely successful");
 
+        Require(!WindowsDefaultRouteEvidence.Restored(
+            new([ipv4, ipv6], [first, first, second]),
+            new([ipv4, ipv6], [first, second, second]), false),
+            "duplicate DNS identities must not be hidden by set comparison");
+        Require(!WindowsDefaultRouteEvidence.Restored(
+            new([ipv4, ipv6], [first, first with { AdapterId = "ONE", OrderedResolvers = "" }]),
+            new([ipv4, ipv6], [first, first with { AdapterId = "ONE", OrderedResolvers = "" }]), false),
+            "conflicting resolver records under equivalent adapter IDs");
+
         if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
         {
             Require(WindowsDefaultRouteEvidence.NativeLayoutIsSupported, "Windows x64 route structure layout");
