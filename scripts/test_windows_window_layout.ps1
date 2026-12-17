@@ -136,5 +136,11 @@ if (![NoraWindowSmoke]::GetWindowRect($handle, [ref]$after) -or
     throw 'Window position and size did not change.'
 }
 Assert-LabelsInButtons
+$primary = Find-NoraElement 'ConnectButton'
+$nav = Find-NoraElement 'HomeNavButton'
+if (!$primary -or $primary.Current.IsOffscreen -or
+    $primary.Current.BoundingRectangle.Bottom -gt $nav.Current.BoundingRectangle.Top) {
+    throw 'The primary action is clipped on the compact home screen.'
+}
 Save-EmptyWindow '09-compact-home'
 Write-Host 'Maximize, minimize, restore, move, resize, and all four navigation labels verified.'

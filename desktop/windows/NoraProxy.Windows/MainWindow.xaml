@@ -31,12 +31,22 @@
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="9,0"
                     Background="Transparent" MouseLeftButtonDown="BrandCaption_MouseLeftButtonDown">
           <TextBlock Text="NoraProxy" FontSize="21" FontWeight="Bold" FlowDirection="LeftToRight"
-                     HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                     HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <Button Grid.Column="2" Style="{StaticResource HeaderIconStyle}" Content="&#xE916;" Click="LocalDiagnostics_Click"
-                AutomationProperties.Name="عیب‌یابی اتصال" ToolTip="عیب‌یابی اتصال"/>
-        <Button Grid.Column="3" Style="{StaticResource HeaderIconStyle}" Content="&#xE713;" Click="Settings_Click"
-                AutomationProperties.Name="تنظیمات" ToolTip="تنظیمات"/>
+        <Button Grid.Column="2" Style="{StaticResource HeaderIconStyle}" Click="LocalDiagnostics_Click"
+                AutomationProperties.Name="عیب‌یابی اتصال" ToolTip="عیب‌یابی اتصال">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M12,6 A8,8 0 1 1 12,22 A8,8 0 1 1 12,6 M10,2 L14,2 M12,14 L15,11 M18,7 L20,5" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
+        <Button Grid.Column="3" Style="{StaticResource HeaderIconStyle}" Click="Settings_Click"
+                AutomationProperties.Name="تنظیمات" ToolTip="تنظیمات">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M12,3 L13.8,3.5 L14.4,5.7 L16.4,6.5 L18.5,5.5 L20,7 L19,9.1 L19.5,11 L21.8,12 L21.2,14 L18.9,14.4 L18,16.2 L19,18.4 L17.4,19.9 L15.1,18.9 L13.3,19.4 L12.5,21.7 L10.3,21.7 L9.5,19.4 L7.7,18.9 L5.4,19.9 L3.8,18.4 L4.8,16.2 L3.9,14.4 L1.6,14 L1,12 L3.3,11 L3.8,9.1 L2.8,7 L4.3,5.5 L6.4,6.5 L8.4,5.7 L9,3.5 Z M11.5,9 A3,3 0,1 0,11.5,15 A3,3 0,1 0,11.5,9" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
       </Grid>
       <Border x:Name="SectionHeader" Visibility="Collapsed" CornerRadius="24" Padding="6,5"
               Background="{DynamicResource SurfaceBrush}">
@@ -44,8 +54,13 @@
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
-          <Button Style="{StaticResource HeaderIconStyle}" Content="&#xE76C;" Click="HeaderBack_Click"
-                  Background="{DynamicResource Surface2Brush}" AutomationProperties.Name="بازگشت" ToolTip="بازگشت"/>
+          <Button Style="{StaticResource HeaderIconStyle}" Click="HeaderBack_Click"
+                  Background="{DynamicResource Surface2Brush}" AutomationProperties.Name="بازگشت" ToolTip="بازگشت">
+            <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M9,5 L16,12 L9,19" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
+          </Button>
           <TextBlock x:Name="SectionTitle" Grid.Column="1" Style="{StaticResource TitleStyle}" VerticalAlignment="Center"
                      Margin="6,0" TextTrimming="CharacterEllipsis"/>
           <Border Grid.Column="2" CornerRadius="18" Background="{DynamicResource Surface2Brush}" Padding="10,6"
@@ -56,7 +71,7 @@
       </Border>
     </Grid>
 
-    <Grid x:Name="NoraPageContainer" Grid.Row="1">
+    <Grid x:Name="NoraPageContainer" Grid.Row="1" SizeChanged="HomeBounds_Changed">
       <!-- Android NoraHomeContent: same order, card shapes, palette and proportions. -->
       <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <Grid>
@@ -76,7 +91,7 @@
                 Background="{DynamicResource HeroBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                 Margin="0,0,0,14">
           <StackPanel>
-            <Grid MinHeight="160" Margin="0,0,0,12">
+            <Grid x:Name="HeroBody" MinHeight="160" Margin="0,0,0,12">
               <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
                 <Border CornerRadius="20" Background="#25FFFFFF" Padding="12,5" HorizontalAlignment="Left">
@@ -90,7 +105,7 @@
               <local:NoraOrbitGlyph x:Name="HomeOrbit" Grid.Column="1" Height="156"
                                    FlowDirection="LeftToRight" IsHitTestVisible="False" />
             </Grid>
-            <Button x:Name="ConnectButton" Height="56" HorizontalAlignment="Stretch"
+            <Button x:Name="ConnectButton" AutomationProperties.AutomationId="ConnectButton" Height="56" HorizontalAlignment="Stretch"
                     Style="{StaticResource NoraPowerStyle}" Click="HomeAction_Click"
                     AutomationProperties.Name="اقدام اتصال" Content="افزودن اشتراک"/>
           </StackPanel>
@@ -144,8 +159,10 @@
           <Grid Margin="12,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Border CornerRadius="12" Background="{DynamicResource Surface2Brush}" Width="38" Height="38">
-              <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource VioletBrush}"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18"/>
+              <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
+              <Path Data="M6,3 L14,3 L19,8 L19,21 L6,21 Z M14,3 L14,8 L19,8 M9,12 L16,12 M9,16 L16,16" Stroke="{DynamicResource VioletBrush}" StrokeThickness="1.8"
+                    StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas>
             </Border>
             <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
               <TextBlock Text="اشتراک‌ها و کانفیگ‌ها" FontWeight="SemiBold" FontSize="14"/>
@@ -161,7 +178,24 @@
       <ScrollViewer x:Name="LocationsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-          <TextBlock Text="جست‌وجو و انتخاب مسیر" Style="{StaticResource MutedStyle}" Margin="0,2,0,10"/>
+          <Grid Margin="0,6,0,9">
+          <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
+                   AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
+                   Margin="0"/>
+            <TextBlock Text="کشور، پرچم، پروتکل یا نام سرور" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource MutedBrush}" Margin="14,0" FontSize="12">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text,ElementName=LocationSearch}" Value="">
+                      <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
           <UniformGrid Columns="3" Margin="0,0,0,8" AutomationProperties.Name="دسته‌بندی لوکیشن">
             <RadioButton x:Name="LocationAllSection" GroupName="LocationSection" Tag="all" Content="همه" IsChecked="True"
                          Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
@@ -170,9 +204,7 @@
             <RadioButton GroupName="LocationSection" Tag="recent" Content="اخیر"
                          Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
-          <TextBox x:Name="LocationSearch" Style="{StaticResource InputStyle}" MaxLength="100"
-                   AutomationProperties.Name="جست‌وجوی لوکیشن" TextChanged="LocationFilter_Changed"
-                   Margin="0,0,0,8"/>
+
           <UniformGrid Columns="3" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
             <RadioButton x:Name="LocationAllProtocols" GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
@@ -277,7 +309,7 @@
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0">
           <Button Content="＋ افزودن اشتراک یا کانفیگ" Click="OpenImport_Click"
-                  Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10"
+                  Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10" Background="#495F99" Foreground="White"
                   AutomationProperties.Name="افزودن اشتراک یا کانفیگ"/>
           <UniformGrid Columns="2" Margin="0,0,0,8" AutomationProperties.Name="فهرست اشتراک و کانفیگ">
             <RadioButton x:Name="SubscriptionLinks" GroupName="SubscriptionSection" Tag="subscriptions"
@@ -287,9 +319,25 @@
                          Content="کانفیگ‌ها" Checked="SubscriptionSection_Checked"
                          Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
+          <Grid Margin="0,6,0,9">
           <TextBox x:Name="SubscriptionSearch" TextChanged="SubscriptionFilter_Changed"
                    AutomationProperties.Name="جست‌وجوی اشتراک‌ها" Style="{StaticResource InputStyle}"
-                   MaxLength="100" Margin="0,0,0,9"/>
+                   MaxLength="100" Margin="0"/>
+            <TextBlock Text="جست‌وجوی نام گروه یا کانفیگ" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource MutedBrush}" Margin="14,0" FontSize="12">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text,ElementName=SubscriptionSearch}" Value="">
+                      <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+
           <TextBlock x:Name="SubscriptionFeedback" Style="{StaticResource MutedStyle}" Margin="0,0,0,7"/>
 
         </StackPanel>

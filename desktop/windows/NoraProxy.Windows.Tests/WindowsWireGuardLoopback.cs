@@ -36,16 +36,21 @@ internal static class WindowsWireGuardLoopback
         static string Config(int local, int other, int listen, int endpoint, string key, string peer) =>
             $"[Interface]\nPrivateKey = {key}\nListenPort = {listen}\nAddress = 198.18.92.{local}/32\n" +
             $"[Peer]\nPublicKey = {peer}\nEndpoint = 127.0.0.1:{endpoint}\n" +
-            $"AllowedIPs = 198.18.92.{other}/32\nPersistentKeepalive = 2\n";
+            // Both interfaces live on the same host. Never install a peer route for
+            // an address owned by the other local adapter during a handshake test.
+            $"AllowedIPs = 198.18.93.{other}/32\nPersistentKeepalive = 2\n";
         var profileA = SubscriptionImport.Parse(Config(1, 2, portA, portB, a, pubB)).Single();
         var profileB = SubscriptionImport.Parse(Config(2, 1, portB, portA, b, pubA)).Single();
-        await using var left = new WindowsWireGuard(profileA.Value);
-        await using var right = new WindowsWireGuard(profileB.Value);
-        await left.StartAsync(limit.Token);
-        if (await left.ObserveAsync(limit.Token) != null) throw new Exception("Claimed a handshake without a peer.");
-        await right.StartAsync(limit.Token);
-        while (await left.ObserveAsync(limit.Token) == null || await right.ObserveAsync(limit.Token) == null)
-            await Task.Delay(750, limit.Token);
-        Console.WriteLine("Official WireGuard manager converted both configurations and both local peers confirmed handshakes.");
+        for (int cycle = 1; cycle <= 2; cycle++)
+        {
+            await using var left = new WindowsWireGuard(profileA.Value);
+            await using var right = new WindowsWireGuard(profileB.Value);
+            await left.StartAsync(limit.Token);
+            if (await left.ObserveAsync(limit.Token) != null) throw new Exception("Claimed a handshake without a peer.");
+            await right.StartAsync(limit.Token);
+            while (await left.ObserveAsync(limit.Token) == null || await right.ObserveAsync(limit.Token) == null)
+                await Task.Delay(750, limit.Token);
+            Console.WriteLine($"Official WireGuard manager converted both configurations and both local peers confirmed handshakes in cycle {cycle}.");
+        }
     }
 }

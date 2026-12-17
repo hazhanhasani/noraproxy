@@ -10,6 +10,23 @@ public partial class MainWindow
         { Interval = TimeSpan.FromSeconds(1) };
     private long _verifiedAt;
 
+    private void HomeBounds_Changed(object sender, SizeChangedEventArgs args)
+    {
+        // Keep the primary action on screen at the minimum supported window size.
+        // Long, actionable error messages may still scroll.
+        if (HeroBody is null || HomeOrbit is null || ConnectButton is null) return;
+        var compact = args.NewSize.Height < 370;
+        var tiny = args.NewSize.Height < 265;
+        HeroBody.MinHeight = tiny ? 78 : compact ? 116 : 160;
+        HomeOrbit.Height = tiny ? 76 : compact ? 112 : 156;
+        HeroBody.Margin = new Thickness(0, 0, 0, tiny ? 4 : 12);
+        NoraHero.Padding = tiny ? new Thickness(12, 6, 12, 9) : new Thickness(20, 16, 20, 16);
+        ConnectButton.Height = tiny ? 44 : 56;
+        TunnelState.FontSize = tiny ? 17 : 22;
+        TunnelInfo.FontSize = tiny ? 11 : 12;
+        TunnelInfo.Margin = new Thickness(0, tiny ? 2 : 5, 0, 0);
+    }
+
     private void LocalDiagnostics_Click(object sender, RoutedEventArgs e)
     {
         // Fixed state and protocol labels only. Never include a server, profile title or raw log.

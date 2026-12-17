@@ -4,7 +4,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $root = Join-Path $env:ProgramFiles 'WireGuard'
 if ((Test-Path $root) -or (Get-Service 'WireGuard*') -or
-    (Get-NetRoute -DestinationPrefix '198.18.92.1/32','198.18.92.2/32' -ErrorAction SilentlyContinue)) {
+    (Get-NetRoute -DestinationPrefix '198.18.92.1/32','198.18.92.2/32','198.18.93.1/32','198.18.93.2/32' -ErrorAction SilentlyContinue)) {
     throw 'Refusing to modify existing services, files or routes.'
 }
 $msi = Join-Path $env:RUNNER_TEMP 'wg-msi.msi'
@@ -28,7 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'WireGuard handshake integration failed.' }
     Start-Sleep -Seconds 2
     if ((Get-Service 'WireGuardTunnel$Nora*') -or (Get-ChildItem $directory -Filter 'Nora*') -or
-        (Get-NetRoute -DestinationPrefix '198.18.92.1/32','198.18.92.2/32' -ErrorAction SilentlyContinue)) {
+        (Get-NetRoute -DestinationPrefix '198.18.92.1/32','198.18.92.2/32','198.18.93.1/32','198.18.93.2/32' -ErrorAction SilentlyContinue)) {
         throw 'Session service, configuration or route was left behind.'
     }
 } finally {

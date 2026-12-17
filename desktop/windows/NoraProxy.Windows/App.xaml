@@ -128,7 +128,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="NavPlate" CornerRadius="17" Background="{TemplateBinding Background}"
-                    Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="{DynamicResource EdgeBrush}">
+                    Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -182,6 +182,16 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
       <Setter Property="Padding" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border CornerRadius="15" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" Padding="{TemplateBinding Padding}">
+              <ScrollViewer x:Name="PART_ContentHost"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
       <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="FontSize" Value="13"/>
