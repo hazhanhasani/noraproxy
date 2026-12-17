@@ -42,20 +42,32 @@ internal static class WindowsOpenVpnLoopback
             int port = ((IPEndPoint)socket.LocalEndPoint!).Port;
             socket.Close();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-            string common = "dev null\ndisable-dco\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\n";
+            // 2.7 validates dev null as TUN on Windows even when OS configuration is disabled.
+            string common = "dev null\nifconfig-noexec\nroute-noexec\ndisable-dco\ndata-ciphers AES-256-GCM\ndata-ciphers-fallback AES-256-GCM\n";
             string remote = $"nobind\nremote 127.0.0.1 {port}\nremote-cert-tls server\nproto " +
                 (tcp ? "tcp-client" : "udp") + "\n";
             // Validate the corresponding tun profile. Change only device/routing and
             // pull mode for the point-to-point TLS test in this disposable process.
             NativeProfile.Validate("openvpn", "client\ndev tun\n" + remote + clientId);
-            await using var server = new WindowsOpenVpn(common + $"tls-server\ndh none\nlocal 127.0.0.1\nport {port}\nproto " +
+            await using var server = new WindowsOpenVpn(common + $"ifconfig 198.18.11.1 198.18.11.2\ntls-server\ndh none\nlocal 127.0.0.1\nport {port}\nproto " +
                 (tcp ? "tcp-server" : "udp") + "\n" + serverId);
-            await using var client = new WindowsOpenVpn(common + "tls-client\n" + remote + clientId);
+            await using var client = new WindowsOpenVpn(common + "ifconfig 198.18.11.2 198.18.11.1\ntls-client\n" + remote + clientId);
             await server.StartProcessAsync(binary, timeout.Token);
             await Task.Delay(750, timeout.Token);
             await client.StartProcessAsync(binary, timeout.Token);
-            while (await client.ObserveAsync(timeout.Token) is null)
-                await Task.Delay(200, timeout.Token);
+            try
+            {
+                while (await client.ObserveAsync(timeout.Token) is null)
+                {
+                    await server.ObserveAsync(timeout.Token);
+                    await Task.Delay(200, timeout.Token);
+                }
+            }
+            catch
+            {
+                Console.WriteLine($"OpenVPN {transport} categories (server, client) = {server.Diagnostic}, {client.Diagnostic}");
+                throw;
+            }
             Console.WriteLine("OpenVPN mutual TLS completed over local " + transport + " through anonymous pipes.");
         }
     }

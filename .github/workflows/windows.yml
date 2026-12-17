@@ -35,6 +35,42 @@ permissions:
   contents: read
 
 jobs:
+  native-loopback:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build native connection tests
+        run: dotnet build desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+      - name: Check real OpenVPN TLS over TCP and UDP without changing routes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Microsoft winget-pkgs OpenVPNTechnologies.OpenVPN 2.7.1001, x64.
+          $msi = Join-Path $env:RUNNER_TEMP 'openvpn-review.msi'
+          $stage = Join-Path $env:RUNNER_TEMP 'openvpn-review'
+          Invoke-WebRequest 'https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.10-I001-amd64.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -cne '77B20C83628280422CA04D8979FF61E5871592283231B258EEC63AFD1E8F3BC3' -or
+              (Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'Unexpected OpenVPN installer.' }
+          # Administrative extraction only. Do not install drivers or services.
+          $p = Start-Process msiexec.exe -ArgumentList @('/a', $msi, '/qn', "TARGETDIR=$stage") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "OpenVPN extraction failed ($($p.ExitCode))." }
+          $binary = @(Get-ChildItem $stage -Recurse -Filter 'openvpn.exe' -File)
+          if ($binary.Count -ne 1) { throw 'Expected one verified OpenVPN binary.' }
+          dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release --no-build -- --openvpn-loopback $binary[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'OpenVPN TLS session failed.' }
+      - name: Verify WireGuard handshake, manager DPAPI conversion and tunnel removal
+        if: success() || failure()
+        shell: pwsh
+        run: "& 'desktop/windows/installer/test_wireguard_windows.ps1'"
   windows-preview:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -89,24 +125,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not install the pinned SSH test harness.' }
           python tests/ssh_loopback.py dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Windows loopback SSH integration tests failed.' }
-      - name: Check real OpenVPN TLS over TCP and UDP without changing routes
-        if: github.event_name != 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Microsoft winget-pkgs OpenVPNTechnologies.OpenVPN 2.7.1001, x64.
-          $msi = Join-Path $env:RUNNER_TEMP 'openvpn-review.msi'
-          $stage = Join-Path $env:RUNNER_TEMP 'openvpn-review'
-          Invoke-WebRequest 'https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.10-I001-amd64.msi' -OutFile $msi
-          if ((Get-FileHash $msi).Hash -cne '77B20C83628280422CA04D8979FF61E5871592283231B258EEC63AFD1E8F3BC3' -or
-              (Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'Unexpected OpenVPN installer.' }
-          # Administrative extraction only. Do not install drivers or services.
-          $p = Start-Process msiexec.exe -ArgumentList @('/a', $msi, '/qn', "TARGETDIR=$stage") -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "OpenVPN extraction failed ($($p.ExitCode))." }
-          $binary = @(Get-ChildItem $stage -Recurse -Filter 'openvpn.exe' -File)
-          if ($binary.Count -ne 1) { throw 'Expected one verified OpenVPN binary.' }
-          dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release --no-build -- --openvpn-loopback $binary[0].FullName
-          if ($LASTEXITCODE -ne 0) { throw 'OpenVPN TLS session failed.' }
       - name: Publish standalone Windows x64 executable
         shell: pwsh
         run: |

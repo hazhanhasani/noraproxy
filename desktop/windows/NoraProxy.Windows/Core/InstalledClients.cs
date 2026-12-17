@@ -80,6 +80,8 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     private volatile bool online;
     private volatile bool authFailed;
     private volatile bool tlsFailed;
+    internal string Diagnostic => phase;
+    private volatile string phase = "starting";
     private bool launched;
 
     public Task StartAsync(CancellationToken cancellation)
@@ -127,6 +129,16 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
 
     internal void ObserveLine(string line)
     {
+        // Fixed categories only. Do not retain native messages, argument values or certificate subjects.
+        if (line.Contains("Options error", StringComparison.OrdinalIgnoreCase)) phase = "configuration";
+        else if (line.Contains("OpenSSL:", StringComparison.Ordinal)) phase = "crypto";
+        else if (line.Contains("TCP connection established", StringComparison.Ordinal)) phase = "transport";
+        else if (line.Contains("TAP-Windows", StringComparison.Ordinal)) phase = "driver";
+        else if (line.Contains("VERIFY OK:", StringComparison.Ordinal)) phase = "certificate";
+        else if (line.Contains("Peer Connection Initiated", StringComparison.Ordinal)) phase = "peer";
+        else if (line.Contains("TLS Error:", StringComparison.Ordinal)) phase = "tls";
+        else if (line.Contains("socket bind failed", StringComparison.Ordinal)) phase = "bind";
+        else if (line.Contains("Cannot load", StringComparison.Ordinal)) phase = "key-load";
         if (line.Contains("AUTH_FAILED", StringComparison.Ordinal)) authFailed = true;
         if (line.Contains("VERIFY ERROR:", StringComparison.Ordinal)) tlsFailed = true;
         if (line.Contains("SIGUSR1", StringComparison.Ordinal) ||
@@ -136,7 +148,7 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
             line.Contains("Connection reset", StringComparison.Ordinal) ||
             line.Contains("TLS Error:", StringComparison.Ordinal)) online = false;
         // A server message or a partial initialization with route errors is not a connection.
-        else if (line == "Initialization Sequence Completed") online = true;
+        else if (line == "Initialization Sequence Completed") { online = true; phase = "initialized"; }
     }
 
     internal bool IsInitialized => online && !authFailed && !tlsFailed;

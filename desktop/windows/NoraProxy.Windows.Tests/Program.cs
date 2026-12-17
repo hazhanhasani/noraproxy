@@ -6,6 +6,11 @@ if (args is ["--xray-owner-smoke", string testDirectory])
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
     return;
 }
+if (args is ["--wireguard-loopback"])
+{
+    await WindowsWireGuardLoopback.RunAsync();
+    return;
+}
 if (args is ["--openvpn-loopback", string binary])
 {
     await WindowsOpenVpnLoopback.RunAsync(binary);
