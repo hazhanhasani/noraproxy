@@ -42,11 +42,12 @@ internal static partial class WindowsXrayProfile
         string security = Option("security", trojan ? "tls" : ""), transport = Option("type", "tcp");
         if (Option("encryption", "none") != "none" || security is not ("tls" or "reality") ||
             (trojan && security != "tls") ||
-            transport is not ("tcp" or "raw" or "ws") || (transport == "ws" && security == "reality"))
+            transport is not ("tcp" or "raw" or "ws" or "grpc") ||
+            ((transport is "ws" or "grpc") && security == "reality"))
             throw Invalid();
-        bool ws = transport == "ws";
+        bool ws = transport == "ws", grpc = transport == "grpc";
         string flow = Option("flow");
-        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || trojan)) throw Invalid();
+        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || grpc || trojan)) throw Invalid();
 
         string sni = Option("sni", security == "tls" ? uri.IdnHost : "");
         if (!Host(sni)) throw Invalid();
@@ -72,13 +73,13 @@ internal static partial class WindowsXrayProfile
             if (alpn.Length != 0)
             {
                 var values = alpn.Split(',');
-                if (values.Any(x => x is not ("h2" or "http/1.1"))) throw Invalid();
+                if (values.Any(x => x is not ("h2" or "http/1.1")) || (grpc && !values.Contains("h2"))) throw Invalid();
                 securityConfig["alpn"] = JsonSerializer.SerializeToNode(values);
             }
         }
 
         var stream = new JsonObject {
-            ["network"] = ws ? "ws" : "raw", ["security"] = security,
+            ["network"] = ws ? "ws" : grpc ? "grpc" : "raw", ["security"] = security,
             [security + "Settings"] = securityConfig
         };
         if (ws)
@@ -89,6 +90,16 @@ internal static partial class WindowsXrayProfile
             var settings = new JsonObject { ["path"] = path };
             if (host.Length > 0) settings["host"] = host;
             stream["wsSettings"] = settings;
+        }
+        if (grpc)
+        {
+            var service = Option("serviceName");
+            if (service.Length is < 1 or > 128 ||
+                service.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
+                throw Invalid();
+            var mode = Option("mode", "gun");
+            if (mode is not ("gun" or "multi")) throw Invalid();
+            stream["grpcSettings"] = new JsonObject { ["serviceName"] = service, ["multiMode"] = mode == "multi" };
         }
         if (query.Count != 0) throw Invalid();
 
