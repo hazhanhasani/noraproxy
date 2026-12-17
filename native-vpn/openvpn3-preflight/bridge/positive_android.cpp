@@ -64,12 +64,18 @@ static int udpFailure(int fd, const char *phase, int result) {
     return result;
 }
 static int nonceExchange(JNIEnv *env, jobject owner, jmethodID bindNetwork, const std::string &nonce) {
-    int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
-    if (fd < 0) return udpFailure(fd, "SOCKET", 21);
-    if (env->CallBooleanMethod(owner, bindNetwork, fd) != JNI_TRUE || env->ExceptionCheck()) {
+    int fd = -1;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
+        if (fd < 0) return udpFailure(fd, "SOCKET", 21);
+        const jint bound = env->CallIntMethod(owner, bindNetwork, fd);
+        if (bound == 1 && !env->ExceptionCheck()) break;
         ::close(fd);
-        return 27;
+        fd = -1;
+        if (bound != -1 || env->ExceptionCheck()) return 27;
+        if (attempt < 2) std::this_thread::sleep_for(std::chrono::milliseconds(250 * (attempt + 1)));
     }
+    if (fd < 0) return 27;
     timeval wait{5,0};
     sockaddr_in peer{};
     peer.sin_family = AF_INET;
@@ -87,6 +93,17 @@ static int nonceExchange(JNIEnv *env, jobject owner, jmethodID bindNetwork, cons
         return udpFailure(fd, "TIMEOUT_CONFIG", 23);
     if (::connect(fd, reinterpret_cast<sockaddr *>(&peer), sizeof(peer)) != 0)
         return udpFailure(fd, "CONNECT", 29);
+    sockaddr_in selected{};
+    socklen_t selectedSize = sizeof(selected);
+    if (::getsockname(fd, reinterpret_cast<sockaddr *>(&selected), &selectedSize) != 0)
+        return udpFailure(fd, "SOURCE_INSPECT", 32);
+    if (selectedSize != sizeof(selected) || selected.sin_family != AF_INET ||
+        selected.sin_addr.s_addr != local.sin_addr.s_addr || selected.sin_port == 0) {
+        ::close(fd);
+        return 33;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_UDP_SOCKET_SOURCE_2_PORT_%u",
+                        static_cast<unsigned>(ntohs(selected.sin_port)));
     const auto sent = ::send(fd, nonce.data(), nonce.size(), 0);
     if (sent < 0) return udpFailure(fd, "SEND", 30);
     if (sent != static_cast<ssize_t>(nonce.size())) { ::close(fd); return 31; }
@@ -103,7 +120,7 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     auto type = env->GetObjectClass(owner);
     auto protect = env->GetMethodID(type, "protectForProbe", "(IJ)Z");
     auto establish = env->GetMethodID(type, "establishForLocal", "(Ljava/lang/String;I)I");
-    auto bindNetwork = env->GetMethodID(type, "bindLocalSocket", "(I)Z");
+    auto bindNetwork = env->GetMethodID(type, "bindLocalSocket", "(I)I");
     if (!protect || !establish || !bindNetwork || env->ExceptionCheck()) return 12;
     auto global = env->NewGlobalRef(owner);
     JavaVM *vm = nullptr;
