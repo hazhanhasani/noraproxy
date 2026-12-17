@@ -24,7 +24,8 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="FontFamily" Value="{StaticResource NoraFont}"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Margin" Value="2"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="MinHeight" Value="40"/>
       <Setter Property="Template">
         <Setter.Value>

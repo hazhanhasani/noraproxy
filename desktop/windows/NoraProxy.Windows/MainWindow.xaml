@@ -199,13 +199,18 @@
           <UniformGrid Columns="3" Margin="0,0,0,8" AutomationProperties.Name="دسته‌بندی لوکیشن">
             <RadioButton x:Name="LocationAllSection" GroupName="LocationSection" Tag="all" Content="همه" IsChecked="True"
                          Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
-            <RadioButton GroupName="LocationSection" Tag="favorites" Content="علاقه‌مندی‌ها"
+            <RadioButton GroupName="LocationSection" Tag="favorites" Content="علاقه‌مندی"
                          Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationSection" Tag="recent" Content="اخیر"
                          Checked="LocationSection_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
 
-          <UniformGrid Columns="3" Margin="0,0,0,12" AutomationProperties.Name="فیلتر نوع پروتکل">
+          <Expander x:Name="ProtocolPicker" Margin="0,0,0,8" Padding="6"
+                    Foreground="{DynamicResource TextBrush}" Background="{DynamicResource SurfaceBrush}">
+            <Expander.Header>
+              <TextBlock x:Name="ProtocolSummary" Text="نوع اتصال · همهٔ پروتکل‌ها" FontSize="13" Margin="8,3"/>
+            </Expander.Header>
+          <UniformGrid Columns="3" Margin="0,6,0,2" AutomationProperties.Name="فیلتر نوع پروتکل">
             <RadioButton x:Name="LocationAllProtocols" GroupName="LocationProtocol" Tag="" Content="همه" IsChecked="True"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationProtocol" Tag="supported" Content="سازگار"
@@ -219,6 +224,7 @@
             <RadioButton GroupName="LocationProtocol" Tag="wireguard" Content="WireGuard"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
+          </Expander>
           <DockPanel Margin="0,0,0,8" LastChildFill="True">
             <Button x:Name="ClearLocationFilters" DockPanel.Dock="Left" Click="ClearLocationFilters_Click"
                     Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
@@ -339,6 +345,14 @@
             </TextBlock>
           </Grid>
 
+          <UniformGrid x:Name="ConfigSources" Columns="3" Visibility="Collapsed" Margin="0,0,0,7">
+            <RadioButton x:Name="AllSources" GroupName="ConfigSource" Tag="all" Content="همه" IsChecked="True"
+                         Checked="ConfigSource_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="ConfigSource" Tag="local" Content="محلی"
+                         Checked="ConfigSource_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+            <RadioButton GroupName="ConfigSource" Tag="remote" Content="از اشتراک"
+                         Checked="ConfigSource_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
+          </UniformGrid>
           <TextBlock x:Name="SubscriptionFeedback" Style="{StaticResource MutedStyle}" Margin="0,0,0,7"/>
 
         </StackPanel>

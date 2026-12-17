@@ -45,6 +45,7 @@ class WindowsNavigationParityTest(unittest.TestCase):
         for group, expected, handler in [
             ("LocationSection", {"all", "favorites", "recent"}, "LocationSection_Checked"),
             ("LocationProtocol", {"", "supported", "xray", "ssh", "openvpn", "wireguard"}, "LocationProtocol_Checked"),
+            ("ConfigSource", {"all", "local", "remote"}, "ConfigSource_Checked"),
             ("SubscriptionSection", {"subscriptions", "configs"}, "SubscriptionSection_Checked"),
         ]:
             buttons = [b for b in root.iter(ns + "RadioButton") if b.get("GroupName") == group]

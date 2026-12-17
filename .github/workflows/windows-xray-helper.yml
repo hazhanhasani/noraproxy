@@ -5,7 +5,7 @@ on:
     branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
     paths:
       - 'desktop/windows/xray-helper/**'
-      - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
@@ -15,7 +15,7 @@ on:
   pull_request:
     paths:
       - 'desktop/windows/xray-helper/**'
-      - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
+      - 'desktop/windows/NoraProxy.Windows/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'

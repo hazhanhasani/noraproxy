@@ -264,19 +264,29 @@ public partial class MainWindow : Window
 
     private void SubscriptionFilter_Changed(object sender, TextChangedEventArgs e) => RefreshSubscriptions();
 
+    private string _configSource = "all";
+
+    private void ConfigSource_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string source }) _configSource = source;
+        RefreshSubscriptions();
+    }
+
     private void RefreshSubscriptions()
     {
         if (SubscriptionEntries is null || SubscriptionEmpty is null || GroupCounter is null) return;
         var search = SubscriptionSearch?.Text.Trim() ?? "";
         bool configs = _subscriptionSection == "configs";
+        ConfigSources.Visibility = configs ? Visibility.Visible : Visibility.Collapsed;
         var visible = Entries.Where(entry =>
+            (!configs || _configSource == "all" || entry.SourceSubscriptionId.HasValue == (_configSource == "remote")) &&
             (configs ? entry.Kind != "subscription" : entry.Kind == "subscription") &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
              entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
         SubscriptionEntries.ItemsSource = visible;
         GroupCounter.Text = PersianCount(visible.Length) + (configs ? " کانفیگ" : " اشتراک");
         SubscriptionEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SubscriptionEmpty.Text = search.Length > 0 ? "موردی با این جست‌وجو پیدا نشد." : configs
+        SubscriptionEmpty.Text = configs && _configSource != "all" ? "کانفیگی با این فیلتر پیدا نشد." : search.Length > 0 ? "موردی با این جست‌وجو پیدا نشد." : configs
             ? "هنوز کانفیگی اضافه نشده. با «افزودن»، کانفیگ یا فایل را وارد کنید."
             : "هنوز اشتراکی اضافه نشده. با «افزودن»، لینک اشتراک را وارد کنید.";
     }
@@ -298,6 +308,7 @@ public partial class MainWindow : Window
             _store.Save(updated); // Disk commit FIRST; never claim an unsaved import.
             foreach (var item in newItems) Entries.Add(item);
             (newItems.All(item => item.Kind != "subscription") ? SubscriptionConfigs : SubscriptionLinks).IsChecked = true;
+            AllSources.IsChecked = true;
             SubscriptionSearch.Clear();
             CloseImportDialog();
             SubscriptionFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
@@ -468,6 +479,9 @@ public partial class MainWindow : Window
     private void LocationProtocol_Checked(object sender, RoutedEventArgs e)
     {
         _locationProtocol = (sender as RadioButton)?.Tag as string;
+        if (ProtocolSummary != null && sender is RadioButton button)
+            ProtocolSummary.Text = "نوع اتصال · " + (string.IsNullOrEmpty(_locationProtocol) ? "همهٔ پروتکل‌ها" : button.Content);
+        if (ProtocolPicker != null) ProtocolPicker.IsExpanded = false;
         RefreshLocations();
     }
 
@@ -486,7 +500,9 @@ public partial class MainWindow : Window
             (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
             (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase)));
+             entry.Kind.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+             LocationCountry.Identify(entry.DisplayName)?.Name.Contains(search, StringComparison.OrdinalIgnoreCase) == true));
+
         if (_locationSection == "recent") matches = matches.OrderBy(e => recentOrder[e.Id]);
         var cards = matches.Select(entry => new LocationCard(entry,
             _selected?.Id == entry.Id, _favoriteLocations.Contains(entry.Id))).ToArray();
