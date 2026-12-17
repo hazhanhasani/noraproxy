@@ -15,6 +15,12 @@
 > [**دانلود بستهٔ جامع امضاشدهٔ ۰٫۲٫۴۴**](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk) · [بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk.sha256) · [انتخاب بستهٔ کوچک‌تر برای پردازندهٔ دستگاه](https://hazhanhasani.github.io/noraproxy/#download)<br>
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
 
+## دانلود ویندوز
+
+[**دانلود نصاب پیش‌نمایش ویندوز ۰٫۲٫۱ (x64)**](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe) · [SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe.sha256) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.1)
+
+این نسخهٔ پیش‌نمایش بدون امضای کد است و جدا از انتشار رسمی اندروید عرضه می‌شود. اتصال Xray ویندوز هنوز در این نسخه فعال نیست.
+
 ## شروع سریع
 
 1. **نصب کن.** فایل APK رسمی رو بگیر و باز کن. اگر اندروید اجازهٔ نصب از این منبع رو خواست، فقط برای همون نصب فعالش کن.
