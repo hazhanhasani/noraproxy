@@ -41,10 +41,16 @@ jobs:
           set -euxo pipefail
           c++ -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff"
           timeout 10s "$RUNNER_TEMP/nora-tun-handoff"
+      - name: Set up Android SDK and pinned NDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'ndk;27.2.12479018'
       - name: Cross-link the same ownership proof for Android ARM64
         run: |
           set -euxo pipefail
-          sdkmanager 'ndk;27.2.12479018'
           toolchain="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$toolchain/aarch64-linux-android24-clang++"
           "$toolchain/aarch64-linux-android24-clang++" -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff-android"
           "$toolchain/llvm-readelf" -h "$RUNNER_TEMP/nora-tun-handoff-android" | grep -F 'AArch64'
