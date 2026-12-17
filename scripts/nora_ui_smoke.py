@@ -23,6 +23,8 @@ def adb(*args, binary=False):
         try:
             data = subprocess.check_output([*prefix, *args], timeout=70, stderr=subprocess.PIPE)
             break
+        except subprocess.TimeoutExpired:
+            raise AssertionError("Android command timeout during " + args[0]) from None
         except subprocess.CalledProcessError as error:
             # Never log a dumpsys payload or a profile passed to am. Replay reads only.
             if not read_only or attempt == 2 or (error.returncode != 255 and b"offline" not in error.stderr):
@@ -320,15 +322,16 @@ def run():
     native_documents_check()
 
 
-try:
-    run()
-except Exception:
-    capture("diagnostic")
-    # Keep exception class and source locations only, without SDK messages or settings.
-    crash = adb("logcat", "-d", "-b", "crash", "-t", "100")
-    for line in crash.splitlines():
-        if "AndroidRuntime" in line:
-            match = re.search(r"(?:[a-zA-Z0-9_$.]+(?:Exception|Error)\b|at com\.v2ray\.ang\.[^ ]+)", line)
-            if match:
-                print(match[0][:220])
-    raise
+if __name__ == '__main__':
+    try:
+        run()
+    except Exception:
+        capture("diagnostic")
+        # Keep exception class and source locations only, without SDK messages or settings.
+        crash = adb("logcat", "-d", "-b", "crash", "-t", "100")
+        for line in crash.splitlines():
+            if "AndroidRuntime" in line:
+                match = re.search(r"(?:[a-zA-Z0-9_$.]+(?:Exception|Error)\b|at com\.v2ray\.ang\.[^ ]+)", line)
+                if match:
+                    print(match[0][:220])
+        raise
