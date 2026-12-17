@@ -97,6 +97,14 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn("safeGithubAsset", self.js)
         self.assertNotIn("eval(", self.js)
 
+    def test_separate_public_windows_installer(self):
+        installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe"
+        self.assertIn("windows-download", self.parser.ids)
+        self.assertIn("windows-installer", self.parser.ids)
+        self.assertIn("#windows-download", self.parser.links)
+        self.assertIn(installer, self.parser.links)
+        self.assertIn(installer + ".sha256", self.parser.links)
+
     def test_mobile_responsiveness_and_reduced_motion(self):
         self.assertIn("prefers-reduced-motion", self.css)
         self.assertIn("max-width: 640px", self.css)
