@@ -15,3 +15,8 @@ then statically links it into the actual OpenVPN 3 arm64/API 24 offline evaluati
 executable. The runner checks the ELF architecture and OpenVPN profile evaluator
 symbol. Compression is not enabled in this experimental Android build.
 This binary is not distributed, invoked on a device, wired to JNI, or included in the APK.
+
+The CI-only JNI bridge exports precisely one entry point for fixed synthetic profile
+evaluation. Host JVM calls it directly; the Android ARM64 shared library is
+cross-linked and inspected for that export only. It is not run on an Android device
+and is not bundled into the application.
