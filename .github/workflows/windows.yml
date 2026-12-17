@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_windows_preview:
-        description: Sign and publish the tested Windows preview
+        description: Sign and publish the desktop-only preview (no bundled Xray runtime)
         required: false
         default: false
         type: boolean
@@ -239,9 +239,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.2-win-x64.exe'
           $installedDir = Join-Path $env:LOCALAPPDATA 'Programs\NoraProxy'
+          # This installer is desktop-only; do not stage a privileged runtime.
+          $protectedRuntime = Join-Path $env:ProgramFiles 'NoraProxy\TunnelRuntime'
+          if (Test-Path -LiteralPath $protectedRuntime) { throw 'Installer smoke test needs a clean runtime baseline.' }
           $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Setup returned $($install.ExitCode)" }
           if (!(Test-Path (Join-Path $installedDir 'NoraProxy.exe'))) { throw 'Installed EXE missing.' }
+          if (Test-Path -LiteralPath $protectedRuntime) { throw 'Per-user setup unexpectedly installed a privileged runtime.' }
+          $unexpected = @(Get-ChildItem -LiteralPath $installedDir -Recurse -File |
+            Where-Object { $_.Name -match '(?i)(wintun\.dll|xray.*\.exe|.*broker.*\.exe)$' })
+          if ($unexpected.Count -ne 0) { throw 'Privileged Xray payload must not be staged in the per-user installation.' }
+          'Package scope: per-user desktop preview; protected Xray runtime NOT included or tested by this setup.' |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           $app = Join-Path $installedDir 'NoraProxy.exe'
           $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
           $link = Join-Path $desktop 'NoraProxy.lnk'
