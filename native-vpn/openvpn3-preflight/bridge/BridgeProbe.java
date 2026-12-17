@@ -1,5 +1,6 @@
 package nora.bridgeqa;
 import android.app.Activity;
+import com.v2ray.ang.ui.main.ProductionTunFixture;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -76,6 +77,7 @@ public final class BridgeProbe extends Activity {
     public static final class ProbeService extends VpnService {
         private volatile long sessionToken;
         private int protectAttempts;
+        private volatile ProductionTunFixture productionTun;
         public final class Local extends Binder { ProbeService owner() { return ProbeService.this; } }
         public IBinder onBind(Intent intent) {
             if ("nora.bridgeqa.CI".equals(intent.getAction())) return new Local();
@@ -84,15 +86,15 @@ public final class BridgeProbe extends Activity {
         public boolean protectForProbe(int fd, long token) {
             if (fd < 0 || token == 0 || sessionToken != token) return false;
             protectAttempts++;
-            return protect(fd);
+            ProductionTunFixture fixture = productionTun;
+            return fixture == null ? protect(fd) : fixture.protect(fd);
         }
         public int establishForLocal(String ip, int prefix) {
             if (sessionToken != 41 || !"198.18.96.2".equals(ip) || prefix != 24) return -1;
-            try (ParcelFileDescriptor tun = new Builder().setSession("Nora local TLS fixture")
-                    .addAddress(ip, prefix).addRoute("198.18.96.1", 32)
-                    .addAllowedApplication(getPackageName()).establish()) {
-                return tun == null ? -1 : tun.detachFd();
-            } catch (Exception ex) { return -1; }
+            ProductionTunFixture fixture = productionTun;
+            if (fixture == null) return -1;
+            try { return fixture.establish(ip, prefix); }
+            catch (Exception ex) { return -1; }
         }
         public boolean bindLocalSocket(int fd) {
             if (sessionToken != 41 || fd < 0) return false;
@@ -153,13 +155,19 @@ public final class BridgeProbe extends Activity {
             try {
                 System.loadLibrary("nora-openvpn3-vpn-probe");
                 sessionToken = 41;
+                productionTun = new ProductionTunFixture(this);
                 int result = verifyLocal(this, fixture("ca.crt"), fixture("client.crt"),
                     fixture("client.key"), fixture("nonce"));
                 if (result == 0) Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
                 else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
             } catch (Exception | LinkageError unexpected) {
                 Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
-            } finally { sessionToken = 0; }
+            } finally {
+                sessionToken = 0;
+                ProductionTunFixture fixture = productionTun;
+                if (fixture != null) fixture.close();
+                productionTun = null;
+            }
         }
         void runProbe() {
             Log.i(TAG, "BRIDGE_STAGE_WORKER_ENTER");
