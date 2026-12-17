@@ -7,6 +7,48 @@ class NoraSmartEngineTest {
     private fun node(guid: String, country: String, ping: Long) =
         NoraNode(guid, country, country, "🌐", ping)
 
+    @Test fun handoverDoesNotReportLossWhenReplacementCapabilitiesArrive() {
+        val changes = mutableListOf<Pair<String?, String?>>()
+        val tracker = NoraNetworkTracker<String> { old, new -> changes.add(old to new) }
+        tracker.available("wifi-id")
+        tracker.capabilities("wifi-id", "wifi", validated = true)
+        tracker.available("mobile-id")
+        tracker.lost("wifi-id")
+        assertTrue(tracker.lossPending)
+        tracker.capabilities("mobile-id", "cellular", validated = true)
+        tracker.settleLoss()
+        assertFalse(tracker.lossPending)
+        assertEquals(listOf(null to "wifi", "wifi" to "cellular"), changes)
+    }
+
+    @Test fun staleCapabilitiesCannotUndoTrueLossAndItIsReportedOnlyOnce() {
+        val changes = mutableListOf<Pair<String?, String?>>()
+        val tracker = NoraNetworkTracker<String> { old, new -> changes.add(old to new) }
+        tracker.available("wifi-id")
+        tracker.capabilities("wifi-id", "wifi", validated = true)
+        tracker.lost("wifi-id")
+        tracker.capabilities("wifi-id", "wifi", validated = true)
+        assertTrue(tracker.lossPending)
+        tracker.settleLoss()
+        tracker.settleLoss()
+        assertEquals(listOf(null to "wifi", "wifi" to null), changes)
+    }
+
+    @Test fun unrelatedLossDoesNotReplaceActiveWifiAndResetDiscardsPendingLoss() {
+        val changes = mutableListOf<Pair<String?, String?>>()
+        val tracker = NoraNetworkTracker<String> { old, new -> changes.add(old to new) }
+        tracker.available("wifi-id")
+        tracker.capabilities("wifi-id", "wifi", validated = true)
+        tracker.available("mobile-id")
+        tracker.capabilities("mobile-id", "cellular", validated = true)
+        tracker.lost("mobile-id")
+        assertFalse(tracker.lossPending)
+        tracker.lost("wifi-id")
+        tracker.reset()
+        tracker.settleLoss()
+        assertEquals(listOf(null to "wifi"), changes)
+    }
+
     @Test fun selectsLowestMeasuredLatencyWithoutUnknowns() {
         val smart = NoraSmartEngine()
         assertEquals("fast", smart.bestRoute(listOf(
