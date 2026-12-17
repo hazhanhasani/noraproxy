@@ -20,7 +20,7 @@ import android.util.Log;
 public final class BridgeProbe extends Activity {
     private static final String TAG = "NoraVPNBridge";
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
-    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce);
+    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting);
     private boolean bound;
     private boolean awaitingConsent;
     private final ServiceConnection connection = new ServiceConnection() {
@@ -28,8 +28,9 @@ public final class BridgeProbe extends Activity {
             Log.i(TAG, "BRIDGE_STAGE_SERVICE_CONNECTED");
             ProbeService service = ((ProbeService.Local) binder).owner();
             boolean local = getIntent().getBooleanExtra("local_fixture", false);
+            boolean cancel = getIntent().getBooleanExtra("cancel_connecting", false);
             new Thread(() -> {
-                if (local) service.runLocal(); else service.runProbe();
+                if (local) service.runLocal(cancel); else service.runProbe();
                 runOnUiThread(() -> finish());
             }, local ? "nora-local-fixture" : "nora-boundary-fixture").start();
         }
@@ -215,18 +216,18 @@ public final class BridgeProbe extends Activity {
                 return false;
             }
         }
-        void runLocal() {
+        void runLocal(boolean cancelWhileConnecting) {
             try {
                 System.loadLibrary("nora-openvpn3-vpn-probe");
                 sessionToken = 41;
                 productionTun = new ProductionTunFixture(this);
                 String ca = fixture("ca.crt"), cert = fixture("client.crt");
                 String key = fixture("client.key"), nonce = fixture("nonce");
-                int result = productionTun.run(() -> verifyLocal(this, ca, cert, key, nonce));
+                int result = productionTun.run(() -> verifyLocal(this, ca, cert, key, nonce, cancelWhileConnecting));
                 if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
                 if (result == 0) {
                     Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
-                    Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
+                    Log.i(TAG, cancelWhileConnecting ? "LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS" : "LOCAL_OPENVPN_DATA_PASS");
                 }
                 else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
             } catch (Exception | LinkageError unexpected) {
