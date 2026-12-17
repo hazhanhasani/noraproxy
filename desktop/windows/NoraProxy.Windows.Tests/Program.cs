@@ -154,6 +154,20 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+Assert(RouteLatency.Endpoint(protocol)?.Port == 443 && RouteLatency.Endpoint(sshEntry)?.Port == 2222, "TCP profile port");
+Assert(RouteLatency.Endpoint(open) is null && RouteLatency.Endpoint(native) is null, "UDP measured as TCP");
+Assert(RouteLatency.Endpoint(SubscriptionImport.Parse(inline.Replace("1194 udp", "443 tcp-client")).Single())?.Port == 443, "OpenVPN TCP measurement");
+var remoteGroup = Guid.NewGuid();
+foreach (var raw in new[] { wg, inline, ssh.Split('&')[0] })
+{
+    var imported = SubscriptionFormats.Parse(raw).Single() with { SourceSubscriptionId = remoteGroup };
+    Assert(imported.CanTunnel, "Validated subscription profile rejected");
+    Assert(!(imported with { Value = raw + "\nup unsafe" }).CanTunnel, "Invalid subscription profile selectable");
+}
+Assert(!(sshEntry with { SourceSubscriptionId = remoteGroup }).CanTunnel, "Remote subscription requested forwarding");
+var mixedNative = SubscriptionFormats.Parse("wg://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(wg)) +
+    "\nopenvpn://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(inline)));
+Assert(mixedNative.Count == 2 && mixedNative.All(e => e.CanTunnel), "Mixed protocol subscription failed");
 var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
 Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
     !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&

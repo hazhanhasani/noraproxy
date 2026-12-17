@@ -8,6 +8,48 @@ namespace NoraProxy.Windows;
 
 public partial class MainWindow
 {
+    private readonly Dictionary<Guid, int> _latencies = [];
+    private CancellationTokenSource? _measuring;
+
+    private async void MeasureRoutes_Click(object sender, RoutedEventArgs e)
+    {
+        if (_measuring != null) { _measuring.Cancel(); return; }
+        if (!CanChangeProfile()) return;
+        var entries = LocationEntries.Items.OfType<LocationCard>()
+            .Select(card => (card.Entry, Target: RouteLatency.Endpoint(card.Entry)))
+            .Where(item => item.Target != null).Take(20).ToArray();
+        if (entries.Length == 0) { QualityStatus.Text = "در این فهرست مسیر TCP قابل سنجش وجود ندارد."; return; }
+        if (MessageBox.Show(this, "برای سنجش تأخیر، اتصال کوتاه TCP به حداکثر ۲۰ سرور عمومی این فهرست برقرار می‌شود. اطلاعات ورود ارسال نمی‌شود. سریع‌ترین پاسخ انتخاب می‌شود و اتصال VPN با خودتان است.",
+            "انتخاب سریع", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_subscriptionLifetime.Token);
+        _measuring = cancel;
+        MeasureRoutes.Content = "لغو سنجش";
+        QualityStatus.Text = "در حال سنجش زمان پاسخ TCP";
+        _latencies.Clear();
+        try
+        {
+            foreach (var group in entries.Chunk(4))
+            {
+                var results = await Task.WhenAll(group.Select(async item =>
+                    (item.Entry, Ms: await RouteLatency.MeasureAsync(item.Target!, cancel.Token))));
+                cancel.Token.ThrowIfCancellationRequested();
+                foreach (var result in results)
+                    if (result.Ms is int ms && Entries.Contains(result.Entry)) _latencies[result.Entry.Id] = ms;
+            }
+            var best = LocationEntries.Items.OfType<LocationCard>().Select(card => card.Entry)
+                .Where(entry => _latencies.ContainsKey(entry.Id)).MinBy(entry => _latencies[entry.Id]);
+            if (best != null && _session == null)
+            {
+                SelectProfile(best);
+                QualityStatus.Text = "سریع‌ترین پاسخ انتخاب شد · " + PersianCount(_latencies[best.Id]) + " میلی‌ثانیه";
+            }
+            else QualityStatus.Text = "مسیری برای انتخاب پیدا نشد.";
+        }
+        catch (OperationCanceledException) { QualityStatus.Text = "سنجش لغو شد."; }
+        catch (Exception) { QualityStatus.Text = "سنجش مسیرها انجام نشد."; }
+        finally { _measuring = null; MeasureRoutes.Content = "پینگ و انتخاب سریع"; RefreshLocations(); }
+    }
+
     private string _locationSection = "all";
     private string _subscriptionSection = "subscriptions";
     private readonly HashSet<Guid> _favoriteLocations = [];
@@ -16,7 +58,7 @@ public partial class MainWindow
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "locations-ui.json");
 
     private sealed record LocationPreferences(Guid[] Favorites, Guid[] Recent);
-    private sealed record LocationCard(SubscriptionEntry Entry, bool IsSelected, bool IsFavorite)
+    private sealed record LocationCard(SubscriptionEntry Entry, bool IsSelected, bool IsFavorite, int Latency)
     {
         private LocationCountry? Country { get; } = LocationCountry.Identify(Entry.DisplayName);
         public System.Windows.Media.ImageSource? Flag => Country is { } country ? CountryFlagArt.Load(country.Code) : null;
@@ -28,6 +70,7 @@ public partial class MainWindow
             {
                 var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel
                     ? "مسیر ذخیره‌شده" : "تنظیمات این مسیر در ویندوز پشتیبانی نمی‌شود";
+                if (Latency > 0) status = PersianCount(Latency) + " میلی‌ثانیه · " + status;
                 return Country is { } country ? country.Name + " · " + status : status;
             }
         }

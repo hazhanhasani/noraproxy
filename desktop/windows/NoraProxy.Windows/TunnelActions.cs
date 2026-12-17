@@ -104,6 +104,7 @@ public partial class MainWindow
         if (warning == null || MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
             MessageBoxImage.Warning) != MessageBoxResult.OK) return;
         using var session = new CancellationTokenSource();
+        _measuring?.Cancel();
         _session = session;
         Present("در حال اتصال", entry.DisplayName);
         try

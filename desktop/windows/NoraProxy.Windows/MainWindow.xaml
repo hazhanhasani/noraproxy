@@ -230,6 +230,12 @@
                     Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
             <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
           </DockPanel>
+          <DockPanel Margin="0,0,0,8">
+            <Button x:Name="MeasureRoutes" DockPanel.Dock="Left" Click="MeasureRoutes_Click"
+                    Content="پینگ و انتخاب سریع" Style="{StaticResource FlatLinkStyle}"/>
+            <TextBlock x:Name="QualityStatus" Text="کیفیت سرورهای TCP" TextWrapping="Wrap"
+                       Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
                      Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">

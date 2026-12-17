@@ -47,11 +47,47 @@ internal static partial class WindowsXrayProfile
     internal static string BuildTun(string shareLink)
     {
         if (shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
+        if (shareLink.StartsWith("hy2://", StringComparison.OrdinalIgnoreCase) ||
+            shareLink.StartsWith("hysteria2://", StringComparison.OrdinalIgnoreCase))
+            return BuildConfig(Hysteria(shareLink));
         if (shareLink.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
             return BuildConfig(BuildVMess(shareLink[8..]));
         if (shareLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
             return BuildConfig(BuildShadowsocks(shareLink[5..]));
         return BuildConfig(BuildTlsOutbound(shareLink));
+    }
+
+    private static JsonObject Hysteria(string share)
+    {
+        if (!Uri.TryCreate(share, UriKind.Absolute, out var uri) || uri.Port is < 1 or > 65535 ||
+            !Host(uri.IdnHost.Trim('[', ']')) || uri.AbsolutePath is not ("" or "/")) throw Invalid();
+        var auth = Secret(Uri.UnescapeDataString(uri.UserInfo));
+        var sni = uri.IdnHost.Trim('[', ']');
+        var seen = new HashSet<string>();
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length != 2 || !seen.Add(parts[0])) throw Invalid();
+            string v = Uri.UnescapeDataString(parts[1]);
+            switch (parts[0])
+            {
+                case "sni" when Host(v): sni = v; break;
+                case "security" when v == "tls":
+                case "type" when v == "hysteria":
+                case "alpn" when v == "h3":
+                case "insecure" when v is "0" or "false": break;
+                default: throw Invalid();
+            }
+        }
+        return JsonSerializer.SerializeToNode(new {
+            tag = "vpn", protocol = "hysteria",
+            settings = new { version = 2, address = uri.IdnHost.Trim('[', ']'), port = uri.Port },
+            streamSettings = new {
+                network = "hysteria", security = "tls",
+                hysteriaSettings = new { version = 2, auth },
+                tlsSettings = new { serverName = sni, alpn = new[] { "h3" } }
+            }
+        })!.AsObject();
     }
 
     private static JsonObject BuildTlsOutbound(string shareLink)

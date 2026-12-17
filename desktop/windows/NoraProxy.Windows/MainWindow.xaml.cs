@@ -496,7 +496,7 @@ public partial class MainWindow : Window
         var matches = Entries.Where(entry => entry.Kind != "subscription" &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind ||
              (kind == "supported" && entry.CanTunnel) ||
-             (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess")) &&
+             (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess" or "hysteria2" or "hy2")) &&
             (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
             (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -505,7 +505,7 @@ public partial class MainWindow : Window
 
         if (_locationSection == "recent") matches = matches.OrderBy(e => recentOrder[e.Id]);
         var cards = matches.Select(entry => new LocationCard(entry,
-            _selected?.Id == entry.Id, _favoriteLocations.Contains(entry.Id))).ToArray();
+            _selected?.Id == entry.Id, _favoriteLocations.Contains(entry.Id), _latencies.GetValueOrDefault(entry.Id))).ToArray();
         LocationEntries.ItemsSource = cards;
         LocationCounter.Text = PersianCount(cards.Length) + " لوکیشن";
         LocationEmpty.Text = (search.Length > 0 || !string.IsNullOrEmpty(kind)) ? "با این فیلترها مسیری پیدا نشد." :

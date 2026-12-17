@@ -27,7 +27,7 @@ internal static class WindowsTunnel
     private static IVpnEngine CreateEngine(SubscriptionEntry entry)
     {
         return entry.Kind switch {
-            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
+            "vless" or "vmess" or "trojan" or "ss" or "hysteria2" or "hy2" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
             "ssh" => new WindowsSshVpn(entry.Value),
             "openvpn" => new WindowsOpenVpn(entry.Value),
             "wireguard" => new WindowsWireGuard(entry.Value),

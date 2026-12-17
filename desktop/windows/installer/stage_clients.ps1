@@ -29,8 +29,28 @@ function Get-UniqueFile([string]$Root,[string]$Name) {
 foreach ($name in 'openvpn.exe','tapctl.exe') { Copy-Item (Get-UniqueFile $ov $name) $ovBin }
 foreach ($name in 'wireguard.exe','wg.exe') { Copy-Item (Get-UniqueFile $wg $name) $wgBin }
 Copy-Item (Join-Path (Split-Path (Get-UniqueFile $ov 'openvpn.exe')) '*.dll') $ovBin
-$inf = Get-UniqueFile $ov 'OemVista.inf'
-Copy-Item (Join-Path (Split-Path $inf) '*') $driver -Recurse
+# This MSI installs TAP via a custom action, outside its administrative image.
+$msi = Join-Path $env:RUNNER_TEMP 'OpenVPN-nora.msi'
+$p = Start-Process msiexec.exe -ArgumentList @('/i',$msi,'/qn','/norestart','ADDLOCAL=Drivers.TAPWindows6') -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "TAP staging failed ($($p.ExitCode))" }
+try {
+    $packages = @(Get-WindowsDriver -Online | Where-Object {
+        $_.OriginalFileName -like '*\OemVista.inf' -and $_.ClassName -eq 'Net' -and
+        (Select-String -LiteralPath $_.OriginalFileName -SimpleMatch 'tap0901' -Quiet)
+    })
+    if ($packages.Count -ne 1) { throw "Expected one TAP package, got $($packages.Count)" }
+    pnputil.exe /export-driver $packages[0].Driver $driver
+    if ($LASTEXITCODE -ne 0) { throw 'TAP export failed' }
+    $inf = Get-UniqueFile $driver 'OemVista.inf'
+    if ((Split-Path $inf) -ne $driver) {
+        $nested = Split-Path $inf
+        Copy-Item (Join-Path $nested '*') $driver -Recurse
+        Remove-Item $nested -Recurse -Force
+    }
+} finally {
+    $p = Start-Process msiexec.exe -ArgumentList @('/x',$msi,'/qn','/norestart') -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw 'TAP build dependency removal failed' }
+}
 if (!(Test-Path "$driver/OemVista.inf")) { throw 'Missing TAP driver' }
 foreach ($file in (Get-ChildItem $Destination -Recurse -Filter '*.exe')) {
     if ((Get-AuthenticodeSignature $file.FullName).Status -ne 'Valid') { throw "Untrusted binary $($file.Name)" }

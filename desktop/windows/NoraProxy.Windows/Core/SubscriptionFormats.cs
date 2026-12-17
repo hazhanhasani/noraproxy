@@ -48,7 +48,11 @@ internal static class SubscriptionFormats
             if (entries.Count > 500) throw new InvalidDataException("بیش از ۵۰۰ کانفیگ در این اشتراک وجود دارد.");
         }
 
-        if (text.Length > 0 && text[0] is '{' or '[')
+        if (text.Length <= 65536 && NativeProfile.Detect(text) is "wireguard" or "openvpn")
+        {
+            Add(ParseNative(text));
+        }
+        else if (text.Length > 0 && text[0] is '{' or '[')
         {
             try
             {
@@ -85,6 +89,14 @@ internal static class SubscriptionFormats
         return new ParsedSubscription(entries, skipped);
     }
 
+    private static SubscriptionEntry? ParseNative(string raw)
+    {
+        var text = raw.Replace("\r\n", "\n").Trim();
+        if (text.Length > 65536 || NativeProfile.Detect(text) is not ("openvpn" or "wireguard")) return null;
+        try { return SubscriptionImport.Parse(text).Single(); }
+        catch (ArgumentException) { return null; }
+    }
+
     private static SubscriptionEntry? ParseJsonEntry(JsonElement item)
     {
         if (item.ValueKind == JsonValueKind.String) return ParseLink(item.GetString() ?? "");
@@ -100,7 +112,17 @@ internal static class SubscriptionFormats
 
     private static SubscriptionEntry? ParseLink(string line)
     {
-        if (line.Length is < 8 or > 8192 || line.Any(char.IsControl)) return null;
+        if (line.Contains('\n')) return ParseNative(line);
+        if (line.Length > 90000 || line.Any(char.IsControl)) return null;
+        foreach (var prefix in new[] { "wg://", "wireguard://", "openvpn://" })
+        {
+            if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var decoded = DecodeBase64(line[prefix.Length..].Split('#')[0], 90000);
+            if (decoded == null) break;
+            var profile = ParseNative(decoded);
+            return profile?.Kind == (prefix == "openvpn://" ? "openvpn" : "wireguard") ? profile : null;
+        }
+        if (line.Length is < 8 or > 8192) return null;
         var split = line.IndexOf("://", StringComparison.Ordinal);
         if (split < 1) return null;
         var scheme = line[..split].ToLowerInvariant();
@@ -110,7 +132,11 @@ internal static class SubscriptionFormats
         string? name = hash < 0 ? null : Uri.UnescapeDataString(tail[(hash + 1)..]);
         if (scheme == "ssh")
         {
-            try { NativeProfile.Validate("ssh", line); return Create("ssh", line, name); }
+            try {
+                NativeProfile.Validate("ssh", line);
+                var profile = NativeProfile.ParseSsh(line);
+                return profile.Local == null && profile.Remote == null ? Create("ssh", line, name) : null;
+            }
             catch (ArgumentException) { return null; }
         }
         if (!Schemes.Contains(scheme)) return null;

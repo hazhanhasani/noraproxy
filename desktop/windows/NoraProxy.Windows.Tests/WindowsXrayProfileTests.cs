@@ -29,6 +29,12 @@ internal static class WindowsXrayProfileTests
         }
         try { WindowsXrayProfile.BuildTun("nora-ssh-tun:50701/192.0.2.53"); throw new Exception("Internal request accepted as share"); }
         catch (ArgumentException) { }
+        var hy = "hy2://synthetic%3Asecret@example.invalid:443/?sni=edge.example.invalid&insecure=0#demo";
+        var outboundHy = JsonNode.Parse(WindowsXrayProfile.BuildTun(hy))!["outbounds"]![0]!;
+        Assert((string?)outboundHy["streamSettings"]!["hysteriaSettings"]!["auth"] == "synthetic:secret");
+        Assert(SubscriptionImport.Parse(hy).Single().CanTunnel);
+        Assert(!SubscriptionImport.Parse(hy.Replace("insecure=0", "insecure=1")).Single().CanTunnel);
+        Assert(!SubscriptionImport.Parse(hy.Replace("insecure=0", "obfs=unknown")).Single().CanTunnel);
         var grpc = $"vless://{id}@{host}:443?type=grpc&security=tls&serviceName=nora.fixture&mode=multi&alpn=h2";
         var stream = JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc))!["outbounds"]![0]!["streamSettings"]!;
         Assert((string?)stream["network"] == "grpc" && (string?)stream["security"] == "tls");
