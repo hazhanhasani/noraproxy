@@ -1,0 +1,58 @@
+; Separate x64 tunnel component for explicit installation alongside the per-user desktop.
+#ifndef RuntimeSource
+  #error RuntimeSource is required
+#endif
+#ifndef BrokerSource
+  #error BrokerSource is required
+#endif
+#ifndef OutputPath
+  #error OutputPath is required
+#endif
+[Setup]
+AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
+AppName=NoraProxy Tunnel Runtime
+AppVersion=0.2.1
+AppPublisher=NoraProxy
+AppPublisherURL=https://github.com/hazhanhasani/noraproxy
+AppVerName=NoraProxy Tunnel Runtime 0.2.1 (Review)
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+DefaultDirName={commonpf64}\NoraProxy\TunnelRuntime
+DisableDirPage=yes
+UsePreviousAppDir=no
+DisableProgramGroupPage=yes
+OutputDir={#OutputPath}
+OutputBaseFilename=NoraProxy-TunnelRuntime-Review-win-x64
+CloseApplications=no
+RestartApplications=no
+WizardStyle=modern
+SetupIconFile=..\NoraProxy.Windows\Assets\NoraProxy.ico
+Compression=lzma2
+SolidCompression=yes
+UninstallDisplayIcon={app}\NoraProxy.TunnelBroker.exe
+[Files]
+Source: "{#BrokerSource}\NoraProxy.TunnelBroker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RuntimeSource}\nora-xray-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RuntimeSource}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RuntimeSource}\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion
+[UninstallDelete]
+Type: dirifempty; Name: "{commonpf64}\NoraProxy"
+[Code]
+function GetFileAttributesW(lpFileName: string): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Root: String;
+  Attr: LongWord;
+begin
+  Result := '';
+  Root := ExpandConstant('{commonpf64}\NoraProxy');
+  Attr := GetFileAttributesW(ExpandConstant('{commonpf64}'));
+  if (Attr = $FFFFFFFF) or ((Attr and $400) <> 0) then
+    Result := 'Program Files was unavailable or redirected.'
+  else if CompareText(ExpandConstant('{app}'), Root + '\TunnelRuntime') <> 0 then
+    Result := 'Only the protected default installation path is supported.'
+  else if GetFileAttributesW(Root) <> $FFFFFFFF then
+    Result := 'An existing installation was found. Disconnect and remove the previous runtime in Windows Settings before installing this review build.';
+end;

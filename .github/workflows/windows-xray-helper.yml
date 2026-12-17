@@ -10,6 +10,7 @@ on:
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
+      - 'desktop/windows/installer/NoraTunnelRuntime.iss'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
+      - 'desktop/windows/installer/NoraTunnelRuntime.iss'
       - '.github/workflows/windows-xray-helper.yml'
 
 permissions:
@@ -164,6 +166,19 @@ jobs:
             -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
             -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
+      - name: Install, start and remove the separate x64 tunnel package
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray')
+      - name: Retain unsigned runtime only as short-lived PR test output
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-TunnelRuntime-Review-win-x64
+          path: ${{ runner.temp }}/nora-runtime-review/NoraProxy-TunnelRuntime-Review-win-x64.exe*
+          if-no-files-found: error
+          retention-days: 7
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:
