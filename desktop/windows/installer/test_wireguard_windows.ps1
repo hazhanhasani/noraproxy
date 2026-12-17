@@ -29,6 +29,7 @@ try {
         # The disposable runner has no pre-existing WireGuard install. Read its
         # ring log before manager removal; expose only fixed categories/counts.
         # Never print, upload, or persist the raw lines or a configuration.
+        # /dumplog is the documented official WireGuard manager diagnostic switch.
         $info = [Diagnostics.ProcessStartInfo]::new($binary, '/dumplog')
         $info.UseShellExecute = $false
         $info.RedirectStandardOutput = $true
