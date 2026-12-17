@@ -48,6 +48,13 @@ try {
     }
     if ((Invoke-Readiness $installed) -ne 0) { throw 'Valid admin-owned runtime was not accepted.' }
 
+    # Exercise only the existing synthetic benchmark route from the installed runtime.
+    $prefix = '198.18.7.3/32'
+    if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Installed exercise route already exists.' }
+    dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Installed helper route test failed.' }
+    if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Installed helper left its route behind.' }
+
     # A modified file is rejected even in the trusted directory. This does not load the driver.
     Add-Content -LiteralPath $driver -Value 'synthetic mutation' -Encoding ascii
     if ((Invoke-Readiness $installed) -ne 4) { throw 'Tampered runtime did not fail its digest check.' }
