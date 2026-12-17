@@ -170,7 +170,7 @@ jobs:
           protocols="$GITHUB_WORKSPACE/native-vpn/protocols"
           kotlinc -version
           kotlinc -jvm-target 1.8 -cp "$androidjar" -include-runtime -d "$deps/production-tun-fixture.jar" \
-            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$app/ProductionTunFixture.kt"
+            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$protocols/EmbeddedOpenVpnSession.kt" "$app/ProductionTunFixture.kt"
           javac --release 8 -cp "$androidjar:$deps/production-tun-fixture.jar" -d "$deps/bridgeclasses" "$app/BridgeProbe.java"
           mapfile -t classes < <(find "$deps/bridgeclasses" -type f -name '*.class')
           "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "$deps/production-tun-fixture.jar" "${classes[@]}"
@@ -310,5 +310,6 @@ jobs:
             sleep 1
           done
           grep -F 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS' "$deps/local-probe.log"
           wait "$echo_pid"
           timeout 15s adb uninstall nora.bridgeqa
