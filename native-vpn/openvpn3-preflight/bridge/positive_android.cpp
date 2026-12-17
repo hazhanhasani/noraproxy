@@ -122,7 +122,8 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     auto establish = env->GetMethodID(type, "establishForLocal", "(Ljava/lang/String;I)I");
     auto bindNetwork = env->GetMethodID(type, "bindLocalSocket", "(I)I");
     auto stopSession = env->GetMethodID(type, "stopLocalSession", "()Z");
-    if (!protect || !establish || !bindNetwork || !stopSession || env->ExceptionCheck()) return 12;
+    auto markReady = env->GetMethodID(type, "markLocalDataReady", "()Z");
+    if (!protect || !establish || !bindNetwork || !stopSession || !markReady || env->ExceptionCheck()) return 12;
     auto global = env->NewGlobalRef(owner);
     JavaVM *vm = nullptr;
     if (!global || env->GetJavaVM(&vm) != JNI_OK) return 13;
@@ -148,12 +149,17 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     while (!done && !client.online && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(40ms);
     const bool ready = !done && client.online && client.protectedOk;
     const int payload = ready ? nonceExchange(env, owner, bindNetwork, nonce) : 15;
+    const bool verifiedData = payload == 0 &&
+        env->CallBooleanMethod(owner, markReady) == JNI_TRUE && !env->ExceptionCheck();
+    if (verifiedData)
+        __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_APP_DATA_READY_PASS");
     const bool liveAtStop = !done;
     const bool stopAccepted = env->CallBooleanMethod(owner, stopSession) == JNI_TRUE && !env->ExceptionCheck();
     if (!done) client.stop();
     runner.join();
     env->DeleteGlobalRef(global);
     if (payload != 0) return payload;
+    if (!verifiedData) return 35;
     if (!liveAtStop || !stopAccepted) return 34;
     if (error) return 26;
     __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS");
