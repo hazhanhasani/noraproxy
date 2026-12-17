@@ -1,0 +1,33 @@
+name: Real isolated Linux OpenVPN tunnel
+on:
+  pull_request:
+    paths:
+      - 'native-vpn/openvpn3-preflight/positive_linux*'
+      - '.github/workflows/openvpn3-positive-linux.yml'
+permissions:
+  contents: read
+jobs:
+  positive-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - name: Install hosted Linux fixture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev openvpn
+      - name: Build actual OpenVPN 3 client and exchange data with the isolated OpenVPN 2 server
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -DHAVE_LZ4 \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/positive_linux.cpp \
+            -pthread -lssl -lcrypto -llz4 -o "$RUNNER_TEMP/nora-openvpn3-positive"
+          bash native-vpn/openvpn3-preflight/positive_linux.sh "$RUNNER_TEMP/nora-openvpn3-positive"
