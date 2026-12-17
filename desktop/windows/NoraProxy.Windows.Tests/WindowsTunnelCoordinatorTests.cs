@@ -20,7 +20,7 @@ internal static class WindowsTunnelCoordinatorTests
         if (session.IsCompleted || !states.Contains("VPN متصل"))
             throw new Exception("Cancellation completed before the confirmed session's cleanup.");
         engine.Cleanup.TrySetResult();
-        try { await session; throw new Exception("Canceled session completed without cancellation."); }
+        try { await session.WaitAsync(TimeSpan.FromSeconds(3)); throw new Exception("Canceled session completed without cancellation."); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
 
         var failing = new Engine(new System.IO.IOException("synthetic start failure"));
