@@ -89,7 +89,7 @@ public final class BridgeProbe extends Activity {
         public int establishForLocal(String ip, int prefix) {
             if (sessionToken != 41 || !"198.18.96.2".equals(ip) || prefix != 24) return -1;
             try (ParcelFileDescriptor tun = new Builder().setSession("Nora local TLS fixture")
-                    .addAddress(ip, 32).addRoute("198.18.96.1", 32)
+                    .addAddress(ip, prefix).addRoute("198.18.96.1", 32)
                     .addAllowedApplication(getPackageName()).establish()) {
                 return tun == null ? -1 : tun.detachFd();
             } catch (Exception ex) { return -1; }
@@ -111,7 +111,7 @@ public final class BridgeProbe extends Activity {
                         LinkProperties link = cm.getLinkProperties(network);
                         if (link == null) continue;
                         if (!link.getLinkAddresses().stream().anyMatch(a ->
-                                a.getAddress().equals(client) && a.getPrefixLength() == 32)) continue;
+                                a.getAddress().equals(client) && a.getPrefixLength() == 24)) continue;
                         foundFixtureLink = true;
                         if (link.getRoutes().stream().anyMatch(r -> r.isDefaultRoute()) ||
                                 !link.getDnsServers().isEmpty()) {
@@ -125,7 +125,8 @@ public final class BridgeProbe extends Activity {
                         try (ParcelFileDescriptor duplicate = ParcelFileDescriptor.fromFd(fd)) {
                             network.bindSocket(duplicate.getFileDescriptor());
                         }
-                        Log.i(TAG, "LOCAL_OPENVPN_VPN_SOCKET_BOUND");
+                        Log.i(TAG, "LOCAL_OPENVPN_VPN_SOCKET_BOUND_24_SUSPENDED_" +
+                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED));
                         return true;
                     }
                     SystemClock.sleep(100);
