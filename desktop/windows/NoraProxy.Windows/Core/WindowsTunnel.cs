@@ -21,6 +21,25 @@ internal static class WindowsTunnel
         Directory.CreateDirectory(directory);
         using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        await RunEngineAsync(entry, report, token, CreateEngine);
+    }
+
+    private static IVpnEngine CreateEngine(SubscriptionEntry entry)
+    {
+        return entry.Kind switch {
+            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
+            "ssh" => new WindowsSsh(entry.Value),
+            "openvpn" => new WindowsOpenVpn(entry.Value),
+            "wireguard" => new WindowsWireGuard(entry.Value),
+            _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
+        };
+    }
+
+    // Only the engine boundary is substituted in tests; no route or privilege options
+    // are exposed to the desktop, installer or privileged broker.
+    internal static async Task RunEngineAsync(SubscriptionEntry entry, Action<string,string> report,
+        CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine)
+    {
         int failures = 0;
         while (true)
         {
@@ -28,13 +47,7 @@ internal static class WindowsTunnel
             report("در حال اتصال", entry.DisplayName);
             try
             {
-                await using IVpnEngine engine = entry.Kind switch {
-                    "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
-                    "ssh" => new WindowsSsh(entry.Value),
-                    "openvpn" => new WindowsOpenVpn(entry.Value),
-                    "wireguard" => new WindowsWireGuard(entry.Value),
-                    _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
-                };
+                await using IVpnEngine engine = createEngine(entry);
                 using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
                 start.CancelAfter(TimeSpan.FromSeconds(45));
                 await engine.StartAsync(start.Token);
