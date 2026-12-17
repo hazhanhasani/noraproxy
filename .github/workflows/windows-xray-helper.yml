@@ -2,7 +2,7 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next]
+    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
@@ -115,10 +115,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $out = Join-Path $env:RUNNER_TEMP 'nora-xray-test'
-          $prefix = '198.18.7.3/32'
-          if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Owner test route already exists' }
+          $prefixes = @('198.18.7.3/32', 'fd5e:6e6f:7261:7::3/128')
+          foreach ($prefix in $prefixes) {
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Owner test route already exists' }
+          }
           dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $out
-          if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Desktop owner left its route behind' }
+          foreach ($prefix in $prefixes) {
+            if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Desktop owner left its route behind' }
+          }
       - name: Transfer real HTTP through Wintun and the synthetic VLESS peer
         shell: pwsh
         run: |
@@ -144,7 +148,7 @@ jobs:
           # A default invocation must never start an engine or prompt for UAC.
           $p = Start-Process -FilePath (Join-Path $broker 'NoraProxy.TunnelBroker.exe') -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw 'Broker did not reject the missing session parameters.' }
-      - name: Verify protected installation rejects writable copies and tampered driver
+      - name: Verify protected installation, owned routing, and rejection of tampering
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/verify_installed_broker_windows.ps1' `

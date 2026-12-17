@@ -48,6 +48,17 @@ try {
     }
     if ((Invoke-Readiness $installed) -ne 0) { throw 'Valid admin-owned runtime was not accepted.' }
 
+    # Use only the synthetic IPv4 benchmark and unique-local IPv6 test destinations.
+    $prefixes = @('198.18.7.3/32', 'fd5e:6e6f:7261:7::3/128')
+    foreach ($prefix in $prefixes) {
+        if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Installed exercise route already exists.' }
+    }
+    dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Installed helper route test failed.' }
+    foreach ($prefix in $prefixes) {
+        if (Get-NetRoute -DestinationPrefix $prefix -ErrorAction SilentlyContinue) { throw 'Installed helper left its route behind.' }
+    }
+
     # A modified file is rejected even in the trusted directory. This does not load the driver.
     Add-Content -LiteralPath $driver -Value 'synthetic mutation' -Encoding ascii
     if ((Invoke-Readiness $installed) -ne 4) { throw 'Tampered runtime did not fail its digest check.' }
