@@ -101,12 +101,15 @@ public final class BridgeProbe extends Activity {
             if (sessionToken != 41 || fd < 0) return 0;
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
             if (cm == null) return 0;
-            boolean foundVpn = false, foundFixtureLink = false;
+            boolean foundVpn = false, foundFixtureLink = false, foundFixtureRoute = false;
+            Network previousReady = null;
             try {
                 InetAddress client = InetAddress.getByName("198.18.96.2");
                 InetAddress host = InetAddress.getByName("198.18.96.1");
                 long deadline = SystemClock.elapsedRealtime() + 4000;
                 do {
+                    Network activeForUid = cm.getActiveNetwork();
+                    Network matching = null;
                     for (Network network : cm.getAllNetworks()) {
                         NetworkCapabilities caps = cm.getNetworkCapabilities(network);
                         if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
@@ -124,6 +127,16 @@ public final class BridgeProbe extends Activity {
                         if (!link.getRoutes().stream().anyMatch(r ->
                                 r.getDestination().getAddress().equals(host) &&
                                 r.getDestination().getPrefixLength() == 32)) continue;
+                        foundFixtureRoute = true;
+                        // Seeing LinkProperties alone does not establish that netd selects this
+                        // test VPN for the probe UID. Never bind to a different or suspended net.
+                        if (!network.equals(activeForUid) ||
+                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) ||
+                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)) continue;
+                        matching = network;
+                        if (!network.equals(previousReady)) continue;
+                        Log.i(TAG, "LOCAL_OPENVPN_UID_POLICY_READY_" + android.os.Process.myUid()
+                                + "_VPN_HANDLE_" + network.getNetworkHandle());
                         // Bind this probe socket only. Never change process default routing.
                         try (ParcelFileDescriptor duplicate = ParcelFileDescriptor.fromFd(fd)) {
                             network.bindSocket(duplicate.getFileDescriptor());
@@ -132,6 +145,7 @@ public final class BridgeProbe extends Activity {
                                 !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED));
                         return 1;
                     }
+                    previousReady = matching;
                     SystemClock.sleep(100);
                 } while (SystemClock.elapsedRealtime() < deadline);
             } catch (Exception ex) {
@@ -157,7 +171,7 @@ public final class BridgeProbe extends Activity {
                 for (int candidate : transientCodes) if (code == candidate) return -1;
                 return 0;
             }
-            Log.e(TAG, "LOCAL_OPENVPN_LINK_UNAVAILABLE_" + (foundFixtureLink ? "ROUTE" : foundVpn ? "ADDRESS" : "VPN"));
+            Log.e(TAG, "LOCAL_OPENVPN_LINK_UNAVAILABLE_" + (foundFixtureRoute ? "UID_POLICY" : foundFixtureLink ? "ROUTE" : foundVpn ? "ADDRESS" : "VPN"));
             return 0;
         }
         private String fixture(String filename) throws java.io.IOException {
