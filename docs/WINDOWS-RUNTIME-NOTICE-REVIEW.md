@@ -9,3 +9,9 @@ This is provenance evidence for the existing x64 CI review package, not clearanc
 - **Installer toolchain:** verify the actual compiler entitlement for the intended distribution; CI’s successful Inno build is not permission. No licensing purchase or certificate enrollment is assumed.
 
 The test checks the exact five expected staged and installed notice files and their SHA-256 values. Changing/installing newer candidates during the refusal rehearsal is not approval for updates. No publishing is performed by this test.
+
+## Linked Go module cache gate
+
+The review job parses the exact executable inventory in `Modules.txt`, including versioned replacements, and reconciles each linked dependency's recorded checksum with the pinned Xray `go.sum`. It reads only those existing cached module archives; no `go get`, checkout or download is attempted. It independently recomputes [Go's directory hash](https://pkg.go.dev/golang.org/x/mod/sumdb/dirhash), checks the cached checksum, collects bytes from case-insensitive LICENSE/LICENCE/COPYING/NOTICE/COPYRIGHT/UNLICENSE files into runner-only scratch space, and records the source module/version, archive path and SHA-256 per copy. Unknown replacements, absent checksum/archive or missing notices fail the job. The short-lived review artifact contains only the inventory JSON, not the scratch copies, a binary, or an installer. A cached origin revision is informational when present; exact version plus checksum binds the module bytes.
+
+This does not determine whether every nested notice applies, whether additional obligations exist, or whether source availability is adequate. Individual module license interpretation, .NET/self-contained runtime notices, and publisher provenance remain separate.
