@@ -5,7 +5,7 @@
 
 namespace api = openvpn::ClientAPI;
 
-class Preflight final : public api::OpenVPNClient {
+class Preflight : public api::OpenVPNClient {
 public:
     void event(const api::Event &) override {}
     void log(const api::LogInfo &) override {}
