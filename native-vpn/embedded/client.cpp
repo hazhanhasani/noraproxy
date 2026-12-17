@@ -3,6 +3,8 @@
 #include <mutex>
 #include <string>
 #include "client/ovpncli.hpp"
+// DNS headers expect the host logging hook. Never log profile data.
+#define OPENVPN_LOG_NTNL(...) ((void)0)
 #include "openvpn/client/dns.hpp"
 
 namespace api = openvpn::ClientAPI;
