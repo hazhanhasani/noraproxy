@@ -38,5 +38,17 @@ try {
         if ((Invoke-CheckedProcess $uninstaller $argsSetup) -ne 0) { throw 'Runtime uninstall failed.' }
     }
 }
-if (Test-Path -LiteralPath $runtime) { throw 'Protected runtime folder left behind.' }
+# The Inno launcher can exit before its temporary uninstall process finishes.
+# https://jrsoftware.org/inno-setup/faq
+$elapsed = [Diagnostics.Stopwatch]::StartNew()
+while ((Test-Path -LiteralPath $runtime) -and $elapsed.Elapsed.TotalSeconds -lt 20) {
+    Start-Sleep -Milliseconds 250
+}
+if (Test-Path -LiteralPath $runtime) {
+    $knownNames = @('NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll', 'unins000.exe', 'unins000.dat', 'unins000.msg')
+    $entries = @(Get-ChildItem -LiteralPath $runtime -Force -ErrorAction SilentlyContinue)
+    $known = @($entries | Where-Object { $_.Name -in $knownNames } | ForEach-Object Name)
+    $other = @($entries | Where-Object { $_.Name -notin $knownNames }).Count
+    throw "Protected runtime folder left behind after 20 seconds. Known entries: [$($known -join ', ')]; other entry count: $other."
+}
 Write-Host 'Fresh install, actual broker readiness, repeat-install refusal and removal verified.'
