@@ -292,6 +292,8 @@ class NativeTunnelTest {
         assertEquals(Signal.WAITING, Recovery.wireSignal(listOf(490000), 2, 500000))
         assertEquals(Signal.RECONNECTING, Recovery.wireSignal(listOf(1), 1, 500000))
         assertEquals(Signal.HEALTHY, Recovery.wireSignal(listOf(480000, 490000), 2, 500000))
+        assertNull(Recovery.delayMs(Failure.PROTECT, 0, false))
+        assertNull(Recovery.delayMs(Failure.SSH_CRYPTO, 0, false))
         assertNull(Recovery.delayMs(Failure.HOST, 0, false))
         assertNull(Recovery.delayMs(Failure.AUTH, 0, false))
         assertNull(Recovery.delayMs(Failure.NETWORK, 1, true))
@@ -305,6 +307,15 @@ class NativeTunnelTest {
         val uri = System.getenv("NORA_LOOPBACK_SSH")
         val spec = TunnelProfiles.parse(uri) as SshSpec
         require(spec.host == "127.0.0.1")
+        var beforeConnect = false
+        val denial = assertThrows(TunnelFailure::class.java) {
+            SshSession(spec) { socket ->
+                beforeConnect = socket.isBound && !socket.isConnected
+                false
+            }.use { it.connect() }
+        }
+        assertTrue(beforeConnect)
+        assertEquals(Failure.PROTECT, denial.issue)
         SshSession(spec) { true }.use { session ->
             session.connect()
             SshBridge(session, "192.0.2.53").use { bridge ->

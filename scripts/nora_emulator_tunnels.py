@@ -67,6 +67,8 @@ def connect(kind):
         "پاسخی از DNS": "DNS", "تبادل کلید WireGuard تأیید نشد": "handshake",
         "اثر انگشت SSH با سرور": "host-key", "کلید پذیرفته نشد": "auth",
         "زمان تأیید اتصال تمام شد": "timeout", "ارتباط شبکه قطع شد": "network",
+        "سوکت SSH": "protect", "سرور SSH در دسترس": "transport",
+        "مذاکرهٔ SSH": "handshake", "الگوریتم‌های امن SSH": "crypto",
     }
     last = "pending"
     while time.monotonic() < deadline:
