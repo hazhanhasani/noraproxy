@@ -57,7 +57,7 @@ class Peer(paramiko.ServerInterface):
         return paramiko.OPEN_SUCCEEDED
 
 
-def serve(listener, hostkey, password, identity, witnessed):
+def serve(listener, hostkey, password, identity, witnessed, dns_probe=None):
     while True:
         try:
             sock, _ = listener.accept()
@@ -86,6 +86,8 @@ def serve(listener, hostkey, password, identity, witnessed):
                             break
                         query = receive(channel, length)
                         # A bounded, empty NOERROR response for the test's root NS query.
+                        if dns_probe is not None and query[12:] == b"\x07example\x03com\x00\x00\x01\x00\x01":
+                            dns_probe.set()
                         answer = query[:2] + b"\x81\x80" + query[4:]
                         channel.sendall(struct.pack("!H", len(answer)) + answer)
         except (EOFError, OSError, paramiko.SSHException):

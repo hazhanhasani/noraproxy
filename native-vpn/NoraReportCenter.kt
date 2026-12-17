@@ -36,10 +36,10 @@ private val NoraBugEvent.label: String get() = when (this) {
 
 private fun deliveryText(status: Int?) = when (status ?: -1) {
     -1 -> "در صف ارسال"
-    0 -> "پاسخی دریافت نشد"
-    429 -> "محدودیت موقت دریافت"
-    in 500..599 -> "خطای موقت سرور"
-    else -> "دریافت تأیید نشد · HTTP " + persianNumber(status.toString())
+    0 -> "پاسخ مقصد نرسید؛ اتصال اینترنت را بررسی کنید."
+    429 -> "مقصد موقتاً گزارش بیشتری نمی‌پذیرد؛ بعداً دوباره تلاش کنید."
+    in 500..599 -> "مقصد موقتاً در دسترس نیست؛ گزارش در صف می‌ماند."
+    else -> "مقصد تحویل گزارش را تأیید نکرد."
 }
 
 private fun reportTime(millis: Long) = persianNumber(DateFormat.getDateTimeInstance(
@@ -165,7 +165,7 @@ internal fun NoraReportCenter(
             TextButton(onClick = { refresh++ }) { Text("تازه‌سازی وضعیت") }
         }
         ReportCard("عیب‌یابی روی دستگاه", R.drawable.ic_stopwatch_24dp) {
-            Text("گزارش اتصال را قبل از کپی بخوانید. متن گزارش دستی، لینک اشتراک، نام سرور و ترافیک وارد صف خودکار نمی‌شوند.",
+            Text("این گزارش فقط وضعیت اتصال، نوع شبکه و نتیجهٔ سنجش را نشان می‌دهد. کپی کردن چیزی ارسال نمی‌کند. لینک اشتراک، نام سرور، رمز و کانفیگ در گزارش نیستند.",
                 color = colors.onSurfaceVariant, style = body)
             OutlinedButton(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth()) { Text("مشاهدهٔ گزارش اتصال") }
         }

@@ -27,6 +27,8 @@ on:
       - "scripts/verify_android_apk_metadata.py"
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
+      - "scripts/nora_emulator_tunnels.py"
+      - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
@@ -542,11 +544,11 @@ jobs:
         run: rm -f "$RUNNER_TEMP/nora-release.jks" "$RUNNER_TEMP/nora-release.signing.properties"
 
   android-interface:
-    name: Offline Android UI and upgrade smoke test
+    name: Android upgrade, offline UI and local VPN sessions
     if: github.event_name == 'pull_request'
     needs: build-native-vpn
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 25
     permissions:
       contents: read
     env:
@@ -560,8 +562,13 @@ jobs:
           pattern: NoraProxy-Native-VPN-Debug-*
           path: debug
           merge-multiple: true
-      - name: Boot a disposable Android 15 phone and check Nora without network access
-        timeout-minutes: 12
+      - name: Install local peer test tools on the hosted runner
+        run: |
+          python3 -m pip install --disable-pip-version-check paramiko==5.1.0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wireguard-tools
+      - name: Test offline first, then connect to disposable peers on the emulator host
+        timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
@@ -595,6 +602,7 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
+          python3 scripts/nora_emulator_tunnels.py debug/*_x86_64.apk
       - name: Keep review images from the empty offline emulator
         if: always()
         uses: actions/upload-artifact@v4

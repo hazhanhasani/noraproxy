@@ -39,6 +39,16 @@ class NativeTunnelTest {
 
     private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
 
+    @Test fun nativeStartupRetainsUnderlayFromBeforeHandshake() = runBlocking {
+        val physical = mutableSetOf("wifi")
+        val starting = startWithPhysicalSnapshot({ physical }) {
+            physical.clear()
+            physical.add("cellular")
+        }
+        assertEquals(setOf("wifi"), starting)
+        assertNotEquals(physical, starting) // The first service health iteration must recover instead of reporting online.
+    }
+
     @Test fun permissionBudgetIsScopedToConnectionAttempt() {
         val initial = requireNotNull(TunnelState().reserveFor("same-profile", "first"))
         val twoGrants = initial.permissionResult("first", true).permissionResult("first", true)
@@ -160,6 +170,15 @@ class NativeTunnelTest {
 
         assertEquals(vpn, TunnelProfiles.parse(vpn).text)
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
+        val dual = vpn + "\ndhcp-option DNS6 fd00::53\nredirect-gateway ipv6 !ipv4"
+        val translated = TunnelProfiles.parse(dual) as OpenSpec
+        assertEquals(dual, translated.text)
+        assertTrue("dhcp-option DNS fd00::53" in translated.engineText)
+        bad(dual + "\ndhcp-option DNS 10.1.1.1")
+        bad(dual.replace("10.0.0.1", "9.9.9.9"))
+        bad(vpn + "\nroute 10.1.0.0 255.255.0.0 vpn_gateway 5")
+        bad(vpn + "\nroute-ipv6 fa00::/8 fd00::1")
+        assertTrue("auth-nocache" in (TunnelProfiles.parse(vpn + "\nauth-nocache") as OpenSpec).advisory)
         listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
             "management localhost 9999", "key ../other", "proto bogus", "verb 8", "config more.conf").forEach {
             assertFalse(bad(vpn + "\n" + it).hint.contains(it))
@@ -273,6 +292,8 @@ class NativeTunnelTest {
         assertEquals(Signal.WAITING, Recovery.wireSignal(listOf(490000), 2, 500000))
         assertEquals(Signal.RECONNECTING, Recovery.wireSignal(listOf(1), 1, 500000))
         assertEquals(Signal.HEALTHY, Recovery.wireSignal(listOf(480000, 490000), 2, 500000))
+        assertNull(Recovery.delayMs(Failure.PROTECT, 0, false))
+        assertNull(Recovery.delayMs(Failure.SSH_CRYPTO, 0, false))
         assertNull(Recovery.delayMs(Failure.HOST, 0, false))
         assertNull(Recovery.delayMs(Failure.AUTH, 0, false))
         assertNull(Recovery.delayMs(Failure.NETWORK, 1, true))
@@ -286,6 +307,15 @@ class NativeTunnelTest {
         val uri = System.getenv("NORA_LOOPBACK_SSH")
         val spec = TunnelProfiles.parse(uri) as SshSpec
         require(spec.host == "127.0.0.1")
+        var beforeConnect = false
+        val denial = assertThrows(TunnelFailure::class.java) {
+            SshSession(spec) { socket ->
+                beforeConnect = socket.isBound && !socket.isConnected
+                false
+            }.use { it.connect() }
+        }
+        assertTrue(beforeConnect)
+        assertEquals(Failure.PROTECT, denial.issue)
         SshSession(spec) { true }.use { session ->
             session.connect()
             SshBridge(session, "192.0.2.53").use { bridge ->

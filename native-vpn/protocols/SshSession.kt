@@ -55,7 +55,7 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
             } finally {
                 key.fill(0)
                 pass?.fill(0)
-                material?.fill(0)
+                material.fill(0)
             }
         }
 
@@ -80,16 +80,27 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         ssh.setConfig("StrictHostKeyChecking", "yes")
         ssh.setConfig("PreferredAuthentications", if (sessionKey == null) "password" else "publickey")
         val password = spec.password?.encodeToByteArray()
+        var protectDenied = false
+        var transportReady = false
         try { if (password != null) ssh.setPassword(password) }
         finally { password?.fill(0) }
         ssh.setSocketFactory(object : SocketFactory {
             override fun createSocket(host: String, port: Int) = Socket().apply {
                 socket = this
-                if (aborted.get() || !protect(this)) {
+                if (aborted.get()) {
+                    close()
+                    throw java.io.IOException()
+                }
+                // Android creates the file descriptor lazily. Bind an ephemeral port
+                // before VpnService.protect, and never connect an unprotected socket.
+                bind(null)
+                if (!protect(this)) {
+                    protectDenied = true
                     close()
                     throw java.io.IOException()
                 }
                 connect(InetSocketAddress(host, port), 12_000)
+                transportReady = true
             }
             override fun getInputStream(socket: Socket) = socket.getInputStream()
             override fun getOutputStream(socket: Socket) = socket.getOutputStream()
@@ -101,9 +112,14 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         } catch (e: JSchException) {
             throw TunnelFailure(when {
                 pinned.mismatch -> Failure.HOST
+                protectDenied -> Failure.PROTECT
                 e.cause is java.net.UnknownHostException -> Failure.DNS
+                e.cause is java.net.SocketTimeoutException -> Failure.TIMEOUT
                 e.message?.contains("Auth fail", true) == true -> Failure.AUTH
-                else -> Failure.NETWORK
+                !transportReady -> Failure.UNREACHABLE
+                e.cause is java.security.GeneralSecurityException -> Failure.SSH_CRYPTO
+                e is com.jcraft.jsch.JSchAlgoNegoFailException -> Failure.SSH_CRYPTO
+                else -> Failure.SSH_HANDSHAKE
             })
         }
         try {
