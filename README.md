@@ -28,6 +28,20 @@
 2. **اشتراک رو اضافه کن.** در نورای اندروید، از «افزودن اشتراک» استفاده کن. می‌تونی لینک رو بچسبونی یا کد QR رو بخونی.
 3. **وصل شو.** در «لوکیشن‌ها» سرور دلخواهت رو بزن یا «انتخاب خودکار» رو انتخاب کن. به «خانه» برگرد و اتصال رو شروع کن.
 
+## نمایی از نورا روی اندروید
+
+</div>
+
+<p align="center">
+  <a href="assets/readme/android-home.webp"><img src="assets/readme/android-home.webp" width="212" alt="صفحهٔ خانهٔ نوراپروکسی، با دکمهٔ افزودن اشتراک"></a>
+  <a href="assets/readme/android-locations.webp"><img src="assets/readme/android-locations.webp" width="212" alt="صفحهٔ لوکیشن‌ها، با جست‌وجو و علاقه‌مندی‌ها"></a>
+  <a href="assets/readme/android-subscriptions.webp"><img src="assets/readme/android-subscriptions.webp" width="212" alt="صفحهٔ اشتراک‌ها و مدیریت کانفیگ‌ها"></a>
+</p>
+
+<p align="center" dir="rtl"><sub>تصاویر واقعی نسخهٔ اندروید ۰٫۲٫۴۴ در محیط آزمایش. برای بزرگ‌نمایی روی هر تصویر بزن.</sub></p>
+
+<div dir="rtl">
+
 ## با نورای اندروید چه کارهایی می‌تونی بکنی؟
 
 - **سرور دلخواهت رو پیدا کن:** جست‌وجو، سنجش سرعت پاسخ و ذخیرهٔ علاقه‌مندی‌ها.
