@@ -26,7 +26,7 @@ jobs:
       - name: Install host-only build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev openvpn
+          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev openvpn tcpdump
       - name: Link the exact OpenVPN 3 client core and evaluate synthetic profiles
         run: |
           set -euxo pipefail
@@ -224,6 +224,10 @@ jobs:
             if test -s "$deps/local-peer/server.pid"; then sudo kill "$(cat "$deps/local-peer/server.pid")" || true; fi
             if [ "$status" -ne 0 ]; then
               tail -50 "$deps/emulator.log" || true
+              if [ -f "$deps/local-peer/tun-headers.log" ]; then
+                grep -E 'IP 198\.18\.96\.[12]\.[0-9]+ > 198\.18\.96\.[12]\.[0-9]+: UDP' "$deps/local-peer/tun-headers.log" | tail -12 || true
+              fi
+              timeout 8s adb shell ip route show table all | grep -E '^198\.18\.96\.' | tail -8 || true
               if [ -f "$deps/local-peer/server.log" ]; then
                 sudo grep -Eo 'VERIFY OK|Peer Connection Initiated|MULTI: primary virtual IP|PUSH_REPLY|AUTH_FAILED|SIGTERM' "$deps/local-peer/server.log" | sort | uniq -c || true
               fi
@@ -284,6 +288,14 @@ jobs:
             sleep 1
           done
           sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"
+          sudo timeout 40s tcpdump -p -n -q -l -s 28 -c 10 -i noraovpnqa \
+            'ip and udp and port 21543 and (host 198.18.96.1 and (src net 198.18.96.0/24 and dst net 198.18.96.0/24))' \
+            > "$peer/tun-headers.log" 2> "$peer/tun-capture-status.log" &
+          for i in {1..20}; do
+            if grep -Fq 'listening on noraovpnqa' "$peer/tun-capture-status.log"; then break; fi
+            sleep .2
+          done
+          grep -Fq 'listening on noraovpnqa' "$peer/tun-capture-status.log"
           sudo timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
           echo_pid=$!
           for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
