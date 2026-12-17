@@ -179,8 +179,9 @@ jobs:
             --out "$deps/signed-bridge.apk" "$deps/aligned-bridge.apk"
           "$bt/apksigner" verify "$deps/signed-bridge.apk"
           "$bt/aapt2" dump permissions "$deps/signed-bridge.apk" > "$deps/bridge-permissions.txt"
-          test "$(grep -c 'uses-permission' "$deps/bridge-permissions.txt")" -eq 1
-          grep -F 'android.permission.INTERNET' "$deps/bridge-permissions.txt"
+          printf "%s\n" "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'" "uses-permission: name='android.permission.INTERNET'" > "$deps/bridge-expected.txt"
+          LC_ALL=C grep -F 'uses-permission' "$deps/bridge-permissions.txt" | LC_ALL=C sort > "$deps/bridge-actual.txt"
+          diff -u "$deps/bridge-expected.txt" "$deps/bridge-actual.txt"
       - name: Execute the offline OpenVPN JNI evaluator on Android 15
         timeout-minutes: 12
         run: |
