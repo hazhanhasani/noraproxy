@@ -170,6 +170,36 @@ public final class BridgeProbe extends Activity {
                 return data.toString("UTF-8");
             }
         }
+        public boolean markLocalDataReady() {
+            ProductionTunFixture fixture = productionTun;
+            return fixture != null && fixture.onAuthenticatedData();
+        }
+
+        private boolean awaitFixtureRouteRemoval() throws java.io.IOException {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            InetAddress client = InetAddress.getByName("198.18.96.2");
+            InetAddress host = InetAddress.getByName("198.18.96.1");
+            long deadline = SystemClock.elapsedRealtime() + 5000;
+            do {
+                boolean stillPresent = false;
+                for (Network network : cm.getAllNetworks()) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                    if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                    LinkProperties link = cm.getLinkProperties(network);
+                    if (link == null) continue;
+                    if (link.getLinkAddresses().stream().anyMatch(a -> a.getAddress().equals(client)) ||
+                        link.getRoutes().stream().anyMatch(r -> r.getDestination().getAddress().equals(host))) {
+                        stillPresent = true;
+                        break;
+                    }
+                }
+                if (!stillPresent) return true;
+                SystemClock.sleep(100);
+            } while (SystemClock.elapsedRealtime() < deadline);
+            return false;
+        }
+
         public boolean stopLocalSession() {
             ProductionTunFixture fixture = productionTun;
             return fixture != null && fixture.requestStop();
@@ -182,7 +212,11 @@ public final class BridgeProbe extends Activity {
                 String ca = fixture("ca.crt"), cert = fixture("client.crt");
                 String key = fixture("client.key"), nonce = fixture("nonce");
                 int result = productionTun.run(() -> verifyLocal(this, ca, cert, key, nonce));
-                if (result == 0) Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
+                if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
+                if (result == 0) {
+                    Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
+                    Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
+                }
                 else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
             } catch (Exception | LinkageError unexpected) {
                 Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
