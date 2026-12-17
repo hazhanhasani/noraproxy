@@ -171,6 +171,23 @@ jobs:
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray')
+      - name: Audit linked Go module notices from the existing verified cache
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cache = (go env GOMODCACHE)
+          python -B -m unittest discover -s desktop/windows/xray-helper -p test_collect_go_notices.py
+          python -B desktop/windows/xray-helper/collect_go_notices.py --modules (Join-Path $env:RUNNER_TEMP 'nora-xray-stage/notices/Modules.txt') --go-sum upstream-xray/go.sum --cache $cache --output (Join-Path $env:RUNNER_TEMP 'nora-go-notice-review')
+      - name: Retain the Go notice inventory for review
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-linked-Go-notice-review
+          path: ${{ runner.temp }}/nora-go-notice-review/manifest.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Retain unsigned runtime only as short-lived PR test output
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
