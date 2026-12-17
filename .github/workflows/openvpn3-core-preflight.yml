@@ -36,6 +36,15 @@ jobs:
             -o "$RUNNER_TEMP/nora-openvpn3-preflight"
           timeout 20s "$RUNNER_TEMP/nora-openvpn3-preflight"
 
+      - name: Require actual core start to fail closed before sending a packet
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -DHAVE_LZ4 \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/protect_loopback_test.cpp \
+            -pthread -lssl -lcrypto -llz4 -o "$RUNNER_TEMP/nora-openvpn3-protect"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=NoraOfflineCI \
+            -keyout "$RUNNER_TEMP/nora-openvpn3-test.key" -out "$RUNNER_TEMP/nora-openvpn3-test.crt"
+          timeout 15s "$RUNNER_TEMP/nora-openvpn3-protect" "$RUNNER_TEMP/nora-openvpn3-test.crt"
       - name: Invoke the local OpenVPN profile evaluator through JNI on the host JVM
         run: |
           set -euxo pipefail

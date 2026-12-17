@@ -25,3 +25,9 @@ CI also runs the x86-64 offline evaluator on a disposable Android 15 emulator.
 Its one-run sample APK uses a throwaway test certificate, declares no permissions,
 and is never uploaded. Wi-Fi and mobile data are disabled before the fixed JNI call.
 This validates the Android JVM/library path only, not a tunnel, VPN permission, or traffic.
+
+An additional host-only regression starts the real OpenVPN core against a bound
+loopback UDP receiver, rejects the engine's socket-protection request, stops the
+client, and asserts the receiver saw no packet. A disposable certificate is
+generated in CI; certificate checking is left enabled. This does not implement
+the Android VpnService callback or prove a successful tunnel.
