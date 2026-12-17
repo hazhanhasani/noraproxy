@@ -59,17 +59,13 @@ def prepare(profile, kind):
 
 
 def handle_consent(kind):
-    # Only the verified companion and Android's own VPN consent activity may
+    # Only the Android VPN consent activity may
     # receive input, and only on this disposable CI AVD.
     from xml.etree import ElementTree
     nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
     for item in nodes.iter("node"):
         package, resource = item.get("package"), item.get("resource-id")
-        if (kind == "OpenVPN" and package == "de.blinkt.openvpn" and
-                resource == "de.blinkt.openvpn:id/check" and item.get("checked") == "false"):
-            tap(item.get("bounds"))
-            return
-        if package != "com.android.vpndialogs" and not (kind == "OpenVPN" and package == "de.blinkt.openvpn"):
+        if package != "com.android.vpndialogs":
             continue
         if resource == "android:id/button1" and item.get("enabled") == "true" and item.get("text", "").lower() == "ok":
             tap(item.get("bounds"))
@@ -169,20 +165,14 @@ def wireguard():
 
 def openvpn():
     from nora_openvpn_peer import local_server
-    apk = Path(os.environ["RUNNER_TEMP"]) / "nora-companion.apk"
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != "6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698":
-        raise AssertionError("Companion digest mismatch")
-    adb("install", str(apk))
-    try:
-        adb("shell", "pm", "grant", "de.blinkt.openvpn", "android.permission.POST_NOTIFICATIONS")
-        with local_server() as profile:
-            prepare(profile, "OpenVPN")
+    assert not adb("shell", "pm", "list", "packages", "de.blinkt.openvpn").strip()
+    with local_server() as profile:
+        prepare(profile, "OpenVPN")
+        for _ in range(2):
             connect("OpenVPN")
             adb("shell", "ping", "-c", "1", "-W", "4", "198.18.96.1")
             disconnect()
-            print("Android companion permissions, OpenVPN TLS, bidirectional tunnel traffic and stop passed.")
-    finally:
-        adb("uninstall", "de.blinkt.openvpn")
+        print("Embedded OpenVPN TLS, bidirectional traffic and two stop cycles passed.")
 
 
 adb("shell", "wm", "size", "1080x2340")

@@ -1,0 +1,6 @@
+{
+  global:
+    Java_com_v2ray_ang_ui_main_OpenEngine_runCore;
+    Java_com_v2ray_ang_ui_main_OpenEngine_stopCore;
+  local: *;
+};

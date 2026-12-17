@@ -220,7 +220,7 @@ internal class NoraTunnelService : VpnService() {
                     currentCoroutineContext().ensureActive()
                     val now = SystemClock.elapsedRealtime()
                     val networks = physical.toSet()
-                    if (networks != baseline && spec !is OpenSpec) {
+                    if (networks != baseline) {
                         // SSH TCP sessions cannot migrate. Recreate WireGuard after handover and recheck all peers.
                         throw TunnelFailure(Failure.NETWORK)
                     }
@@ -257,8 +257,6 @@ internal class NoraTunnelService : VpnService() {
                 }
             }
             currentCoroutineContext().ensureActive()
-            // The OpenVPN client owns network reconnection. A terminal stop there must stay stopped.
-            if (spec is OpenSpec) throw TunnelFailure(reason)
             val wait = Recovery.delayMs(reason, attempts++, false) ?: throw TunnelFailure(reason)
             show(id, spec, Stage.RECOVERING, reason)
             delay(wait)

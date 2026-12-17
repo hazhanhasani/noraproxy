@@ -1,151 +1,100 @@
 package com.v2ray.ang.ui.main
 
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.IBinder
-import de.blinkt.openvpn.api.IOpenVPNAPIService
-import de.blinkt.openvpn.api.IOpenVPNStatusCallback
-import java.security.MessageDigest
-import kotlinx.coroutines.CompletableDeferred
+import android.net.VpnService
+import androidx.annotation.Keep
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
-/** Only the verified F-Droid build may receive inline keys. No implicit service resolution. */
-internal class OpenBinding(private val context: Context) : ServiceConnection, AutoCloseable {
-    private val ready = CompletableDeferred<IOpenVPNAPIService>()
-    private var bound = false
-    @Volatile var lost = false
-        private set
-
-    companion object {
-        const val PACKAGE = "de.blinkt.openvpn"
-        private const val SIGNER = "4cd330fe6593e2e64b1e1fa383f0c6d73892184fc1cd1a909e71d558d862e212"
-        @Suppress("DEPRECATION")
-        private fun trusted(context: Context): Boolean = runCatching {
-            val info = context.packageManager.getPackageInfo(PACKAGE,
-                if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
-            val cert = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-            info.versionCode >= 225 && cert?.singleOrNull()?.let { signature ->
-                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).toHexString() == SIGNER
-            } == true
-        }.getOrDefault(false)
-
-        suspend fun permission(context: Context): Intent? = OpenBinding(context).use { binding ->
-            val api = binding.open()
-            val request = api.prepare(context.packageName) ?: api.prepareVPNService()
-            if (request != null && request.component?.packageName != PACKAGE) throw TunnelFailure(Failure.OPENVPN)
-            request
-        }
-    }
-
-    suspend fun open(): IOpenVPNAPIService {
-        if (!trusted(context)) throw TunnelFailure(Failure.OPENVPN)
-        val intent = Intent("de.blinkt.openvpn.api.IOpenVPNAPIService")
-            .setClassName(PACKAGE, PACKAGE + ".api.ExternalOpenVPNService")
-        bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
-        if (!bound) throw TunnelFailure(Failure.OPENVPN)
-        return withTimeout(6000) { ready.await() }
-    }
-
-    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        if (trusted(context)) ready.complete(IOpenVPNAPIService.Stub.asInterface(binder))
-        else ready.completeExceptionally(TunnelFailure(Failure.OPENVPN))
-    }
-    override fun onServiceDisconnected(name: ComponentName) { lost = true }
-    override fun onBindingDied(name: ComponentName) { lost = true }
-    override fun close() {
-        if (bound) context.unbindService(this)
-        bound = false
-    }
-}
-
-internal class OpenEngine(context: Context, private val spec: OpenSpec) : AndroidEngine {
-    private val binding = OpenBinding(context)
-    private var api: IOpenVPNAPIService? = null
-    private val initial = CompletableDeferred<Unit>()
-    private val identified = CompletableDeferred<Unit>()
-    private val stopped = CompletableDeferred<Unit>()
+/** OpenVPN 3 runs in the VPN service, with no profile handoff or external storage. */
+@Keep
+internal class OpenEngine(service: VpnService, private val spec: OpenSpec) : AndroidEngine {
+    private companion object { val ids = AtomicLong() }
+    private val id = ids.incrementAndGet()
+    private val tun = EmbeddedOpenTun(service)
+    private val token = requireNotNull(tun.begin())
+    private val addresses = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val routes = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val excluded = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val dns = mutableListOf<String>()
+    private val domains = mutableListOf<String>()
+    private var mtu: Int? = null
+    @Volatile private var stopping = false
     @Volatile private var issue: Failure? = null
     @Volatile private var current = Signal.WAITING
-    @Volatile private var starting = false
-    @Volatile private var previous: String? = null
-    @Volatile private var owned: String? = null
-    @Volatile private var replaced = false
+    private var worker: Thread? = null
 
-    // Ignore cached status on registration. Never consume free-form logs or propagate remote exceptions.
-    private val callback = object : IOpenVPNStatusCallback.Stub() {
-        @Synchronized override fun newStatus(uuid: String?, state: String?, message: String?, level: String?) {
-            if (!initial.isCompleted) {
-                previous = uuid
-                if (level in setOf("LEVEL_CONNECTED", "LEVEL_CONNECTING_SERVER_REPLIED",
-                        "LEVEL_CONNECTING_NO_SERVER_REPLY_YET", "LEVEL_VPNPAUSED", "LEVEL_WAITING_FOR_USER_INPUT"))
-                    issue = Failure.BUSY
-                initial.complete(Unit)
-                return
-            }
-            if (!starting || replaced || stopped.isCompleted) return
-            if (uuid.isNullOrBlank() || uuid == previous) return
-            if (owned == null) {
-                owned = uuid
-                identified.complete(Unit)
-            }
-            if (owned != uuid) {
-                replaced = true
-                issue = Failure.BUSY
-                return
-            }
-            when {
-                level == "LEVEL_AUTH_FAILED" || state == "AUTH_FAILED" -> issue = Failure.AUTH
-                state in setOf("TLS_ERROR", "VERIFY_ERROR") -> issue = Failure.TLS
-                level == "LEVEL_CONNECTED" && state == "CONNECTED" -> current = Signal.HEALTHY
-                level == "LEVEL_NOTCONNECTED" || state in setOf("NOPROCESS", "DISCONNECTED") -> {
-                    current = Signal.DOWN
-                    stopped.complete(Unit)
-                }
-                else -> current = Signal.RECONNECTING
-            }
+    private external fun runCore(id: Long, profile: ByteArray, user: ByteArray, password: ByteArray): Int
+    private external fun stopCore(id: Long)
+    private fun protect(fd: Int) = !stopping && tun.protectSocket(token, fd)
+    private fun option(kind: Int, value: String, bits: Int): Boolean {
+        if (stopping) return false
+        when (kind) {
+            0 -> { addresses.clear(); routes.clear(); excluded.clear(); dns.clear(); domains.clear(); mtu = null }
+            1 -> mtu = bits
+            2 -> addresses.add(EmbeddedOpenTunPlan.Prefix(value, bits))
+            3 -> routes.add(EmbeddedOpenTunPlan.Prefix(value, bits))
+            4 -> excluded.add(EmbeddedOpenTunPlan.Prefix(value, bits))
+            5 -> dns.add(value)
+            6 -> domains.add(value)
+            else -> return false
+        }
+        return addresses.size <= 32 && routes.size <= 256 && excluded.size <= 256 && dns.size <= 16 && domains.size <= 16
+    }
+    private fun establish(): Int {
+        if (stopping) return -1
+        val plan = EmbeddedOpenTunPlan.validate(addresses, routes, excluded, dns, domains, mtu)
+        return tun.establish(token, plan)?.use { it.detachFd() } ?: -1
+    }
+    private fun status(code: Int) {
+        if (stopping || issue != null) return
+        when (code) {
+            1 -> current = Signal.HEALTHY
+            2 -> issue = Failure.AUTH
+            3 -> issue = Failure.TLS
+            4 -> current = Signal.RECONNECTING
         }
     }
-
     override suspend fun start() {
-        val remote = binding.open()
-        api = remote
-        remote.registerStatusCallback(callback)
-        withTimeout(5000) { initial.await() }
-        issue?.let { throw TunnelFailure(it) }
-        // A temporary profile avoids adding a permanent copy to the other app's profile list.
-        starting = true
-        try {
-            remote.startVPN(spec.engineText)
-        } catch (_: android.os.RemoteException) {
-            if (owned == null) starting = false
-            throw TunnelFailure(Failure.OPENVPN)
+        try { System.loadLibrary("noraopenvpn") }
+        catch (_: LinkageError) { throw TunnelFailure(Failure.OPENVPN) }
+        val lines = spec.engineText.lines().toMutableList()
+        val auth = lines.indexOfFirst { it.trim() == "<auth-user-pass>" }
+        val user = if (auth < 0) byteArrayOf() else lines[auth+1].encodeToByteArray()
+        val pass = if (auth < 0) byteArrayOf() else lines[auth+2].encodeToByteArray()
+        if (auth >= 0) {
+            lines.subList(auth, auth+4).clear()
+            lines.add("auth-user-pass")
         }
+        val profile = lines.joinToString("\n").encodeToByteArray()
+        worker = Thread({
+            try {
+                if (!stopping) {
+                    val result = runCore(id, profile, user, pass)
+                    if (!stopping && issue == null && current == Signal.WAITING)
+                        issue = if (result == 2) Failure.AUTH else Failure.OPENVPN
+                }
+            } catch (_: LinkageError) { issue = Failure.OPENVPN }
+            catch (_: Exception) { issue = Failure.ENGINE }
+            finally {
+                profile.fill(0); user.fill(0); pass.fill(0)
+                current = Signal.DOWN
+                tun.end(token)
+            }
+        }, "NoraOpenVPN").also { it.start() }
     }
-
     override fun health(): Signal {
         issue?.let { throw TunnelFailure(it) }
-        if (binding.lost) throw TunnelFailure(Failure.STOP)
         return current
     }
-
     override suspend fun stop() {
-        try {
-            if (starting && !replaced && !stopped.isCompleted) {
-                // The remote service's disconnect method is global. A request alone is insufficient.
-                if (binding.lost) throw TunnelFailure(Failure.STOP)
-                withTimeout(4000) { identified.await() }
-                if (!replaced && !binding.lost && !stopped.isCompleted) {
-                    api?.disconnect()
-                    withTimeout(6000) { stopped.await() }
-                }
+        stopping = true
+        tun.end(token)
+        withTimeout(12000) {
+            while (worker?.isAlive == true) {
+                stopCore(id)
+                delay(80)
             }
-        } finally {
-            starting = false
-            try { api?.unregisterStatusCallback(callback) } finally { binding.close() }
         }
     }
 }

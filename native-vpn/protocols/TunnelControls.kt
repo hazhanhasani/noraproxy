@@ -85,9 +85,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
         val row = rows.firstOrNull { it.id == status.id } ?: return@LaunchedEffect
         val attempt = status.authorization ?: return@LaunchedEffect
         try {
-            val request = if (row.kind == TunnelKind.OPENVPN) {
-                withContext(Dispatchers.IO) { OpenBinding.permission(context.applicationContext) }
-            } else VpnService.prepare(context)
+            val request = VpnService.prepare(context)
             if (NativeSession.state.value.authorization != attempt) return@LaunchedEffect
             if (request == null) NativeSession.launch(context, row.id, attempt)
             else if (status.permissionGrants >= 2) NativeSession.permissionResult(attempt, false)
@@ -144,8 +142,8 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
                 info = withContext(Dispatchers.IO) {
                     when (val spec = TunnelProfiles.parse(TunnelVault.get(context, row.id).body)) {
                         is WireSpec -> "اتصال پس از تأیید تبادل کلید با همهٔ همتاها نمایش داده می‌شود. در صورت نیاز ترافیک ارسال کنید."
-                        is OpenSpec -> "برای اتصال، کانفیگ و کلیدها به برنامه OpenVPN for Android نصب‌شده از F-Droid فرستاده می‌شود. مدیریت مجوز و اتصال با آن برنامه است. یک نسخه موقت از پروفایل با سیاست ذخیره‌سازی همان برنامه نگهداری می‌شود." +
-                            if (spec.advisory.isEmpty()) "" else "\nگزینه‌های نادیده‌گرفته‌شده توسط آن برنامه\n" + spec.advisory.joinToString()
+                        is OpenSpec -> "اتصال با موتور داخلی OpenVPN 3 انجام می‌شود. نیازی به نصب برنامهٔ دیگری نیست." +
+                            if (spec.advisory.isEmpty()) "" else "\nگزینه‌های نادیده‌گرفته‌شده توسط موتور\n" + spec.advisory.joinToString()
                         is SshSpec -> buildString {
                             append("تونل TCP و DNS از طریق SSH. سایر ترافیک UDP عبور نمی‌کند. اثر انگشت را با مدیر سرور بررسی کنید.\n")
                             append("SHA256:" + kotlin.io.encoding.Base64.Default.encode(spec.pin).trimEnd('='))

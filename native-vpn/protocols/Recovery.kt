@@ -11,7 +11,7 @@ internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     SSH_HANDSHAKE("مذاکرهٔ SSH با سرور کامل نشد", true),
     SSH_CRYPTO("الگوریتم‌های امن SSH در دستگاه و سرور سازگار نیستند"),
     FORWARD("انتقال پورت در دسترس نیست"),
-    OPENVPN("نسخه معتبر OpenVPN for Android از F-Droid لازم است"),
+    OPENVPN("راه‌اندازی موتور داخلی OpenVPN انجام نشد. سازگاری پروفایل را بررسی کنید"),
     TLS("گواهی یا تنظیمات TLS پذیرفته نشد"),
     NETWORK("ارتباط شبکه قطع شد", true),
     DNS("پاسخی از DNS دریافت نشد", true),

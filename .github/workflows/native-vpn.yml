@@ -2,7 +2,7 @@ name: Build NoraProxy Native VPN
 
 on:
   push:
-    branches: [feat/nora-cross-platform-integration, main, feat/native-xray-vpn]
+    branches: [feat/nora-independent-engines, feat/nora-cross-platform-integration, main, feat/native-xray-vpn]
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
@@ -57,7 +57,72 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  embedded-openvpn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: android-arm64, triple: aarch64 }
+          - { abi: armeabi-v7a, target: android-arm, triple: armv7a }
+          - { abi: x86, target: android-x86, triple: i686 }
+          - { abi: x86_64, target: android-x86_64, triple: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: tls
+          persist-credentials: false
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'ndk;27.2.12479018'
+      - name: Cross-compile the internal OpenVPN client and TLS provider
+        env:
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.target }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev
+          mkdir -p included "bundle/libs/$ABI" "bundle/licenses/$ABI"
+          cp -a /usr/include/asio /usr/include/asio.hpp included/
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          (cd tls && ./Configure "$TARGET" -D__ANDROID_API__=24 no-shared no-tests no-apps -fPIC && make -s -j3 build_libs)
+          out="bundle/libs/$ABI/libnoraopenvpn.so"
+          "${TRIPLE}-linux-android$([ "$ABI" != armeabi-v7a ] || echo eabi)24-clang++" \
+            -std=c++17 -O2 -fPIC -shared -static-libstdc++ -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL \
+            -Iincluded -Icore -Itls/include core/client/ovpncli.cpp native-vpn/embedded/client.cpp \
+            tls/libssl.a tls/libcrypto.a -pthread -ldl -llog -Wl,-z,defs,-z,max-page-size=16384 \
+            -Wl,--version-script=native-vpn/embedded/exports.map -o "$out"
+          llvm-strip --strip-unneeded "$out"
+          llvm-nm -D --defined-only "$out" | grep 'OpenEngine_runCore'
+          cp core/LICENSE.rst core/COPYRIGHT.AGPLV3 tls/LICENSE.txt "bundle/licenses/$ABI/"
+          cp /usr/share/doc/libasio-dev/copyright "bundle/licenses/$ABI/Asio.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-openvpn-${{ matrix.abi }}
+          path: bundle/
+          retention-days: 2
+          if-no-files-found: error
   build-native-vpn:
+    needs: embedded-openvpn
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -125,6 +190,16 @@ jobs:
           mkdir -p upstream/V2rayNG/app/libs
           cp -r upstream/libs/. upstream/V2rayNG/app/libs/
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: embedded-openvpn-*
+          merge-multiple: true
+          path: embedded
+      - name: Stage all four OpenVPN architectures
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do test -s "embedded/libs/$abi/libnoraopenvpn.so"; done
+          cp -r embedded/libs/. upstream/V2rayNG/app/libs/
+          cp -r embedded/licenses/arm64-v8a native-vpn/licenses/openvpn3
       - name: Resolve upstream Xray AAR release version
         id: xray
         working-directory: upstream/AndroidLibXrayLite
@@ -361,6 +436,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -t app/build/outputs/apk/playstore/debug/*universal.apk "lib/$abi/libnoraopenvpn.so"
+          done
 
       - name: Verify compiled debug APK identity and version
         shell: bash
@@ -548,7 +626,7 @@ jobs:
       fail-fast: false
       matrix:
         check: [offline-upgrade, local-vpn-sessions]
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/nora-cross-platform-integration' || github.ref == 'refs/heads/feat/nora-independent-engines'))
     needs: build-native-vpn
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -571,10 +649,6 @@ jobs:
           python3 -m pip install --disable-pip-version-check paramiko==5.1.0
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wireguard-tools openvpn
-          for origin in https://f-droid.org/repo https://ftp.fau.de/fdroid/repo https://f-droid.org/archive; do
-            if curl -fsSL --retry 2 --max-time 60 "$origin/de.blinkt.openvpn_225.apk" -o "$RUNNER_TEMP/nora-companion.apk"; then break; fi
-          done
-          echo "6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698  $RUNNER_TEMP/nora-companion.apk" | sha256sum --check
       - name: Start a disposable emulator for the selected test suite
         timeout-minutes: 20
         shell: bash
@@ -589,7 +663,7 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image"
+          sdkmanager --install "emulator" "platform-tools" "$image" || sdkmanager --install "emulator" "platform-tools" "$image"
           echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
           test -s "$ANDROID_AVD_HOME/nora.avd/config.ini"
           # Some command-line tools write the AVD index to a different XDG home.
