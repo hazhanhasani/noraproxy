@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         DataContext = this;
         InitializeAppearance();
         LoadLocationPreferences();
+        RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         RefreshSettingsUpdateSummary();
@@ -93,6 +94,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && ImportDialog.Visibility == Visibility.Visible)
         {
             CloseImportDialog();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && SettingsPage.IsVisible && !SettingsIndex.IsVisible)
+        {
+            ShowSettingsDetail(null);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && _fullScreen)
@@ -204,11 +210,13 @@ public partial class MainWindow : Window
 
     private void SettingsBack_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(null);
     private void SettingsPrivacy_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsPrivacyPanel);
+    private void SettingsReports_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsReportPanel);
     private void SettingsUpdate_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsUpdatePanel);
 
     private void ShowSettingsDetail(FrameworkElement? detail)
     {
         SettingsIndex.Visibility = detail is null ? Visibility.Visible : Visibility.Collapsed;
+        SettingsReportPanel.Visibility = detail == SettingsReportPanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsPrivacyPanel.Visibility = detail == SettingsPrivacyPanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsUpdatePanel.Visibility = detail == SettingsUpdatePanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.ScrollToTop();
@@ -285,7 +293,7 @@ public partial class MainWindow : Window
             if (sources.Length == 1) await RefreshSubscriptionAsync(sources[0]);
             else if (sources.Length > 1) SubscriptionFeedback.Text = "اشتراک‌ها ذخیره شدند؛ برای هرکدام «دریافت کانفیگ‌ها» را بزنید.";
         }
-        catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
+        catch (ArgumentException ex) { TrackWindowsError("invalid_configuration"); ImportFeedback.Text = ex.Message; }
         catch (Exception)
         {
             ImportFeedback.Text = "ذخیره امن ناموفق بود؛ هیچ تغییری در فهرست ایجاد نشد.";

@@ -2,13 +2,14 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke]
+    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - '.github/workflows/windows-xray-helper.yml'
 
 permissions:
@@ -154,6 +156,14 @@ jobs:
           & 'desktop/windows/xray-helper/verify_installed_broker_windows.ps1' `
             -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build/NoraProxy.TunnelBroker.exe')
+      - name: Exercise private runtime installer with no publication
+        if: github.ref == 'refs/heads/feat/windows-private-runtime-package'
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/verify_private_runtime_installer.ps1' `
+            -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
+            -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
+            -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:

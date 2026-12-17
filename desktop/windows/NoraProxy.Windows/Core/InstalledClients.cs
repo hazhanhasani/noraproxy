@@ -40,9 +40,9 @@ internal static class InstalledClient
     internal static string Require(string relative)
     {
         var path = Path.Combine(Programs, relative);
-        if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.");
+        if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.", "runtime_unavailable");
         if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-            throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.");
+            throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.", "vpn_permission_denied");
         var file = new TrustFile { Size = (uint)Marshal.SizeOf<TrustFile>(), Path = path };
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
         try
@@ -51,7 +51,7 @@ internal static class InstalledClient
             var data = new TrustData { Size = (uint)Marshal.SizeOf<TrustData>(), Ui = 2, Choice = 1, File = ptr };
             var action = new Guid("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
             if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0)
-                throw new TunnelError("امضای برنامه نصب‌شده تأیید نشد.");
+                throw new TunnelError("امضای برنامه نصب‌شده تأیید نشد.", "runtime_unavailable");
         }
         finally
         {
@@ -73,7 +73,7 @@ internal static class InstalledClient
     }
 }
 
-internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
+internal sealed class WindowsOpenVpn(string config) : IVpnEngine
 {
     private Process? process;
     private EventWaitHandle? exit;
@@ -162,8 +162,8 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
     {
         cancellation.ThrowIfCancellationRequested();
         ReadLog();
-        if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.");
-        if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.");
+        if (authFailed) throw new TunnelError("احراز هویت OpenVPN ناموفق بود.", "credential_rejected");
+        if (tlsFailed) throw new TunnelError("گواهی سرور OpenVPN تأیید نشد.", "openvpn_tls_failed");
         if (process == null || process.HasExited) throw new IOException();
         return Task.FromResult(online ? "OpenVPN" : null);
     }
@@ -180,7 +180,7 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
                 catch (OperationCanceledException)
                 {
                     if (!process.HasExited) process.Kill();
-                    throw new TunnelError("توقف عادی OpenVPN تأیید نشد. مسیرها و DNS را بررسی کنید.");
+                    throw new TunnelError("توقف عادی OpenVPN تأیید نشد. مسیرها و DNS را بررسی کنید.", "tunnel_stop_failed");
                 }
             }
         }
@@ -193,14 +193,14 @@ internal sealed class WindowsOpenVpn(string config) : IWindowsTunnel
                 if (configPath != null && File.Exists(configPath)) File.Delete(configPath);
                 if (logPath != null && File.Exists(logPath)) File.Delete(logPath);
             }
-            catch { throw new TunnelError("پاک‌سازی فایل‌های موقت OpenVPN انجام نشد."); }
+            catch { throw new TunnelError("پاک‌سازی فایل‌های موقت OpenVPN انجام نشد.", "tunnel_stop_failed"); }
             configPath = null;
             logPath = null;
         }
     }
 }
 
-internal sealed class WindowsWireGuard(string config) : IWindowsTunnel
+internal sealed class WindowsWireGuard(string config) : IVpnEngine
 {
     private readonly string name = "Nora" + Guid.NewGuid().ToString("N")[..10];
     private string? manager, tool, path;
@@ -272,6 +272,6 @@ internal sealed class WindowsWireGuard(string config) : IWindowsTunnel
             if (submitted) await Run(manager!, CancellationToken.None, "/uninstalltunnelservice", name);
             if (path != null && File.Exists(path)) File.Delete(path);
         }
-        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید."); }
+        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید.", "tunnel_stop_failed"); }
     }
 }

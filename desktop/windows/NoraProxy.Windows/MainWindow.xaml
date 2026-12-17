@@ -246,7 +246,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <Button Click="Subscriptions_Click" Content="افزودن یا مدیریت پروفایل"/>
-          <TextBlock Text="کانفیگ‌های Xray نمایش داده می‌شوند؛ اتصالشان تا آماده‌شدن موتور ویندوز غیرفعال است." Style="{StaticResource MutedStyle}" />
+          <TextBlock Text="برای اتصال، یک کانفیگ سازگار را از لوکیشن‌ها انتخاب کنید." Style="{StaticResource MutedStyle}" />
         </StackPanel>
       </ScrollViewer>
 
@@ -366,6 +366,13 @@
                     <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="محافظت از پروفایل‌های ذخیره‌شده" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
                   </DockPanel>
                 </Button>
+                <Button Click="SettingsReports_Click" AutomationProperties.Name="مرکز گزارش‌ها" AutomationProperties.AutomationId="ReportsNavButton" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="مرکز گزارش‌ها" FontWeight="SemiBold"/><TextBlock x:Name="ReportSummary" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                  </DockPanel>
+                </Button>
                 <Button Click="SettingsUpdate_Click" AutomationProperties.Name="به‌روزرسانی برنامه" HorizontalContentAlignment="Stretch">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
@@ -411,6 +418,28 @@
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
           </Border>
+          </StackPanel>
+          <StackPanel x:Name="SettingsReportPanel" Visibility="Collapsed">
+            <Button Click="SettingsBack_Click" HorizontalAlignment="Right" Content="بازگشت به تنظیمات" Margin="0,0,0,10"/>
+            <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="مرکز گزارش‌ها" FontSize="17" FontWeight="Bold"/>
+                <TextBlock Text="ارسال اختیاری است. خطاها فقط در همین اجرا شمرده می‌شوند. خاموش کردن، گزارش‌های ارسال‌نشده را پاک می‌کند."
+                           Style="{StaticResource MutedStyle}" Margin="0,8,0,14"/>
+                <CheckBox x:Name="ReportConsent" Content="ثبت خطا در همین اجرا" Foreground="{DynamicResource TextBrush}"
+                          Checked="ReportConsent_Changed" Unchecked="ReportConsent_Changed" Padding="6,0"/>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}">
+              <StackPanel>
+                <TextBlock Text="خلاصهٔ گزارش" FontWeight="Bold"/>
+                <TextBlock x:Name="ReportCount" Style="{StaticResource MutedStyle}" LineHeight="24" Margin="0,6,0,10"/>
+                <Button x:Name="SendReport" Content="بازبینی و ارسال گزارش" Click="SendReport_Click" IsEnabled="False"/>
+                <Button x:Name="ClearReports" Content="پاک کردن گزارش‌های ارسال‌نشده" Click="ClearReports_Click" IsEnabled="False" Margin="0,8,0,4"/>
+                <TextBlock x:Name="ReportFeedback" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="آدرس سرور، رمز، کلید، متن کانفیگ و مشخصات دستگاه در گزارش نیستند." Style="{StaticResource MutedStyle}" Margin="0,9,0,0"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

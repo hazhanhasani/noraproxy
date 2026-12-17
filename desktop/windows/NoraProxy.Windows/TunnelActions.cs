@@ -47,6 +47,7 @@ public partial class MainWindow
             "ssh" => "پروکسی محلی SOCKS5 و انتقال پورت SSH",
             "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
             "openvpn" => "نیازمند OpenVPN Community ویندوز و دسترسی مدیر",
+            _ when profile?.CanUseXray == true => "Xray · تونل ویندوز با تأیید مسیر و ترافیک",
             _ => "پروفایل انتخاب کنید."
         });
     }
@@ -87,7 +88,8 @@ public partial class MainWindow
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
             "wireguard" => "یک سرویس موقت WireGuard نصب می‌شود و مسیرها و DNS سیستم ممکن است تغییر کنند.",
-            _ => "تنظیمات به OpenVPN نصب‌شده ارسال می‌شود. مسیرها و DNS سیستم ممکن است تغییر کنند."
+            "openvpn" => "تنظیمات به OpenVPN نصب‌شده ارسال می‌شود. مسیرها و DNS سیستم ممکن است تغییر کنند.",
+            _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
         if (warning == null || MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
             MessageBoxImage.Warning) != MessageBoxResult.OK) return;
@@ -98,9 +100,9 @@ public partial class MainWindow
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
                 Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token));
         }
-        catch (TunnelError error) { Present("نیاز به بررسی", error.Message); }
+        catch (TunnelError error) { TrackWindowsError(error.Code); Present("نیاز به بررسی", error.Message); }
         catch (Exception) when (session.IsCancellationRequested) { Present("خاموش", "اتصال قطع شد."); }
-        catch (Exception) { Present("خطای اتصال", "دسترسی، تنظیمات، نصب موتور و وضعیت شبکه را بررسی کنید."); }
+        catch (Exception) { TrackWindowsError("native_start_failed"); Present("خطای اتصال", "دسترسی، تنظیمات، نصب موتور و وضعیت شبکه را بررسی کنید."); }
         finally
         {
             _session = null;
@@ -174,7 +176,7 @@ public partial class MainWindow
             try
             {
                 var item = SubscriptionImport.Parse(input.Text).Single();
-                if (item.Kind != entry.Kind || string.IsNullOrWhiteSpace(title.Text) ||
+                if (item.Kind != entry.Kind || (entry.CanUseXray && !item.CanUseXray) || string.IsNullOrWhiteSpace(title.Text) ||
                     title.Text.Any(char.IsControl) || Entries.Any(e => e.Id != entry.Id && e.Value == item.Value))
                     throw new InvalidDataException();
                 var updated = entry with { DisplayName = title.Text.Trim(), Value = item.Value };

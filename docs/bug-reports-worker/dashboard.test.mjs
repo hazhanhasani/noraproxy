@@ -57,7 +57,7 @@ function fixture(rows = data, receipts = 58) {
 
 test("filters accept only supported keys and values", () => {
   assert.deepEqual(filters(url("days=200&api=2&version=abc&code=constructor").searchParams),
-    { days: 7, api: "", code: "", version: "" });
+    { days: 7, api: "", code: "", version: "", platform: "android" });
   assert.equal(filters(url("api=29&days=14&version=0.2.44-dev").searchParams).version, "0.2.44-dev");
 });
 
@@ -91,4 +91,25 @@ test("malformed database and URL strings never turn into markup", async () => {
   const html = await renderDashboard(url("version=<iframe>&code=toString&api=33a"),
     fixture([["2026-12-16", "<img>", 30, "<script>", 1]]), now);
   assert.doesNotMatch(html, /<iframe|<img|<script|toString|33a/);
+});
+
+test("Windows filter isolates Windows reports from Android and ignores Android API", async () => {
+  const rows = [...data, ["2026-12-16", "0.1.7", 0, "invalid_configuration", 1]];
+  const win = await renderDashboard(url("platform=windows&api=34"), fixture(rows), now);
+  assert.match(win, /0\.1\.7/);
+  assert.doesNotMatch(win, /0\.2\.44|API 0|name="api"/);
+  const android = await renderDashboard(url("platform=android"), fixture(rows), now);
+  assert.match(android, /0\.2\.44/);
+  assert.doesNotMatch(android, /0\.1\.7/);
+});
+
+test("Windows panel keeps platform on reset and hides Android-only counters", async () => {
+  const events = [["2026-12-16", "0.2.1", 0, "tunnel_stop_failed", 3],
+                  ["2026-12-16", "0.2.1", 0, "ssh_host_key_mismatch", 1]];
+  const win = await renderDashboard(url("platform=windows&code=ssh_host_key_mismatch"), fixture(events), now);
+  assert.match(win, /اثر انگشت SSH/);
+  assert.match(win, /توقف تأیید نشد/);
+  assert.match(win, /روزهای دارای گزارش/);
+  assert.doesNotMatch(win, /رسیدهای امروز|کرش برنامه|name="api"/);
+  assert.equal(filters(url("platform=android&code=ssh_host_key_mismatch").searchParams).code, "");
 });

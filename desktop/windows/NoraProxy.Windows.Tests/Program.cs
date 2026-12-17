@@ -70,7 +70,30 @@ Reject("https://localhost/private");
 Reject("https://user:pass@service.example/file");
 Reject("bad input");
 Reject(new string('a', 65_537));
-Assert(!new UnavailableVpnEngine().IsAvailable, "Unimplemented engine must fail closed");
+var protocol = SubscriptionImport.Parse("vless://11111111-1111-4111-8111-111111111111@example.invalid:443?security=tls&type=ws&path=%2F").Single();
+Assert(protocol.CanUseXray && protocol.CanTunnel, "Compatible Windows profiles must be selectable");
+Assert(!(protocol with { Value = protocol.Value + "&allowInsecure=1" }).CanTunnel, "Edited profile must be revalidated");
+Assert(!WindowsXrayTunnel.OwnedRoutes(10,11,20,20) && !WindowsXrayTunnel.OwnedRoutes(10,10,null,null), "Partial TUN ownership");
+Assert(WindowsXrayTunnel.OwnedRoutes(10,10,20,20), "Dual-stack TUN evidence");
+Assert(!WindowsXrayTunnel.ValidAnswer("{}"u8.ToArray()), "HTTP success without DNS response");
+Assert(!WindowsXrayTunnel.ValidAnswer("""{"Status":3,"Answer":[]}"""u8.ToArray()), "NXDOMAIN is not connection evidence");
+Assert(WindowsXrayTunnel.ValidAnswer("""{"Status":0,"Answer":[{"name":"example.com.","type":1,"data":"192.0.2.1"}]}"""u8.ToArray()), "Confirmed DNS response");
+var batch = new WindowsReportBatch();
+batch.Record("invalid_configuration");
+Assert(batch.Count == 0, "Default report collection must be off");
+batch.SetConsent(true);
+batch.Record("invalid_configuration");
+batch.Record("PRIVATE");
+var reportJson = batch.Prepare(new Version(0,2,1));
+Assert(batch.Count == 1 && !reportJson.Contains("PRIVATE") && reportJson.Contains("windows"), "Allowlisted reports");
+batch.Record("native_start_failed");
+Assert(batch.Prepare(new Version(0,2,1)) == reportJson, "Retries must reuse the pending receipt");
+batch.Acknowledge();
+Assert(batch.Count == 1, "New errors must survive acknowledgement");
+for(int i=0;i<30;i++) batch.Record("native_start_failed");
+Assert(batch.Count == 8, "Event counts must be capped");
+batch.SetConsent(false);
+Assert(batch.Count == 0, "Withdrawal must clear queued reports");
 
 // Disposable values only. Test failures must not print configuration snippets.
 static string MakeKey() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
@@ -122,7 +145,7 @@ Reject(inline + "\nroute-ipv6 fd00::/8 invalid");
 Reject(inline + "\nroute 10.1.0.0 255.255.0.0 invalid");
 Reject(inline + "\n<tls-auth>\ninvalid\n</tls-auth>");
 Reject(inline.Replace("remote-cert-tls server", ""));
-Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Preview Xray routes stay offline");
+Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Invalid Xray fixtures must stay offline");
 
 if (Environment.GetEnvironmentVariable("NORA_LOOPBACK_SSH") is string uri)
 {
