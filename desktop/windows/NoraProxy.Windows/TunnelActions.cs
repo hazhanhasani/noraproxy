@@ -49,8 +49,8 @@ public partial class MainWindow
 
         Present("خاموش", profile?.Kind switch {
             "ssh" => "VPN با SSH · نیازمند بستهٔ ترکیبی نورا و مجوز ویندوز",
-            "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
-            "openvpn" => "نیازمند OpenVPN Community ویندوز و دسترسی مدیر",
+            "wireguard" => "WireGuard · بستهٔ کامل نورا و دسترسی مدیر",
+            "openvpn" => "OpenVPN · بستهٔ کامل نورا و دسترسی مدیر",
             _ when profile?.CanUseXray == true => "Xray · تونل ویندوز با تأیید مسیر و ترافیک",
             _ => "پروفایل انتخاب کنید."
         });
@@ -98,7 +98,7 @@ public partial class MainWindow
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
             "wireguard" => "یک سرویس موقت WireGuard نصب می‌شود و مسیرها و DNS سیستم ممکن است تغییر کنند.",
-            "openvpn" => "تنظیمات به OpenVPN نصب‌شده ارسال می‌شود. مسیرها و DNS سیستم ممکن است تغییر کنند.",
+            "openvpn" => "نورا یک رابط شبکهٔ موقت برای OpenVPN ایجاد می‌کند. مسیرها و DNS سیستم ممکن است تغییر کنند.",
             _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
         if (warning == null || MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,

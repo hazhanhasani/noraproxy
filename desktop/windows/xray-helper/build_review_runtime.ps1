@@ -47,6 +47,7 @@ if ($CombinedDesktop) {
     if (Test-Path -LiteralPath $desktopSource) { throw 'Desktop staging must be fresh.' }
     dotnet publish desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $desktopSource
     $desktopHash = (Get-FileHash -LiteralPath (Join-Path $desktopSource 'NoraProxy.exe') -Algorithm SHA256).Hash
+    & 'desktop/windows/installer/stage_clients.ps1' -Destination (Join-Path $VerifiedRuntime 'Clients')
     $desktopArgs = @("/DDesktopSource=$desktopSource")
     $setupName = 'NoraProxy-Xray-Combined-Review-win-x64.exe'
 }
@@ -58,6 +59,11 @@ try {
     $installed = Start-Process -FilePath $setup -ArgumentList $options -PassThru -Wait
     if ($installed.ExitCode -ne 0) { throw 'Review installer failed.' }
     if ($CombinedDesktop) {
+        if ((Test-Path "$env:ProgramFiles/WireGuard/wg.exe") -or (Test-Path "$env:ProgramFiles/OpenVPN/bin/openvpn.exe")) { throw 'Client isolation required' }
+        $test = 'desktop/windows/NoraProxy.Windows.Tests'
+        dotnet run --project $test -c Release -- --bundled-clients
+        if ($LASTEXITCODE -ne 0) { throw 'Bundled client tests failed' }
+        if ((Get-Service 'WireGuardTunnel$Nora*') -or (Get-ChildItem $runtime -Filter 'Nora*.conf') -or (Get-NetAdapter -Name 'NoraOvpn*' -ErrorAction SilentlyContinue)) { throw 'Client cleanup incomplete' }
         $desktopExe = Join-Path $desktop 'NoraProxy.exe'
         if ((Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash -cne $desktopHash) { throw 'Installed desktop differs from tested publish output.' }
         if (!(Test-Path -LiteralPath $shortcut)) { throw 'Review Start menu shortcut missing.' }

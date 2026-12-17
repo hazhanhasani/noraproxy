@@ -11,7 +11,7 @@ internal static class WindowsWireGuardLoopback
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
             throw new InvalidOperationException("Requires a disposable hosted Windows agent.");
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(75));
-        var binary = InstalledClient.Require(@"WireGuard\wg.exe");
+        var binary = InstalledClient.Client(@"WireGuard\wg.exe");
 
         async Task<string> Key(string command, string? input = null)
         {
@@ -52,7 +52,7 @@ internal static class WindowsWireGuardLoopback
             await right.StartAsync(limit.Token);
             while (await left.ObserveAsync(limit.Token) == null || await right.ObserveAsync(limit.Token) == null)
                 await Task.Delay(750, limit.Token);
-            Console.WriteLine($"Official WireGuard manager converted both configurations and both local peers confirmed handshakes in cycle {cycle}.");
+            Console.WriteLine($"Both local peers confirmed handshakes in cycle {cycle}.");
         }
     }
 }

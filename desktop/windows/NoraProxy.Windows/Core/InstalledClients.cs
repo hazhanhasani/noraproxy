@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Security.AccessControl;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -36,6 +37,28 @@ internal static class InstalledClient
 
     [DllImport("wintrust.dll", ExactSpelling = true)]
     private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
+
+    internal static bool Bundled => Directory.Exists(Path.Combine(WindowsXrayBrokerProtocol.RuntimeDirectory, "Clients"));
+    internal static string Client(string relative)
+    {
+        if (!Bundled) return Require(relative);
+        var path = Path.Combine(WindowsXrayBrokerProtocol.RuntimeDirectory, "Clients", relative);
+        WindowsXrayBrokerProtocol.CheckProtectedPath(path, false);
+        return Require(Path.GetRelativePath(Programs, path));
+    }
+
+    internal static async Task Adapter(string operation, string adapter)
+    {
+        var binary = Client(@"OpenVPN\bin\tapctl.exe");
+        string[] args = operation == "create" ? ["create", "--hwid", "tap0901", "--name", adapter] : ["delete", adapter];
+        using var process = Process.Start(Command(binary, args)) ?? throw new IOException();
+        process.StandardInput.Close();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        try {
+            await process.WaitForExitAsync(limit.Token);
+            if (process.ExitCode != 0) throw new TunnelError("مدیریت رابط داخلی OpenVPN انجام نشد.", "runtime_unavailable");
+        } finally { if (!process.HasExited) process.Kill(); }
+    }
 
     internal static string Require(string relative)
     {
@@ -84,10 +107,19 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     private volatile string phase = "starting";
     private bool launched;
 
-    public Task StartAsync(CancellationToken cancellation)
+    private string? adapter;
+    public async Task StartAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        return StartProcessAsync(InstalledClient.Require(@"OpenVPN\bin\openvpn.exe"), cancellation);
+        var binary = InstalledClient.Client(@"OpenVPN\bin\openvpn.exe");
+        if (InstalledClient.Bundled)
+        {
+            var name = "NoraOvpn" + Guid.NewGuid().ToString("N")[..10];
+            await InstalledClient.Adapter("create", name);
+            adapter = name;
+            cancellation.ThrowIfCancellationRequested();
+        }
+        await StartProcessAsync(binary, cancellation);
     }
 
     // OpenVPN 2.6 read_config_file and 2.7 options_parse.c recognize the literal
@@ -101,7 +133,11 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
         cancellation.ThrowIfCancellationRequested();
         var name = @"Global\NoraExit-" + Guid.NewGuid().ToString("N");
         exit = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        process = new Process { StartInfo = Command(binary, name) };
+        var command = Command(binary, name);
+        if (adapter != null)
+            foreach (var arg in new[] { "--disable-dco", "--windows-driver", "tap-windows6", "--dev-node", adapter })
+                command.ArgumentList.Add(arg);
+        process = new Process { StartInfo = command };
         process.OutputDataReceived += ObserveMessage;
         process.ErrorDataReceived += ObserveMessage;
         launched = process.Start();
@@ -183,6 +219,11 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
         {
             process?.Dispose();
             exit?.Dispose();
+            if (adapter != null)
+            {
+                try { await InstalledClient.Adapter("delete", adapter); adapter = null; }
+                catch { throw new TunnelError("حذف رابط OpenVPN تأیید نشد.", "tunnel_stop_failed"); }
+            }
         }
     }
 }
@@ -229,32 +270,54 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
     public async Task StartAsync(CancellationToken cancellation)
     {
         expected = NativeProfile.ParseWireGuard(config);
-        manager = InstalledClient.Require(@"WireGuard\wireguard.exe");
-        tool = InstalledClient.Require(@"WireGuard\wg.exe");
-        var directory = Path.Combine(InstalledClient.Programs, @"WireGuard\Data\Configurations");
-        if (!Directory.Exists(directory)) throw new TunnelError("مدیر WireGuard ویندوز در دسترس نیست.");
-        // Only use the installed manager's protected drop directory, never a user temp folder.
-        // Wait for LocalSystem DPAPI conversion before registering a tunnel service.
-        var drop = Path.Combine(directory, name + ".conf");
-        var temp = drop + ".tmp";
-        path = drop + ".dpapi";
-        try
+        manager = InstalledClient.Client(@"WireGuard\wireguard.exe");
+        tool = InstalledClient.Client(@"WireGuard\wg.exe");
+        bool bundled = InstalledClient.Bundled;
+        if (bundled)
         {
-            await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                var bytes = Encoding.UTF8.GetBytes(config);
-                try { await stream.WriteAsync(bytes, cancellation); }
-                finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
-            }
-            File.Move(temp, drop);
-            for (var n = 0; n < 50 && (File.Exists(drop) || !File.Exists(path)); n++)
-                await Task.Delay(150, cancellation);
-            if (File.Exists(drop) || !File.Exists(path)) throw new TunnelError("رمزگذاری توسط مدیر WireGuard انجام نشد.");
+            // Custom path outside the official manager store. Create with a restrictive ACL
+            // before writing a single byte. The service reads it once at startup.
+            var root = WindowsXrayBrokerProtocol.CheckProtectedPath(WindowsXrayBrokerProtocol.RuntimeDirectory, true);
+            var file = new FileInfo(Path.Combine(root, name + ".conf"));
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null),
+                    FileSystemRights.FullControl, AccessControlType.Allow));
+            await using var stream = file.Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None,
+                4096, FileOptions.Asynchronous, security);
+            path = file.FullName;
+            var bytes = Encoding.UTF8.GetBytes(config);
+            try { await stream.WriteAsync(bytes, cancellation); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
         }
-        finally { File.Delete(temp); File.Delete(drop); }
+        else
+        {
+            var directory = Path.Combine(InstalledClient.Programs, @"WireGuard\Data\Configurations");
+            if (!Directory.Exists(directory)) throw new TunnelError("مدیر WireGuard ویندوز در دسترس نیست.");
+            // Only use the installed manager's protected drop directory, never a user temp folder.
+            // Wait for LocalSystem DPAPI conversion before registering a tunnel service.
+            var drop = Path.Combine(directory, name + ".conf");
+            var temp = drop + ".tmp";
+            path = drop + ".dpapi";
+            try
+            {
+                await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    var bytes = Encoding.UTF8.GetBytes(config);
+                    try { await stream.WriteAsync(bytes, cancellation); }
+                    finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+                }
+                File.Move(temp, drop);
+                for (var n = 0; n < 50 && (File.Exists(drop) || !File.Exists(path)); n++)
+                    await Task.Delay(150, cancellation);
+                if (File.Exists(drop) || !File.Exists(path)) throw new TunnelError("رمزگذاری توسط مدیر WireGuard انجام نشد.");
+            }
+            finally { File.Delete(temp); File.Delete(drop); }
+        }
         cancellation.ThrowIfCancellationRequested();
         submitted = true;
-        await Run(manager, CancellationToken.None, "/installtunnelservice", path);
+        await Run(manager, CancellationToken.None, "/installtunnelservice", path!);
         // The official installer returns after StartService. Driver enumeration can
         // lag behind the SCM by several seconds, especially on the first install.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -264,6 +327,7 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
             if (ServiceRemoved()) throw new IOException();
             await Task.Delay(350, limit.Token);
         }
+        if (bundled) { File.Delete(path!); path = null; }
     }
 
     private static async Task<string> Run(string exe, CancellationToken token, params string[] args)
@@ -311,8 +375,13 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
                 while (!ServiceRemoved() || await InterfaceExistsAsync(limit.Token))
                     await Task.Delay(250, limit.Token);
             }
-            if (path != null && File.Exists(path)) File.Delete(path);
+
         }
-        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید.", "tunnel_stop_failed"); }
+        catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. وضعیت شبکه را بررسی کنید.", "tunnel_stop_failed"); }
+        finally
+        {
+            try { if (path != null) File.Delete(path); }
+            catch { throw new TunnelError("پاک‌سازی فایل موقت تونل تأیید نشد.", "tunnel_stop_failed"); }
+        }
     }
 }

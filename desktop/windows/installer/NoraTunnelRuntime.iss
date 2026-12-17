@@ -44,6 +44,7 @@ Source: "{#RuntimeSource}\nora-xray-helper.exe"; DestDir: "{app}"; Flags: ignore
 Source: "{#RuntimeSource}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RuntimeSource}\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion
 #ifdef DesktopSource
+Source: "{#RuntimeSource}\Clients\*"; DestDir: "{app}\Clients"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#DesktopSource}\*"; DestDir: "{commonpf64}\NoraProxy\Desktop"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{commonprograms}\NoraProxy with Xray (Review)"; Filename: "{commonpf64}\NoraProxy\Desktop\NoraProxy.exe"; WorkingDir: "{commonpf64}\NoraProxy\Desktop"
@@ -68,3 +69,14 @@ begin
   else if GetFileAttributesW(Root) <> $FFFFFFFF then
     Result := 'An existing installation was found. Disconnect and remove the previous runtime in Windows Settings before installing this review build.';
 end;
+
+#ifdef DesktopSource
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep = ssPostInstall then
+    if not Exec(ExpandConstant('{sys}\pnputil.exe'), ExpandConstant('/add-driver "{app}\Clients\TAP\OemVista.inf"'), '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      RaiseException('Windows could not stage the signed TAP driver. Check driver policies before using OpenVPN.');
+end;
+#endif

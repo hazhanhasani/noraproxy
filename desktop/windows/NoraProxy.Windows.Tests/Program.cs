@@ -6,6 +6,17 @@ if (args is ["--xray-owner-smoke", string testDirectory])
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
     return;
 }
+if (args is ["--bundled-clients"])
+{
+    if (!InstalledClient.Bundled || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        throw new InvalidOperationException();
+    await WindowsWireGuardLoopback.RunAsync();
+    var adapter = "NoraOvpn" + Guid.NewGuid().ToString("N")[..10];
+    await InstalledClient.Adapter("create", adapter);
+    try { await WindowsOpenVpnLoopback.RunAsync(InstalledClient.Client(@"OpenVPN\bin\openvpn.exe")); }
+    finally { await InstalledClient.Adapter("delete", adapter); }
+    return;
+}
 if (args is ["--wireguard-loopback"])
 {
     await WindowsWireGuardLoopback.RunAsync();
