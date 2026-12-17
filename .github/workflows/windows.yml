@@ -239,8 +239,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.2-win-x64.exe'
           $installedDir = Join-Path $env:LOCALAPPDATA 'Programs\NoraProxy'
-          # This installer is desktop-only. Fail rather than publish a mixed or
-          # misleading package if privileged payload appears at either location.
+          # This installer is desktop-only; do not stage a privileged runtime.
           $protectedRuntime = Join-Path $env:ProgramFiles 'NoraProxy\TunnelRuntime'
           if (Test-Path -LiteralPath $protectedRuntime) { throw 'Installer smoke test needs a clean runtime baseline.' }
           $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
@@ -248,114 +247,7 @@ jobs:
           if (!(Test-Path (Join-Path $installedDir 'NoraProxy.exe'))) { throw 'Installed EXE missing.' }
           if (Test-Path -LiteralPath $protectedRuntime) { throw 'Per-user setup unexpectedly installed a privileged runtime.' }
           $unexpected = @(Get-ChildItem -LiteralPath $installedDir -Recurse -File |
-            Where-Object { $_.Name -match '(?i)(wintun\.dll|xray.*\.exe|.*broker.*\.exe)
-          $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
-          $link = Join-Path $desktop 'NoraProxy.lnk'
-          if (!(Test-Path $link)) { throw 'Default desktop shortcut missing.' }
-          $shell = New-Object -ComObject WScript.Shell
-          $shortcut = $shell.CreateShortcut($link)
-          if ($shortcut.TargetPath -ne $app -or $shortcut.IconLocation.Split(',')[0] -ne $app) {
-            throw 'Desktop shortcut does not use the Nora executable and icon.'
-          }
-          $first = Start-Process -FilePath $app -PassThru
-          try {
-            $until = [DateTime]::UtcNow.AddSeconds(12)
-            do {
-              Start-Sleep -Milliseconds 300
-              $first.Refresh()
-            } until ($first.HasExited -or $first.MainWindowHandle -ne 0 -or [DateTime]::UtcNow -ge $until)
-            if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'Installed Nora window did not open.' }
-            & powershell.exe -NoProfile -NonInteractive -File scripts/test_windows_window_layout.ps1 -WindowHandleValue ($first.MainWindowHandle.ToInt64())
-            if ($LASTEXITCODE -ne 0) { throw 'Native window and compact navigation tests failed.' }
-            $second = Start-Process -FilePath $app -PassThru
-            try {
-              if (!$second.WaitForExit(10000)) { throw 'Second launch did not exit.' }
-              $second.Refresh()
-              $first.Refresh()
-              if ($second.ExitCode -ne 0) { throw "Second launch exited with $($second.ExitCode)." }
-              if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'Original Nora window is no longer open.' }
-            } finally {
-              if (!$second.HasExited) { Stop-Process -Id $second.Id -Force }
-            }
-          } finally {
-            if (!$first.HasExited) {
-              $null = $first.CloseMainWindow()
-              if (!$first.WaitForExit(5000)) { Stop-Process -Id $first.Id -Force }
-            }
-          }
-          $uninstaller = Join-Path $installedDir 'unins000.exe'
-          if (!(Test-Path $uninstaller)) { throw 'Uninstaller missing.' }
-          $remove = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
-          if ($remove.ExitCode -ne 0) { throw "Uninstall returned $($remove.ExitCode)" }
-          if (Test-Path (Join-Path $installedDir 'NoraProxy.exe')) { throw 'App still exists after removal.' }
-      - name: Retain empty Windows views for comparison with the emulator
-        if: github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: NoraProxy-Windows-UI
-          path: ${{ runner.temp }}/nora-empty-views/*.png
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload NoraProxy installable Setup EXE (unsigned preview)
-        uses: actions/upload-artifact@v4
-        with:
-          name: NoraProxy-Setup-0.2.2-win-x64
-          path: out/windows/installer/NoraProxy-Setup-0.2.2-win-x64.exe
-          if-no-files-found: error
-          retention-days: 30
-      - name: Publish signed Windows installer after smoke tests
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = 'windows-preview-v0.2.2'
-          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.2-win-x64.exe'
-          if (!(Test-Path $setup)) { throw 'Setup missing' }
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-          $checksum = "$setup.sha256"
-          "$hash  NoraProxy-Setup-0.2.2-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
-          $notesFile = Join-Path $env:RUNNER_TEMP 'nora-win-notes.md'
-          @'
-          NoraProxy Windows Multi-Protocol Preview 0.2.2 (signed)
-          Includes the Android-style home, session diagnostics, private report controls and subscription usage.
-          Supported Xray profiles require a separately installed and verified x64 tunnel runtime. The per-user installer does not include that runtime.
-          SSH provides pinned SOCKS5 TCP forwarding on localhost only. It does not
-          route UDP or capture all Windows traffic. OpenVPN requires OpenVPN
-          Community and WireGuard requires the official WireGuard for Windows
-          client. OpenVPN and WireGuard require administrator privileges.
-          The app verifies the installed clients' Authenticode trust and rejects
-          unsupported profile directives and arbitrary scripts/file references.
-          See docs/WINDOWS.md for exact compatibility and limitations.
-
-          The per-user setup includes .NET 10, Start Menu and uninstallation.
-          Windows 10/11 x64. The installer and app are Authenticode-signed and timestamped.
-          This Windows pre-release is separate from Android OTA versions.
-          Verify the accompanying SHA-256 checksum. Real provider interoperability
-          and physical-device DNS/leak testing are still required before a public
-          production release.
-          '@ | Set-Content -Path $notesFile -Encoding utf8
-          $published = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect releases' }
-          if ($published -notcontains $tag) {
-            [string]::Join([Environment]::NewLine, [string[]]$published) | python scripts/nora_release_version.py validate $tag --prefix windows-preview-v
-            if ($LASTEXITCODE -ne 0) { throw 'Invalid or non-increasing Windows release version' }
-            gh release create $tag $setup $checksum --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows Multi-Protocol Preview 0.2.2' --notes-file $notesFile --prerelease
-            if ($LASTEXITCODE -ne 0) { throw 'Failed to publish preview installer' }
-          } else {
-            Write-Host 'Windows preview release already exists; keeping original assets.'
-          }
-
-      - name: Upload portable ZIP for comparison
-        uses: actions/upload-artifact@v4
-        with:
-          name: NoraProxy-Windows-Preview-win-x64
-          path: out/NoraProxy-Windows-Preview-win-x64.zip
-          if-no-files-found: error
-          retention-days: 14
-
- })
+            Where-Object { $_.Name -match '(?i)(wintun\.dll|xray.*\.exe|.*broker.*\.exe)$' })
           if ($unexpected.Count -ne 0) { throw 'Privileged Xray payload must not be staged in the per-user installation.' }
           'Package scope: per-user desktop preview; protected Xray runtime NOT included or tested by this setup.' |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
