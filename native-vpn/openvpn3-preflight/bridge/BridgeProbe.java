@@ -15,35 +15,53 @@ public final class BridgeProbe extends Activity {
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
     private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce);
     private boolean bound;
+    private boolean awaitingConsent;
     private final ServiceConnection connection = new ServiceConnection() {
         public void onServiceConnected(ComponentName name, IBinder binder) {
+            Log.i(TAG, "BRIDGE_STAGE_SERVICE_CONNECTED");
             ProbeService service = ((ProbeService.Local) binder).owner();
-            if (getIntent().getBooleanExtra("local_fixture", false)) {
-                new Thread(() -> {
-                    service.runLocal();
-                    runOnUiThread(() -> finish());
-                }, "nora-local-fixture").start();
-            } else {
-                service.runProbe();
-                finish();
-            }
+            boolean local = getIntent().getBooleanExtra("local_fixture", false);
+            new Thread(() -> {
+                if (local) service.runLocal(); else service.runProbe();
+                runOnUiThread(() -> finish());
+            }, local ? "nora-local-fixture" : "nora-boundary-fixture").start();
         }
-        public void onServiceDisconnected(ComponentName name) {}
+        public void onServiceDisconnected(ComponentName name) {
+            Log.e(TAG, "BRIDGE_BIND_FAILURE_DISCONNECTED");
+        }
     };
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        Log.i(TAG, "BRIDGE_STAGE_ACTIVITY_CREATED");
         Intent consent = VpnService.prepare(this);
         if (consent == null) bindProbe();
-        else startActivityForResult(consent, 7);
+        else {
+            awaitingConsent = true;
+            Log.i(TAG, "BRIDGE_STAGE_CONSENT_REQUEST");
+            startActivityForResult(consent, 7);
+        }
+    }
+    protected void onResume() {
+        super.onResume();
+        if (awaitingConsent && VpnService.prepare(this) == null) {
+            awaitingConsent = false;
+            Log.i(TAG, "BRIDGE_STAGE_CONSENT_OBSERVED_ON_RESUME");
+            bindProbe();
+        }
     }
     private void bindProbe() {
+        if (bound) return;
+        Log.i(TAG, "BRIDGE_STAGE_BIND_REQUEST");
         bound = bindService(new Intent(this, ProbeService.class).setAction("nora.bridgeqa.CI"), connection, BIND_AUTO_CREATE);
         if (!bound) { Log.e(TAG, "BRIDGE_BIND_FAILURE"); finish(); }
     }
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == 7 && result == RESULT_OK) bindProbe();
-        else { Log.e(TAG, "BRIDGE_CONSENT_FAILURE"); finish(); }
+        if (request != 7) return;
+        awaitingConsent = false;
+        Log.i(TAG, "BRIDGE_STAGE_CONSENT_RESULT_" + result);
+        if (result == RESULT_OK && VpnService.prepare(this) == null) bindProbe();
+        else if (!bound) { Log.e(TAG, "BRIDGE_CONSENT_FAILURE"); finish(); }
     }
     protected void onDestroy() {
         if (bound) unbindService(connection);
@@ -94,15 +112,19 @@ public final class BridgeProbe extends Activity {
             } finally { sessionToken = 0; }
         }
         void runProbe() {
+            Log.i(TAG, "BRIDGE_STAGE_WORKER_ENTER");
             try {
                 System.loadLibrary("nora-openvpn3-vpn-probe");
+                Log.i(TAG, "BRIDGE_STAGE_JNI_LOADED");
                 Builder b = new Builder().setSession("Nora isolated bridge test")
                     .addAddress("198.18.96.1", 32).addRoute("198.18.96.2", 32)
                     .addAllowedApplication(getPackageName());
                 try (ParcelFileDescriptor tun = b.establish()) {
                     if (tun == null) throw new IllegalStateException("TUN unavailable");
                     sessionToken = 41;
+                    Log.i(TAG, "BRIDGE_STAGE_TUN_ESTABLISHED");
                     int result = verifyBoundary(this, sessionToken, tun.detachFd());
+                    Log.i(TAG, "BRIDGE_STAGE_NATIVE_RETURN_" + result);
                     if (result != 0 || protectAttempts != 1) Log.e(TAG, "BRIDGE_FAIL_" + result);
                     else Log.i(TAG, "BRIDGE_PROTECT_AND_FD_PASS");
                 }

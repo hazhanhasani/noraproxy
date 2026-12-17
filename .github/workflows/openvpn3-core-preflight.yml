@@ -217,7 +217,11 @@ jobs:
             status=$?
             timeout 5s adb reverse --remove tcp:21194 || true
             if test -s "$deps/local-peer/server.pid"; then sudo kill "$(cat "$deps/local-peer/server.pid")" || true; fi
-            if [ "$status" -ne 0 ]; then tail -80 "$deps/emulator.log" || true; fi
+            if [ "$status" -ne 0 ]; then
+              tail -50 "$deps/emulator.log" || true
+              timeout 8s adb logcat -d -s 'NoraVPNBridge:I' 'AndroidRuntime:E' '*:S' | tail -65 || true
+              timeout 8s adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -6 || true
+            fi
             kill "$pid" 2>/dev/null || true
             return "$status"
           }
@@ -245,9 +249,9 @@ jobs:
           grep -F 'FIXED_PROFILES_PASS' "$deps/probe.log"
           timeout 45s adb install "$deps/signed-bridge.apk"
           timeout 10s adb logcat -c
-          timeout 30s adb shell am start -W -n nora.bridgeqa/.BridgeProbe
+          timeout 30s adb shell am start -W --activity-new-task --activity-clear-task -n nora.bridgeqa/.BridgeProbe
           python3 native-vpn/openvpn3-preflight/bridge/accept_test_consent.py
-          for i in {1..20}; do
+          for i in {1..40}; do
             timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/bridge-probe.log"
             if grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"; then
               break
@@ -255,7 +259,9 @@ jobs:
             if grep -E 'BRIDGE_(FAIL|EXCEPTION|CONSENT_FAILURE|BIND_FAILURE)' "$deps/bridge-probe.log"; then exit 1; fi
             sleep 1
           done
+          cat "$deps/bridge-probe.log"
           grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"
+          timeout 10s adb shell am force-stop nora.bridgeqa
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
           peer="$deps/local-peer"
           test -z "$(ip route show 198.18.96.0/24)"
