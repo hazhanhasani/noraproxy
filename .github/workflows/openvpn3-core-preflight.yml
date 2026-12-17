@@ -26,7 +26,7 @@ jobs:
       - name: Install host-only build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev
+          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev openvpn
       - name: Link the exact OpenVPN 3 client core and evaluate synthetic profiles
         run: |
           set -euxo pipefail
@@ -134,7 +134,7 @@ jobs:
           mkdir -p "$deps/bridgeapk/lib/x86_64"
           "$toolchain/x86_64-linux-android24-clang++" -std=c++17 -O1 -fPIC -shared -static-libstdc++ \
             -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -I"$deps/include" -Iopenvpn3-upstream -I"$tls/include" \
-            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/bridge/vpn_boundary.cpp \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3-preflight/bridge/vpn_boundary.cpp native-vpn/openvpn3-preflight/bridge/positive_android.cpp \
             "$tls/libssl.a" "$tls/libcrypto.a" -pthread -ldl -llog \
             -Wl,--version-script=native-vpn/openvpn3-preflight/bridge/vpn_boundary.exports -Wl,-z,defs \
             -o "$deps/bridgeapk/lib/x86_64/libnora-openvpn3-vpn-probe.so"
@@ -171,7 +171,9 @@ jobs:
           mapfile -t classes < <(find "$deps/bridgeclasses" -type f -name '*.class')
           "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "${classes[@]}"
           "$bt/aapt2" link -I "$androidjar" --manifest "$app/AndroidManifest.xml" -o "$deps/bridge.apk"
-          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes.dex lib/x86_64/libnora-openvpn3-vpn-probe.so)
+          mkdir -p "$deps/bridgeapk/assets" "$deps/local-peer"
+          bash native-vpn/openvpn3-preflight/bridge/prepare_local_peer.sh "$deps/local-peer" "$deps/bridgeapk/assets"
+          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes.dex lib/x86_64/libnora-openvpn3-vpn-probe.so assets/{ca.crt,client.crt,client.key,nonce})
           "$bt/zipalign" -f 4 "$deps/bridge.apk" "$deps/aligned-bridge.apk"
           "$bt/apksigner" sign --ks "$deps/test.jks" --ks-pass pass:android --key-pass pass:android \
             --out "$deps/signed-bridge.apk" "$deps/aligned-bridge.apk"
@@ -211,7 +213,15 @@ jobs:
             fi
             kill "$pid" 2>/dev/null || true
           }
-          trap cleanup EXIT
+          cleanup_all() {
+            status=$?
+            timeout 5s adb reverse --remove tcp:21194 || true
+            if test -s "$deps/local-peer/server.pid"; then sudo kill "$(cat "$deps/local-peer/server.pid")" || true; fi
+            if [ "$status" -ne 0 ]; then tail -80 "$deps/emulator.log" || true; fi
+            kill "$pid" 2>/dev/null || true
+            return "$status"
+          }
+          trap cleanup_all EXIT
           deadline=$((SECONDS + 240))
           while :; do
             kill -0 "$pid"
@@ -240,11 +250,38 @@ jobs:
           for i in {1..20}; do
             timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/bridge-probe.log"
             if grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"; then
-              timeout 15s adb uninstall nora.bridgeqa
-              exit 0
+              break
             fi
             if grep -E 'BRIDGE_(FAIL|EXCEPTION|CONSENT_FAILURE|BIND_FAILURE)' "$deps/bridge-probe.log"; then exit 1; fi
             sleep 1
           done
-          cat "$deps/bridge-probe.log"
-          exit 1
+          grep -F 'BRIDGE_PROTECT_AND_FD_PASS' "$deps/bridge-probe.log"
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          peer="$deps/local-peer"
+          test -z "$(ip route show 198.18.96.0/24)"
+          sudo openvpn --local 127.0.0.1 --port 21194 --proto tcp4-server \
+            --dev noraovpnqa --dev-type tun --topology subnet --server 198.18.96.0 255.255.255.0 \
+            --disable-dco --dh none --ca "$peer/ca.crt" --cert "$peer/server.crt" --key "$peer/server.key" \
+            --remote-cert-tls client --data-ciphers AES-256-GCM --cipher AES-256-GCM \
+            --daemon --log "$peer/server.log" --writepid "$peer/server.pid"
+          for i in {1..30}; do
+            if sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"; then break; fi
+            sleep 1
+          done
+          sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"
+          timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
+          echo_pid=$!
+          for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
+          test -f "$peer/ready"
+          timeout 10s adb reverse tcp:21194 tcp:21194
+          timeout 10s adb logcat -c
+          timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true
+          for i in {1..32}; do
+            timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/local-probe.log"
+            if grep -Fq 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"; then break; fi
+            if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/local-probe.log"; then exit 1; fi
+            sleep 1
+          done
+          grep -F 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"
+          wait "$echo_pid"
+          timeout 15s adb uninstall nora.bridgeqa

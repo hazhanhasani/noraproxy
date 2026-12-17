@@ -1,0 +1,111 @@
+// CI-only controlled Android OpenVPN data plane.
+#include "../offline_profiles.hpp"
+#include <jni.h>
+#include <atomic>
+#include <thread>
+#include <chrono>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <string>
+
+class PositiveClient final : public Preflight {
+public:
+    JNIEnv *env = nullptr;
+    jobject owner;
+    jmethodID protect, establish;
+    std::string address;
+    int prefix = 0;
+    std::atomic<bool> online{false}, protectedOk{false};
+    PositiveClient(jobject o, jmethodID p, jmethodID e): owner(o), protect(p), establish(e) {}
+    bool socket_protect(int fd, std::string remote, bool ipv6) override {
+        if (fd < 0 || ipv6 || remote != "127.0.0.1") return false;
+        const bool ok = env->CallBooleanMethod(owner, protect, fd, static_cast<jlong>(41)) == JNI_TRUE;
+        protectedOk.store(ok && !env->ExceptionCheck());
+        return protectedOk.load();
+    }
+    bool tun_builder_new() override { address.clear(); return true; }
+    bool tun_builder_set_remote_address(const std::string &ip, bool ipv6) override { return !ipv6 && ip == "127.0.0.1"; }
+    bool tun_builder_add_address(const std::string &ip, int bits, const std::string &, bool ipv6, bool net30) override {
+        if (ipv6 || net30 || bits != 24 || ip != "198.18.96.2") return false;
+        address = ip; prefix = bits; return true;
+    }
+    bool tun_builder_set_mtu(int mtu) override { return mtu >= 1280 && mtu <= 1500; }
+    bool tun_builder_set_session_name(const std::string &) override { return true; }
+    bool tun_builder_add_route(const std::string &ip, int bits, int, bool ipv6) override {
+        return !ipv6 && ip == "198.18.96.1" && bits == 32;
+    }
+    bool tun_builder_reroute_gw(bool ipv4, bool ipv6, unsigned int) override { return !ipv4 && !ipv6; }
+    bool tun_builder_persist() override { return false; }
+    int tun_builder_establish() override {
+        if (address.empty() || !protectedOk.load()) return -1;
+        jstring ip = env->NewStringUTF(address.c_str());
+        if (!ip) return -1;
+        int fd = env->CallIntMethod(owner, establish, ip, prefix);
+        env->DeleteLocalRef(ip);
+        return env->ExceptionCheck() ? -1 : fd;
+    }
+    void event(const api::Event &ev) override { if (ev.name == "CONNECTED") online.store(true); }
+};
+static std::string copyText(JNIEnv *env, jstring input) {
+    if (!input || env->GetStringUTFLength(input) > 16000) return {};
+    auto raw = env->GetStringUTFChars(input, nullptr);
+    if (!raw) return {};
+    std::string out(raw);
+    env->ReleaseStringUTFChars(input, raw);
+    return out;
+}
+static bool nonceExchange(const std::string &nonce) {
+    int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
+    if (fd < 0) return false;
+    timeval wait{5,0};
+    sockaddr_in peer{};
+    peer.sin_family = AF_INET;
+    peer.sin_port = htons(21543);
+    bool ok = ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) == 0 &&
+        ::inet_pton(AF_INET, "198.18.96.1", &peer.sin_addr) == 1 &&
+        ::connect(fd, reinterpret_cast<sockaddr *>(&peer), sizeof(peer)) == 0 &&
+        ::send(fd, nonce.data(), nonce.size(), 0) == static_cast<ssize_t>(nonce.size());
+    char bytes[96]{};
+    auto len = ok ? ::recv(fd, bytes, sizeof(bytes), 0) : -1;
+    ::close(fd);
+    return len > 0 && std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce;
+}
+extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
+    JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token) {
+    auto root = copyText(env, ca), crt = copyText(env, cert), pk = copyText(env, key), nonce = copyText(env, token);
+    if (root.empty() || crt.empty() || pk.empty() || nonce.size() != 32 || env->ExceptionCheck()) return 11;
+    auto type = env->GetObjectClass(owner);
+    auto protect = env->GetMethodID(type, "protectForProbe", "(IJ)Z");
+    auto establish = env->GetMethodID(type, "establishForLocal", "(Ljava/lang/String;I)I");
+    if (!protect || !establish || env->ExceptionCheck()) return 12;
+    auto global = env->NewGlobalRef(owner);
+    JavaVM *vm = nullptr;
+    if (!global || env->GetJavaVM(&vm) != JNI_OK) return 13;
+    PositiveClient client(global, protect, establish);
+    api::Config profile;
+    profile.connTimeout = 12;
+    profile.content = "client\ndev tun\nproto tcp-client\nremote 127.0.0.1 21194\nremote-cert-tls server\n"
+      "verify-x509-name nora-server name\ndata-ciphers AES-256-GCM\ncipher AES-256-GCM\nroute-nopull\n"
+      "<ca>\n" + root + "\n</ca>\n<cert>\n" + crt + "\n</cert>\n<key>\n" + pk + "\n</key>\n";
+    if (client.eval_config(profile).error) { env->DeleteGlobalRef(global); return 14; }
+    std::atomic<bool> done{false}, error{false};
+    std::thread runner([&] {
+        JNIEnv *threadEnv = nullptr;
+        if (vm->AttachCurrentThread(&threadEnv, nullptr) != JNI_OK) { error=true; done=true; return; }
+        client.env = threadEnv;
+        try { error = client.connect().error; } catch (...) { error = true; }
+        if (threadEnv->ExceptionCheck()) { threadEnv->ExceptionClear(); error = true; }
+        vm->DetachCurrentThread();
+        done = true;
+    });
+    using namespace std::chrono_literals;
+    const auto deadline = std::chrono::steady_clock::now() + 16s;
+    while (!done && !client.online && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(40ms);
+    const bool ready = !done && client.online && client.protectedOk;
+    const bool payload = ready && nonceExchange(nonce);
+    if (!done) client.stop();
+    runner.join();
+    env->DeleteGlobalRef(global);
+    return ready && payload && !error ? 0 : (ready ? 16 : 15);
+}

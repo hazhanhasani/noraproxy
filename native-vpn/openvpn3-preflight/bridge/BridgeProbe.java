@@ -13,11 +13,20 @@ import android.util.Log;
 public final class BridgeProbe extends Activity {
     private static final String TAG = "NoraVPNBridge";
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
+    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce);
     private boolean bound;
     private final ServiceConnection connection = new ServiceConnection() {
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            ((ProbeService.Local) binder).owner().runProbe();
-            finish();
+            ProbeService service = ((ProbeService.Local) binder).owner();
+            if (getIntent().getBooleanExtra("local_fixture", false)) {
+                new Thread(() -> {
+                    service.runLocal();
+                    runOnUiThread(() -> finish());
+                }, "nora-local-fixture").start();
+            } else {
+                service.runProbe();
+                finish();
+            }
         }
         public void onServiceDisconnected(ComponentName name) {}
     };
@@ -41,7 +50,7 @@ public final class BridgeProbe extends Activity {
         super.onDestroy();
     }
     public static final class ProbeService extends VpnService {
-        private long sessionToken;
+        private volatile long sessionToken;
         private int protectAttempts;
         public final class Local extends Binder { ProbeService owner() { return ProbeService.this; } }
         public IBinder onBind(Intent intent) {
@@ -52,6 +61,37 @@ public final class BridgeProbe extends Activity {
             if (fd < 0 || token == 0 || sessionToken != token) return false;
             protectAttempts++;
             return protect(fd);
+        }
+        public int establishForLocal(String ip, int prefix) {
+            if (sessionToken != 41 || !"198.18.96.2".equals(ip) || prefix != 24) return -1;
+            try (ParcelFileDescriptor tun = new Builder().setSession("Nora local TLS fixture")
+                    .addAddress(ip, 32).addRoute("198.18.96.1", 32)
+                    .addAllowedApplication(getPackageName()).establish()) {
+                return tun == null ? -1 : tun.detachFd();
+            } catch (Exception ex) { return -1; }
+        }
+        private String fixture(String filename) throws java.io.IOException {
+            try (java.io.InputStream input = getAssets().open(filename);
+                 java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[2048];
+                for (int n; (n = input.read(buf)) >= 0;) {
+                    if (data.size() + n > 16000) throw new java.io.IOException();
+                    data.write(buf, 0, n);
+                }
+                return data.toString("UTF-8");
+            }
+        }
+        void runLocal() {
+            try {
+                System.loadLibrary("nora-openvpn3-vpn-probe");
+                sessionToken = 41;
+                int result = verifyLocal(this, fixture("ca.crt"), fixture("client.crt"),
+                    fixture("client.key"), fixture("nonce"));
+                if (result == 0) Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
+                else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
+            } catch (Exception | LinkageError unexpected) {
+                Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
+            } finally { sessionToken = 0; }
         }
         void runProbe() {
             try {
