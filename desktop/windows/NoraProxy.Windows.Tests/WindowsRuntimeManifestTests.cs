@@ -74,6 +74,9 @@ internal static class WindowsRuntimeManifestTests
         var manifest = Canonical("0.2.3", Channel, Architecture, files);
         var signature = Sign(trustedSigner, manifest);
         Check(Verify("0.2.2", "0.2.3", files, manifest, signature, anchor), "trusted complete newer artifact");
+        var corruptedSignature = signature.ToArray();
+        corruptedSignature[0] ^= 0x80;
+        Check(!Verify("0.2.2", "0.2.3", files, manifest, corruptedSignature, anchor), "altered signature");
         Check(!Verify("0.2.4", "0.2.3", files, manifest, signature, anchor), "downgrade");
         Check(!Verify("0.2.3", "0.2.3", files, manifest, signature, anchor), "same release replay");
         Check(!Verify("0.2.2", "0.2.10", files, manifest, signature, anchor), "invalid split version");
