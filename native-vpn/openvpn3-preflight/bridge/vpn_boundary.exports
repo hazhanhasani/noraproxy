@@ -1,0 +1,4 @@
+{
+    global: Java_nora_bridgeqa_BridgeProbe_verifyBoundary;
+    local: *;
+};

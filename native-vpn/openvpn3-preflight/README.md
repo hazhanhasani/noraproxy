@@ -25,3 +25,9 @@ CI also runs the x86-64 offline evaluator on a disposable Android 15 emulator.
 Its one-run sample APK uses a throwaway test certificate, declares no permissions,
 and is never uploaded. Wi-Fi and mobile data are disabled before the fixed JNI call.
 This validates the Android JVM/library path only, not a tunnel, VPN permission, or traffic.
+
+A separate CI-only APK asks Android's own VPN consent, limits its TUN to the app
+and a single reserved destination, invokes the OpenVPN client protection callback
+through JNI, rejects a bad session token, protects a real UDP socket without
+connecting or sending, then closes the detached Android TUN descriptor natively.
+It is never shipped; no VPN server, DNS or positive tunnel traffic is tested.
