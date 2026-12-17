@@ -2,7 +2,7 @@ name: Build NoraProxy Native VPN
 
 on:
   push:
-    branches: [main, feat/native-xray-vpn]
+    branches: [feat/nora-cross-platform-integration, main, feat/native-xray-vpn]
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
@@ -548,7 +548,7 @@ jobs:
       fail-fast: false
       matrix:
         check: [offline-upgrade, local-vpn-sessions]
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
     timeout-minutes: 25

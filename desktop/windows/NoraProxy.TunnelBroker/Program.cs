@@ -35,7 +35,7 @@ try
 
     // No caller-supplied JSON, executable path, ports for management endpoints, or arbitrary command.
     string share = await WindowsXrayBrokerProtocol.ReadShareAsync(pipe, startup.Token);
-    string config = WindowsXrayProfile.BuildTun(share);
+    string config = WindowsXrayProfile.BrokerConfig(share);
     await using var engine = await WindowsXraySession.StartAsync(runtime, digest, config, startup.Token);
     await pipe.WriteAsync("BROKER_STARTED\n"u8.ToArray(), startup.Token);
     await pipe.FlushAsync(startup.Token);

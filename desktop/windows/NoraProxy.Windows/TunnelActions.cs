@@ -48,7 +48,7 @@ public partial class MainWindow
         RefreshUsageCard();
 
         Present("خاموش", profile?.Kind switch {
-            "ssh" => "پروکسی محلی SOCKS5 و انتقال پورت SSH",
+            "ssh" => "VPN با SSH · نیازمند بستهٔ ترکیبی نورا و مجوز ویندوز",
             "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
             "openvpn" => "نیازمند OpenVPN Community ویندوز و دسترسی مدیر",
             _ when profile?.CanUseXray == true => "Xray · تونل ویندوز با تأیید مسیر و ترافیک",
@@ -129,7 +129,7 @@ public partial class MainWindow
         try
         {
             var profile = NativeProfile.ParseSsh(entry.Value);
-            string warning = "فقط پراکسی روی همین دستگاه فعال می‌شود. اثر انگشت را از مدیر سرور بگیرید.\nSHA256:" +
+            string warning = "ترافیک TCP دستگاه و درخواست‌های DNS از تونل SSH عبور می‌کنند. سایر بسته‌های UDP مسدود می‌شوند. ویندوز برای تغییر مسیرها مجوز می‌خواهد. برای بررسی اتصال، نورا هر ۴۵ ثانیه از طریق تونل از کلادفلر دربارهٔ example.com می‌پرسد. اثر انگشت را از مدیر سرور بگیرید.\nSHA256:" +
                 Convert.ToBase64String(profile.Pin).TrimEnd('=');
             if (profile.Local is { } local) warning += $"\nپورت محلی {local.Listen} به {local.Host}:{local.Target}";
             if (profile.Remote is { } remote) warning += $"\nدسترسی راه دور از پورت {remote.Listen} به پورت محلی {remote.Target}";

@@ -14,7 +14,7 @@ internal sealed class WindowsXrayBrokerClient(NamedPipeServerStream pipe, Proces
     internal static async Task<WindowsXrayBrokerClient> StartAsync(string share, CancellationToken token)
     {
         // Validate before showing a Windows consent prompt.
-        _ = WindowsXrayProfile.BuildTun(share);
+        _ = WindowsXrayProfile.BrokerConfig(share);
         token.ThrowIfCancellationRequested();
         string file = WindowsXrayBrokerProtocol.CheckedBrokerPath();
         var name = WindowsXrayBrokerProtocol.CreatePipeName();

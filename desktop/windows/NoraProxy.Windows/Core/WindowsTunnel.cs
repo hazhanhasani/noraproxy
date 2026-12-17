@@ -28,7 +28,7 @@ internal static class WindowsTunnel
     {
         return entry.Kind switch {
             "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
-            "ssh" => new WindowsSsh(entry.Value),
+            "ssh" => new WindowsSshVpn(entry.Value),
             "openvpn" => new WindowsOpenVpn(entry.Value),
             "wireguard" => new WindowsWireGuard(entry.Value),
             _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
@@ -72,7 +72,7 @@ internal static class WindowsTunnel
                         waiting ??= Environment.TickCount64;
                         if (Environment.TickCount64 - waiting >= 45000)
                         {
-                            if (entry.CanUseXray) throw new TunnelError("پاسخ امن از مسیر Xray تأیید نشد.", "active_route_probe_failed");
+                            if (entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("پاسخ امن از مسیر تونل تأیید نشد.", "active_route_probe_failed");
                             if (entry.Kind == "wireguard" && failures >= 3)
                                 throw new TunnelError("تبادل کلید همتاها تأیید نشد.", "wireguard_unconfirmed");
                             throw new TimeoutException();
@@ -84,7 +84,7 @@ internal static class WindowsTunnel
                         waiting = null;
                         healthy ??= Environment.TickCount64;
                         if (Environment.TickCount64 - healthy > 60000) failures = 0;
-                        if (previous != state) report(entry.Kind == "ssh" ? "تونل SSH" : "VPN متصل", state);
+                        if (previous != state) report("VPN متصل", state);
                     }
                     previous = state;
                     await Task.Delay(state == null ? 800 : 4000, token);
@@ -95,12 +95,42 @@ internal static class WindowsTunnel
             {
                 // Do not loop consent prompts for privileged starts. The live broker
                 // already gets a bounded recovery window for interrupted connectivity.
-                if (entry.CanUseXray) throw new TunnelError("اتصال موتور برقرار نشد. دوباره تلاش کنید.", "confirmation_timeout");
+                if (entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("اتصال موتور برقرار نشد. دوباره تلاش کنید.", "confirmation_timeout");
                 if (++failures > 3) throw new TunnelError("تأیید اتصال ممکن نشد. شبکه و سرور را بررسی کنید.", "auto_recovery_failed");
                 report("بازیابی اتصال", entry.DisplayName);
                 await Task.Delay(TimeSpan.FromSeconds(1 << failures), token);
             }
         }
+    }
+}
+
+internal sealed class WindowsSshVpn(string text) : IVpnEngine
+{
+    private readonly WindowsSsh transport = new(text);
+    private WindowsXrayTunnel? tunnel;
+
+    public async Task StartAsync(CancellationToken cancellation)
+    {
+        // Establish the pinned SSH transport on the original network before TUN.
+        await transport.StartAsync(cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        tunnel = new WindowsXrayTunnel(WindowsXrayProfile.SshPrefix +
+            transport.ProxyPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await tunnel.StartAsync(cancellation);
+    }
+
+    public async Task<string?> ObserveAsync(CancellationToken cancellation)
+    {
+        await transport.ObserveAsync(cancellation);
+        if (tunnel == null || await tunnel.ObserveAsync(cancellation) == null) return null;
+        await transport.ObserveAsync(cancellation);
+        return "SSH VPN · مسیر و پاسخ تأیید شد · TCP و DNS";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (tunnel != null) await tunnel.DisposeAsync(); }
+        finally { await transport.DisposeAsync(); }
     }
 }
 

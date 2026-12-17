@@ -15,6 +15,19 @@ internal static class WindowsXrayProfileTests
         Assert((string?)conf["inbounds"]![0]!["settings"]!["autoSystemRoutingTable"]![1] == "::/0");
         Assert((string?)conf["outbounds"]![0]!["streamSettings"]!["wsSettings"]!["path"] == "/nora");
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
+        var ssh = JsonNode.Parse(WindowsXrayProfile.BrokerConfig("nora-ssh-tun:50701"))!;
+        var server = ssh["outbounds"]![0]!["settings"]!["servers"]![0]!;
+        Assert((string?)server["address"] == "127.0.0.1" && (int?)server["port"] == 50701);
+        Assert((string?)ssh["dns"]!["servers"]![0] == "tcp://1.1.1.1");
+        Assert((string?)ssh["routing"]!["rules"]![1]!["outboundTag"] == "deny-udp");
+        Assert(!ssh.ToJsonString().Contains("freedom"));
+        foreach (var badPort in new[] { "22", "65536", "1234/path", "example.org:1234", "00123", "-1234" })
+        {
+            try { WindowsXrayProfile.BrokerConfig("nora-ssh-tun:" + badPort); throw new Exception("Unsafe SSH endpoint"); }
+            catch (ArgumentException) { }
+        }
+        try { WindowsXrayProfile.BuildTun("nora-ssh-tun:50701"); throw new Exception("Internal request accepted as share"); }
+        catch (ArgumentException) { }
         var grpc = $"vless://{id}@{host}:443?type=grpc&security=tls&serviceName=nora.fixture&mode=multi&alpn=h2";
         var stream = JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc))!["outbounds"]![0]!["streamSettings"]!;
         Assert((string?)stream["network"] == "grpc" && (string?)stream["security"] == "tls");

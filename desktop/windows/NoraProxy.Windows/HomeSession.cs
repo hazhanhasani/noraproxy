@@ -39,7 +39,7 @@ public partial class MainWindow
         };
         if (_connectionClock.IsEnabled) result.Add("مدت اتصال تأییدشده · " + ElapsedLabel.Text);
         result.Add(_selected?.Kind switch {
-            "ssh" => "نشانهٔ اتصال، نشست احرازشده و پراکسی محلی است. فقط برنامه‌های تنظیم‌شده از آن استفاده می‌کنند.",
+            "ssh" => "نشست SSH، مسیرهای VPN و پاسخ DNS بررسی می‌شوند. انتقال UDP به‌جز DNS پشتیبانی نمی‌شود.",
             "openvpn" => "موتور رسمی باید تکمیل راه‌اندازی را بدون خطا اعلام کند.",
             "wireguard" => "برای تأیید اتصال، تبادل کلید همهٔ همتاها در سه دقیقهٔ اخیر بررسی می‌شود.",
             _ when _selected?.CanUseXray == true => "وضعیت رابط، مسیرهای IPv4 و IPv6 و پاسخ امن DNS از تونل بررسی می‌شوند.",

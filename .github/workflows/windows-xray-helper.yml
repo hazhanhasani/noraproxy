@@ -2,7 +2,7 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
+    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
@@ -167,12 +167,12 @@ jobs:
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
             -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
       - name: Install and validate the combined x64 desktop and protected Xray review package
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray') -CombinedDesktop
-      - name: Retain unsigned combined setup only as short-lived PR test output
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      - name: Retain unsigned combined setup only as short-lived integration test output
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Xray-Combined-Review-win-x64
