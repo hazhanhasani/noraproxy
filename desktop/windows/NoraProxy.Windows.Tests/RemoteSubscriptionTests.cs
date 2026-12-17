@@ -60,11 +60,24 @@ internal static class RemoteSubscriptionTests
                 return redirect;
             }
             Require(uri.AbsolutePath == "/same-host", "Did not follow bounded same-origin redirect.");
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(encoded) };
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(encoded) };
+            response.Headers.TryAddWithoutValidation("Subscription-Userinfo",
+                "upload=512; download=512; total=2048; expire=87401");
+            return response;
         })))
         {
             var loaded = await RemoteSubscription.DownloadWithClientAsync(valid, new Uri(source.Value), CancellationToken.None);
             Require(loaded.Count == 2, "Fetch-to-parse did not return configurations.");
+            var usage = RemoteSubscription.ReplaceGroup([source], source.Id, loaded).Single(e => e.Id == source.Id).Usage;
+            Require(usage?.Traffic() == "۱٫۰ کیلوبایت باقی‌مانده" && usage.Percent == 50 &&
+                usage.Validity(1000) == "۲ روز باقی‌مانده" && usage.Validity(87401) == "منقضی شده",
+                "Quota, usage percentage, expiry or Persian formatting diverged from Android.");
+            Require(SubscriptionUsage.Parse(["total=1; total=2"]) == null &&
+                SubscriptionUsage.Parse(["expire=-10"]) == null && SubscriptionUsage.Parse(["total=1" + new string('0', 1100)]) == null,
+                "Malformed usage metadata accepted.");
+            Require(SubscriptionUsage.Parse(["total=0; expire=0"])?.Traffic() == "حجم نامحدود" &&
+                SubscriptionUsage.Parse(["upload=9223372036854775807;download=9;total=2048"])?.Percent == 100,
+                "Unlimited or saturated usage failed.");
         }
         using (var bad = new HttpClient(new Script((n, _) =>
         {

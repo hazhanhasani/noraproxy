@@ -30,7 +30,11 @@ public partial class MainWindow : Window
         Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, workArea.Height - 24));
         DataContext = this;
         InitializeAppearance();
+        _connectionClock.Tick += (_, _) => RenderSessionClock();
+        Closed += (_, _) => _connectionClock.Stop();
+        ReportHost.Text = WindowsReportsEndpoint.Host;
         LoadLocationPreferences();
+        RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
         RefreshSettingsUpdateSummary();
@@ -95,6 +99,11 @@ public partial class MainWindow : Window
             CloseImportDialog();
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && SettingsPage.IsVisible && !SettingsIndex.IsVisible)
+        {
+            ShowSettingsDetail(null);
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape && _fullScreen)
         {
             SetFullScreen(false);
@@ -131,7 +140,7 @@ public partial class MainWindow : Window
             WindowState = _previousState;
         }
         _fullScreen = enabled;
-        FullScreenButton.Content = enabled ? "↙" : "⛶";
+        FullScreenButton.Content = enabled ? "خروج از تمام‌صفحه (Esc)" : "تمام‌صفحه (F11)";
         FullScreenButton.ToolTip = enabled ? "خروج از تمام‌صفحه (Esc)" : "تمام‌صفحه (F11)";
         System.Windows.Automation.AutomationProperties.SetName(FullScreenButton,
             enabled ? "خروج از تمام‌صفحه" : "تمام‌صفحه");
@@ -144,6 +153,9 @@ public partial class MainWindow : Window
         SubscriptionsPage.Visibility = Visibility.Collapsed;
         SettingsPage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
+        BrandHeader.Visibility = page == HomePage ? Visibility.Visible : Visibility.Collapsed;
+        SectionHeader.Visibility = page == HomePage ? Visibility.Collapsed : Visibility.Visible;
+        SectionTitle.Text = page == LocationsPage ? "لوکیشن‌ها" : page == SubscriptionsPage ? "اشتراک" : "تنظیمات";
         if (page == HomePage) AnimateHome(TunnelState.Text, force: true);
         UpdateCounts();
         RefreshTabColors();
@@ -202,13 +214,22 @@ public partial class MainWindow : Window
         ShowPage(SettingsPage);
     }
 
-    private void SettingsBack_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(null);
+    private void HeaderBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsPage.IsVisible && !SettingsIndex.IsVisible) ShowSettingsDetail(null);
+        else ShowPage(HomePage);
+    }
     private void SettingsPrivacy_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsPrivacyPanel);
+    private void SettingsReports_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsReportPanel);
     private void SettingsUpdate_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsUpdatePanel);
 
     private void ShowSettingsDetail(FrameworkElement? detail)
     {
+        SectionTitle.Text = detail == SettingsPrivacyPanel ? "حریم خصوصی" :
+            detail == SettingsUpdatePanel ? "به‌روزرسانی برنامه" :
+            detail == SettingsReportPanel ? "مرکز گزارش‌ها" : "تنظیمات";
         SettingsIndex.Visibility = detail is null ? Visibility.Visible : Visibility.Collapsed;
+        SettingsReportPanel.Visibility = detail == SettingsReportPanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsPrivacyPanel.Visibility = detail == SettingsPrivacyPanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsUpdatePanel.Visibility = detail == SettingsUpdatePanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.ScrollToTop();
@@ -285,7 +306,7 @@ public partial class MainWindow : Window
             if (sources.Length == 1) await RefreshSubscriptionAsync(sources[0]);
             else if (sources.Length > 1) SubscriptionFeedback.Text = "اشتراک‌ها ذخیره شدند؛ برای هرکدام «دریافت کانفیگ‌ها» را بزنید.";
         }
-        catch (ArgumentException ex) { ImportFeedback.Text = ex.Message; }
+        catch (ArgumentException ex) { TrackWindowsError("invalid_configuration"); ImportFeedback.Text = ex.Message; }
         catch (Exception)
         {
             ImportFeedback.Text = "ذخیره امن ناموفق بود؛ هیچ تغییری در فهرست ایجاد نشد.";
@@ -459,7 +480,9 @@ public partial class MainWindow : Window
         var kind = _locationProtocol;
         var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
         var matches = Entries.Where(entry => entry.Kind != "subscription" &&
-            (string.IsNullOrEmpty(kind) || entry.Kind == kind) &&
+            (string.IsNullOrEmpty(kind) || entry.Kind == kind ||
+             (kind == "supported" && entry.CanTunnel) ||
+             (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess")) &&
             (_locationSection != "favorites" || _favoriteLocations.Contains(entry.Id)) &&
             (_locationSection != "recent" || recentOrder.ContainsKey(entry.Id)) &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -482,7 +505,21 @@ public partial class MainWindow : Window
 
     private void UpdateCounts()
     {
-        HomeCount.Text = PersianCount(Entries.Count) + " ورودی ذخیره‌شده";
+        RefreshUsageCard();
+        HomeCount.Text = Entries.Count == 0 ? "مشاهده و انتخاب گروه" :
+            PersianCount(Entries.Count(e => e.Kind == "subscription")) + " اشتراک · " +
+            PersianCount(Entries.Count(e => e.Kind != "subscription")) + " کانفیگ";
+        SelectedHeading.Visibility = SelectedCard.Visibility = Entries.Any(e => e.Kind != "subscription")
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (_session is null && TunnelState.Text is "شروع با نورا" or "انتخاب سرور" or "خاموش")
+        {
+            HeaderStatus.Text = _selected != null ? "آماده" : "بدون مسیر";
+            if (_selected == null)
+            {
+                TunnelState.Text = Entries.Count == 0 ? "شروع با نورا" : "انتخاب سرور";
+                TunnelInfo.Text = Entries.Count == 0 ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
+            }
+        }
         RefreshLocations();
         RefreshSubscriptions();
         RefreshHomeAction();

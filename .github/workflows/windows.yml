@@ -35,6 +35,42 @@ permissions:
   contents: read
 
 jobs:
+  native-loopback:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build native connection tests
+        run: dotnet build desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+      - name: Check real OpenVPN TLS over TCP and UDP without changing routes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Microsoft winget-pkgs OpenVPNTechnologies.OpenVPN 2.7.1001, x64.
+          $msi = Join-Path $env:RUNNER_TEMP 'openvpn-review.msi'
+          $stage = Join-Path $env:RUNNER_TEMP 'openvpn-review'
+          Invoke-WebRequest 'https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.10-I001-amd64.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -cne '77B20C83628280422CA04D8979FF61E5871592283231B258EEC63AFD1E8F3BC3' -or
+              (Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'Unexpected OpenVPN installer.' }
+          # Administrative extraction only. Do not install drivers or services.
+          $p = Start-Process msiexec.exe -ArgumentList @('/a', $msi, '/qn', "TARGETDIR=$stage") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "OpenVPN extraction failed ($($p.ExitCode))." }
+          $binary = @(Get-ChildItem $stage -Recurse -Filter 'openvpn.exe' -File)
+          if ($binary.Count -ne 1) { throw 'Expected one verified OpenVPN binary.' }
+          dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release --no-build -- --openvpn-loopback $binary[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'OpenVPN TLS session failed.' }
+      - name: Verify WireGuard handshake, manager DPAPI conversion and tunnel removal
+        if: success() || failure()
+        shell: pwsh
+        run: "& 'desktop/windows/installer/test_wireguard_windows.ps1'"
   windows-preview:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -99,8 +135,10 @@ jobs:
           if (!(Test-Path 'out/windows/win-x64/NoraProxy.exe')) { throw 'Windows executable not found' }
           @'
           NoraProxy Windows Multi-Protocol Preview 0.2.1
-          Native WPF client with SSH, OpenVPN and WireGuard connection engines.
-          SSH provides a pinned local SOCKS5 TCP proxy only; it does not route UDP
+          Native WPF client with Xray, SSH, OpenVPN and WireGuard connection engines.
+          Supported Xray links require the separate matching NoraProxy Tunnel Runtime
+          in Program Files and consent to elevate the broker. Check docs/WINDOWS.md.
+          SSH provides a pinned local SOCKS5 TCP proxy only. It does not route UDP
           or capture all Windows traffic. OpenVPN requires OpenVPN Community.
           WireGuard requires the official WireGuard for Windows client.
           OpenVPN and WireGuard connections require administrator privileges.
@@ -244,6 +282,14 @@ jobs:
           $remove = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Uninstall returned $($remove.ExitCode)" }
           if (Test-Path (Join-Path $installedDir 'NoraProxy.exe')) { throw 'App still exists after removal.' }
+      - name: Retain empty Windows views for comparison with the emulator
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Windows-UI
+          path: ${{ runner.temp }}/nora-empty-views/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload NoraProxy installable Setup EXE (unsigned preview)
         uses: actions/upload-artifact@v4
         with:

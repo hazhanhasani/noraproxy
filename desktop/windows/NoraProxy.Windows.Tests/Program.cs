@@ -6,6 +6,16 @@ if (args is ["--xray-owner-smoke", string testDirectory])
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
     return;
 }
+if (args is ["--wireguard-loopback"])
+{
+    await WindowsWireGuardLoopback.RunAsync();
+    return;
+}
+if (args is ["--openvpn-loopback", string binary])
+{
+    await WindowsOpenVpnLoopback.RunAsync(binary);
+    return;
+}
 WindowsXrayProfileTests.Run();
 await WindowsXraySessionTests.RunAsync();
 
@@ -70,7 +80,30 @@ Reject("https://localhost/private");
 Reject("https://user:pass@service.example/file");
 Reject("bad input");
 Reject(new string('a', 65_537));
-Assert(!new UnavailableVpnEngine().IsAvailable, "Unimplemented engine must fail closed");
+var protocol = SubscriptionImport.Parse("vless://11111111-1111-4111-8111-111111111111@example.invalid:443?security=tls&type=ws&path=%2F").Single();
+Assert(protocol.CanUseXray && protocol.CanTunnel, "Compatible Windows profiles must be selectable");
+Assert(!(protocol with { Value = protocol.Value + "&allowInsecure=1" }).CanTunnel, "Edited profile must be revalidated");
+Assert(!WindowsXrayTunnel.OwnedRoutes(10,11,20,20) && !WindowsXrayTunnel.OwnedRoutes(10,10,null,null), "Partial TUN ownership");
+Assert(WindowsXrayTunnel.OwnedRoutes(10,10,20,20), "Dual-stack TUN evidence");
+Assert(!WindowsXrayTunnel.ValidAnswer("{}"u8.ToArray()), "HTTP success without DNS response");
+Assert(!WindowsXrayTunnel.ValidAnswer("""{"Status":3,"Answer":[]}"""u8.ToArray()), "NXDOMAIN is not connection evidence");
+Assert(WindowsXrayTunnel.ValidAnswer("""{"Status":0,"Answer":[{"name":"example.com.","type":1,"data":"192.0.2.1"}]}"""u8.ToArray()), "Confirmed DNS response");
+var batch = new WindowsReportBatch();
+batch.Record("invalid_configuration");
+Assert(batch.Count == 0, "Default report collection must be off");
+batch.SetConsent(true);
+batch.Record("invalid_configuration");
+batch.Record("PRIVATE");
+var reportJson = batch.Prepare(new Version(0,2,1));
+Assert(batch.Count == 1 && !reportJson.Contains("PRIVATE") && reportJson.Contains("windows"), "Allowlisted reports");
+batch.Record("native_start_failed");
+Assert(batch.Prepare(new Version(0,2,1)) == reportJson, "Retries must reuse the pending receipt");
+batch.Acknowledge();
+Assert(batch.Count == 1, "New errors must survive acknowledgement");
+for(int i=0;i<30;i++) batch.Record("native_start_failed");
+Assert(batch.Count == 8, "Event counts must be capped");
+batch.SetConsent(false);
+Assert(batch.Count == 0, "Withdrawal must clear queued reports");
 
 // Disposable values only. Test failures must not print configuration snippets.
 static string MakeKey() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
@@ -78,6 +111,10 @@ var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
 var native = SubscriptionImport.Parse(wg).Single();
+Assert(WindowsWireGuard.Confirmed("a\t999\r\nb\t820\r\n", 2, 1000), "Last valid peer handshake was rejected");
+foreach (string evidence in new[] {"", "a\t999", "a\t999\nb\t0", "a\t999\nb\t819", "a\t999\na\t999",
+    "a\t999\nb\t1001", "a\t999\nb\tunknown"})
+    Assert(!WindowsWireGuard.Confirmed(evidence, 2, 1000), "Incomplete or stale peer handshakes were accepted");
 Assert(native.CanTunnel && native.Kind == "wireguard" && native.Value == wg && !native.ToString().Contains("PrivateKey"),
     "Windows WireGuard multi-peer roundtrip or redaction failed");
 Reject(wg + "\nPostUp=untrusted");
@@ -101,18 +138,23 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
-// OpenVPN --config consumes a file path; it does not read its config from stdin.
-// Verify the session-scoped handoff is complete and stays under the current user's data folder.
-var sessionConfig = WindowsOpenVpn.CreateSessionConfig(inline);
-try
+var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
+Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
+    !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&
+    command.RedirectStandardError && !command.UseShellExecute, "OpenVPN must consume anonymous pipes");
+await using (var state = new WindowsOpenVpn(inline))
 {
-    var expectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "NoraProxy", "sessions") + Path.DirectorySeparatorChar;
-    Assert(sessionConfig.StartsWith(expectedRoot, StringComparison.OrdinalIgnoreCase),
-        "OpenVPN session config escaped the per-user session directory");
-    Assert(File.ReadAllText(sessionConfig) == inline, "OpenVPN session config was truncated or changed");
+    state.ObserveLine("PUSH: Received control message: Initialization Sequence Completed");
+    state.ObserveLine("Initialization Sequence Completed With Errors");
+    Assert(!state.IsInitialized, "Untrusted server text or incomplete route setup claimed a connection");
+    state.ObserveLine("Initialization Sequence Completed");
+    Assert(state.IsInitialized, "OpenVPN success was lost");
+    state.ObserveLine("SIGUSR1[soft,ping-restart] received, process restarting");
+    Assert(!state.IsInitialized, "OpenVPN stale connection after restart");
+    state.ObserveLine("Initialization Sequence Completed");
+    state.ObserveLine("AUTH_FAILED");
+    Assert(!state.IsInitialized, "OpenVPN stale connection after authentication failure");
 }
-finally { File.Delete(sessionConfig); }
 Assert(SubscriptionImport.Parse(inline.Replace("1194 udp", "443 tcp-client")).Single().Kind == "openvpn", "OpenVPN TCP");
 Reject(inline + "\nup bad");
 Reject(inline + "\nmanagement localhost 55");
@@ -122,7 +164,7 @@ Reject(inline + "\nroute-ipv6 fd00::/8 invalid");
 Reject(inline + "\nroute 10.1.0.0 255.255.0.0 invalid");
 Reject(inline + "\n<tls-auth>\ninvalid\n</tls-auth>");
 Reject(inline.Replace("remote-cert-tls server", ""));
-Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Preview Xray routes stay offline");
+Assert(!parsed[0].CanTunnel && !parsed[1].CanTunnel, "Invalid Xray fixtures must stay offline");
 
 if (Environment.GetEnvironmentVariable("NORA_LOOPBACK_SSH") is string uri)
 {
@@ -160,11 +202,13 @@ try
     var path = Path.Combine(folder, "profiles.dpapi");
     var store = new UserSecretStore(path);
     Assert(store.Load().Count == 0, "New local encrypted store must be empty");
-    store.Save(parsed.Concat([native, sshEntry, open]));
+    store.Save(parsed.Select((e, i) => i == 0 ? e with { Usage = new SubscriptionUsage(1, 2, 3, 0) } : e)
+        .Concat([native, sshEntry, open]));
     var ciphertext = File.ReadAllBytes(path);
     Assert(!Encoding.UTF8.GetString(ciphertext).Contains("PRIVATE"), "Subscription token exposed in disk bytes");
     var restored = store.Load();
     Assert(restored.Count == 6 && restored[0].Value.Contains("PRIVATE") && restored[3].Value == wg && restored[4].Value == ssh, "DPAPI roundtrip failed");
+    Assert(restored[0].Usage?.Percent == 100 && restored[1].Usage == null, "Per-subscription metadata did not survive DPAPI");
     ciphertext[^1] ^= 0x7f;
     File.WriteAllBytes(path, ciphertext);
     var tamperRejected = false;

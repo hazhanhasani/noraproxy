@@ -24,7 +24,7 @@ public static class SubscriptionImport
             return [new SubscriptionEntry(id, native, title + " · " + id.ToString("N")[..6], text, DateTimeOffset.UtcNow)];
         }
 
-        var lines = input.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var lines = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length > 500)
             throw new ArgumentException("در هر بار حداکثر ۵۰۰ ورودی پشتیبانی می‌شود.");
 
@@ -35,6 +35,20 @@ public static class SubscriptionImport
             var value = raw.TrimEnd('\r').Trim();
             if (value.Any(char.IsControl))
                 throw new ArgumentException("متن دارای کاراکتر نامعتبر است.");
+            // These payloads can contain '/', '+' or '=' in place of a URI authority.
+            // Only bypass the generic URI parser if the protocol parser accepts the link.
+            if (value.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase) ||
+                value.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
+            {
+                var protocol = value[..value.IndexOf(':')].ToLowerInvariant();
+                var candidate = new SubscriptionEntry(Guid.NewGuid(), protocol,
+                    $"کانفیگ {protocol.ToUpperInvariant()} {entries.Count + 1}", value, DateTimeOffset.UtcNow);
+                if (candidate.CanUseXray)
+                {
+                    if (unique.Add(value)) entries.Add(candidate);
+                    continue;
+                }
+            }
             if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
                 throw new ArgumentException("آدرس اشتراک یا کانفیگ معتبر نیست.");
 

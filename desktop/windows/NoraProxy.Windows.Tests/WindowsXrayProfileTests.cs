@@ -28,6 +28,7 @@ internal static class WindowsXrayProfileTests
         {
             var outbound = JsonNode.Parse(WindowsXrayProfile.BuildTun(link))!["outbounds"]!.AsArray().Single()!;
             Assert((string?)outbound["protocol"] == protocol);
+            Assert(SubscriptionImport.Parse("\uFEFF" + link + "\r\n" + link).Single().CanUseXray);
             Assert(!outbound.ToJsonString().Contains("allowInsecure") && !outbound.ToJsonString().Contains("private-label"));
         }
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(trojan))!["outbounds"]![0]!["settings"]!["servers"]![0]!["password"] == "fixture:password");
