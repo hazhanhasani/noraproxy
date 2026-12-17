@@ -310,9 +310,18 @@ jobs:
           echo_pid=$!
           for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
           test -f "$peer/ready"
-          sudo sh -c 'printf "%s\n" "$" > "$1"; shift; exec "$@"' sh "$peer/relay.pid" \
-            socat TCP4-LISTEN:21194,bind=127.0.0.1,reuseaddr,fork \
-            'EXEC:ip netns exec nora-openvpn-peer socat STDIO TCP4:127.0.0.1:21194,nofork' &
+          relay="$peer/relay-to-netns.sh"
+          [[ "$relay" =~ ^/[A-Za-z0-9_./-]+$ ]]
+          cat > "$relay" <<'RELAY_SCRIPT'
+          #!/bin/bash
+          set -euo pipefail
+          args=(netns exec nora-openvpn-peer socat STDIO TCP4:127.0.0.1:21194)
+          exec ip "${args[@]}"
+          RELAY_SCRIPT
+          chmod 0700 "$relay"
+          bash -n "$relay"
+          sudo sh -c 'printf "%s\n" "$$" > "$1"; shift; exec "$@"' sh "$peer/relay.pid" \
+            socat TCP4-LISTEN:21194,bind=127.0.0.1,reuseaddr,fork "EXEC:$relay,nofork" &
           for i in {1..20}; do
             if test -n "$(ss -H -ltn 'sport = :21194')"; then break; fi
             sleep .2
