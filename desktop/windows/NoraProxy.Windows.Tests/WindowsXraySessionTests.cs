@@ -97,6 +97,7 @@ internal static class WindowsXraySessionTests
 
     internal static async Task SmokeAsync(string testDirectory)
     {
+        await RunAsync();
         string path = Path.Combine(testDirectory, "nora-xray-helper.exe");
         string digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         const string config = """
