@@ -2,7 +2,7 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next]
+    branches: [feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-private-runtime-package]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsXray*.cs'
@@ -150,6 +150,14 @@ jobs:
           & 'desktop/windows/xray-helper/verify_installed_broker_windows.ps1' `
             -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build/NoraProxy.TunnelBroker.exe')
+      - name: Exercise private runtime installer with no publication
+        if: github.ref == 'refs/heads/feat/windows-private-runtime-package'
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/verify_private_runtime_installer.ps1' `
+            -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
+            -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
+            -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:
