@@ -112,7 +112,7 @@ def reveal_update():
 
 
 def native_profile_check():
-    # Keep airplane mode on. This intentionally unusable loopback profile never receives VPN consent.
+    # Keep airplane mode on. The intentionally unusable profile can never contact a real server.
     # No real keys, imported files, clipboard content, screenshots of secrets or server traffic.
     import base64
     import secrets
@@ -169,6 +169,36 @@ def native_profile_check():
     nodes = find("مجوز اتصال صادر نشد")
     assert not any("سرویس روشن است" in label for label, _ in nodes)
     print("Native share, duplicate, encrypted vault, process recreation and denied VPN permission passed.")
+
+    # Retry the same profile and explicitly grant the OS permission this time.
+    # With both radios still off, waiting for a physical network must become a
+    # visible timeout, not "connected" or a second overlapping start.
+    tap_exact("اتصال NoraProxy", "اتصال")
+    find("اتصال به SSH")
+    tap_exact("اتصال")
+    for _ in range(6):
+        ok = next((bounds for label, bounds in screen(include_system=True)
+                   if label.strip().lower() in ("ok", "تأیید", "تایید")), None)
+        if ok:
+            x, y, u, v = map(int, re.findall(r"\d+", ok))
+            adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Android VPN consent dialog did not expose an OK control")
+    deadline = time.monotonic() + 65
+    while time.monotonic() < deadline:
+        nodes = screen()
+        assert not any("سرویس روشن است" in label for label, _ in nodes), "Offline start looked online"
+        if any("زمان تأیید اتصال تمام شد" in label for label, _ in nodes):
+            print("Offline native start reports a timeout without claiming connectivity.")
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Offline native connection never reported its timeout")
+    # Close the test app before the existing upgrade/visual checks continue.
+    adb("shell", "am", "force-stop", APP)
+    launch()
 
 
 def run():
