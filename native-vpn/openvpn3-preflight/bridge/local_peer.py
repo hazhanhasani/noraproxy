@@ -5,6 +5,9 @@ import time
 
 nonce = Path(sys.argv[1]).read_bytes()
 assert len(nonce) == 32
+second = (b"B" if nonce.startswith(b"A") else b"A") + nonce[1:]
+expected = iter((nonce, second))
+nonce = next(expected)
 deadline = time.monotonic() + 30
 discarded = 0
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
@@ -32,4 +35,6 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
             raise SystemExit(f"Local OpenVPN fixture: matching nonce but unexpected source ({category})")
         assert peer.sendto(b"reply:" + nonce, client) == len(nonce) + 6
         print("LOCAL_OPENVPN_PEER_TUN_ECHO_PASS", flush=True)
-        break
+        nonce = next(expected, None)
+        if nonce is None:
+            break
