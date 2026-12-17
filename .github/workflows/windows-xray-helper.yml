@@ -9,6 +9,7 @@ on:
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - 'desktop/windows/NoraProxy.Windows/Core/WindowsTunRouteEvidence.cs'
       - 'desktop/windows/NoraProxy.TunnelBroker/**'
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
+      - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - '.github/workflows/windows-xray-helper.yml'
 
 permissions:
