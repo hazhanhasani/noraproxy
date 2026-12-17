@@ -96,10 +96,10 @@ public final class BridgeProbe extends Activity {
             try { return fixture.establish(ip, prefix); }
             catch (Exception ex) { return -1; }
         }
-        public boolean bindLocalSocket(int fd) {
-            if (sessionToken != 41 || fd < 0) return false;
+        public int bindLocalSocket(int fd) {
+            if (sessionToken != 41 || fd < 0) return 0;
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-            if (cm == null) return false;
+            if (cm == null) return 0;
             boolean foundVpn = false, foundFixtureLink = false;
             try {
                 InetAddress client = InetAddress.getByName("198.18.96.2");
@@ -118,7 +118,7 @@ public final class BridgeProbe extends Activity {
                         if (link.getRoutes().stream().anyMatch(r -> r.isDefaultRoute()) ||
                                 !link.getDnsServers().isEmpty()) {
                             Log.e(TAG, "LOCAL_OPENVPN_UNSAFE_LINK");
-                            return false;
+                            return 0;
                         }
                         if (!link.getRoutes().stream().anyMatch(r ->
                                 r.getDestination().getAddress().equals(host) &&
@@ -129,16 +129,35 @@ public final class BridgeProbe extends Activity {
                         }
                         Log.i(TAG, "LOCAL_OPENVPN_VPN_SOCKET_BOUND_24_SUSPENDED_" +
                                 !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED));
-                        return true;
+                        return 1;
                     }
                     SystemClock.sleep(100);
                 } while (SystemClock.elapsedRealtime() < deadline);
             } catch (Exception ex) {
-                Log.e(TAG, "LOCAL_OPENVPN_BIND_NETWORK_" + ex.getClass().getSimpleName());
-                return false;
+                int code = 0;
+                for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof android.system.ErrnoException) {
+                        code = ((android.system.ErrnoException) cause).errno;
+                        break;
+                    }
+                }
+                int[] transientCodes = { android.system.OsConstants.ENONET,
+                                         android.system.OsConstants.ENETUNREACH,
+                                         android.system.OsConstants.EAGAIN };
+                if (code == 0 && ex instanceof java.net.SocketException && ex.getMessage() != null) {
+                    for (int candidate : transientCodes) {
+                        if (ex.getMessage().endsWith(": " + android.system.Os.strerror(candidate))) {
+                            code = candidate;
+                            break;
+                        }
+                    }
+                }
+                Log.e(TAG, "LOCAL_OPENVPN_BIND_NETWORK_" + ex.getClass().getSimpleName() + "_ERRNO_" + code);
+                for (int candidate : transientCodes) if (code == candidate) return -1;
+                return 0;
             }
             Log.e(TAG, "LOCAL_OPENVPN_LINK_UNAVAILABLE_" + (foundFixtureLink ? "ROUTE" : foundVpn ? "ADDRESS" : "VPN"));
-            return false;
+            return 0;
         }
         private String fixture(String filename) throws java.io.IOException {
             try (java.io.InputStream input = getAssets().open(filename);
