@@ -10,10 +10,15 @@ internal fun isIp(value: String): Boolean = value == "198.18.96.1" || value == "
 internal fun validHost(value: String): Boolean = false
 
 class ProductionTunFixture(service: VpnService) : AutoCloseable {
-    private val adapter = EmbeddedOpenTun(service, restrictToOwnApp = true)
-    private val token = checkNotNull(adapter.begin())
+    private val session = EmbeddedOpenVpnSession(EmbeddedOpenTun(service, restrictToOwnApp = true))
+    @Volatile private var callbacks: EmbeddedOpenVpnSession.Callbacks? = null
 
-    fun protect(fd: Int): Boolean = adapter.protectSocket(token, fd)
+    fun run(core: java.util.function.IntSupplier): Int = session.run {
+        callbacks = it
+        try { core.asInt } finally { callbacks = null }
+    } ?: -1
+
+    fun protect(fd: Int): Boolean = callbacks?.protect(fd) == true
 
     fun establish(ip: String, prefix: Int): Int {
         if (ip != "198.18.96.2" || prefix != 24) return -1
@@ -22,8 +27,14 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
             listOf(EmbeddedOpenTunPlan.Prefix("198.18.96.1", 32)),
             emptyList(), emptyList(), emptyList(), null
         )
-        return adapter.establish(token, plan)?.use { it.detachFd() } ?: -1
+        return callbacks?.establish(plan)?.use { it.detachFd() } ?: -1
     }
 
-    override fun close() { adapter.end(token) }
+    fun requestStop(): Boolean {
+        val active = callbacks ?: return false
+        active.requestStop()
+        return active.isStopping()
+    }
+
+    override fun close() { callbacks?.requestStop() }
 }
