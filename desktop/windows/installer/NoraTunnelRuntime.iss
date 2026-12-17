@@ -11,10 +11,10 @@
 [Setup]
 AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
 AppName=NoraProxy Tunnel Runtime
-AppVersion=0.2.1
+AppVersion=0.2.2
 AppPublisher=NoraProxy
 AppPublisherURL=https://github.com/hazhanhasani/noraproxy
-AppVerName=NoraProxy Tunnel Runtime 0.2.1 (Review)
+AppVerName=NoraProxy Tunnel Runtime 0.2.2 (Review)
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin

@@ -26,7 +26,8 @@ Pull Requests or application source.
 
 - PR/push builds produce an ephemeral **debug test** APK only.
 - Once Secrets have been configured, Actions > Build NoraProxy Native VPN >
-  Run workflow creates a permanently signed APK artifact.
+  Run workflow creates a permanently signed APK artifact. Leave `publish_release`
+  unchecked to build a signed test candidate without publishing it.
 - Missing Secrets deliberately fail the release build; the workflow does not
   silently fall back to the debug key.
 - Validate with apksigner and test real traffic before distribution.
@@ -39,10 +40,11 @@ cannot update each other in place.
 
 ## Publishing and fetching new versions
 
-A push to main that changes the native build inputs or a manual dispatch on main
-runs signature verification and publication. If the tag exists, the workflow
-preserves the original assets. A feature-branch dispatch can produce signed
-artifacts without publishing. A PR only builds disposable debug packages.
+A push to main that changes native build inputs runs signing and verification but
+never publishes a release. A manual dispatch on main also builds a signed candidate
+by default. Only an explicit `publish_release=true` dispatch publishes the verified
+APK to GitHub Releases and attempts Telegram distribution. Feature-branch dispatches
+can produce signed artifacts without publishing. A PR only builds disposable debug packages.
 
 From 0.2.44 the release includes one standalone APK per supported ABI in addition
 to the universal APK. All outputs have the same Play Store version code. The build
@@ -77,4 +79,5 @@ The PR workflow uses a disposable, offline Android emulator. It installs the
 same debug build twice before first open to exercise the legacy unmarked-upgrade
 path, then verifies relaunch, tab navigation, report opt-out, manual history and
 a clean install. It does not test a real signed production upgrade or VPN traffic.
-The release workflow can also send the APK to Telegram, so review before merging.
+Telegram distribution is gated by the same explicit publication input; a normal push,
+PR merge, or candidate build does not publish or announce a release.

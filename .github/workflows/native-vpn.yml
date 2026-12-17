@@ -9,6 +9,7 @@ on:
       - "scripts/nora_packages.py"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
+      - "scripts/verify_android_apk_metadata.py"
       - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
@@ -27,12 +28,22 @@ on:
       - "scripts/nora_packages.py"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
+      - "scripts/verify_android_apk_metadata.py"
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
+      - "scripts/nora_emulator_tunnels.py"
+      - "scripts/nora_openvpn_peer.py"
+      - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the verified APK as a public GitHub Release and announce it on Telegram'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -179,6 +190,7 @@ jobs:
           assert 'applicationId = "app.noraproxy"' in gradle, "Unexpected Android package ID"
           assert int(code.group(1)) > 0, "Android version code must be positive"
           print("version=" + version.group(1))
+          print("base_code=" + code.group(1))
           print("tag=v" + version.group(1))
           print("apk_filename=NoraProxy-" + version.group(1) + ".apk")
           PY
@@ -350,6 +362,11 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assemblePlaystoreDebug
 
+      - name: Verify compiled debug APK identity and version
+        shell: bash
+        run: |
+          python3 scripts/verify_android_apk_metadata.py "$ANDROID_HOME/build-tools/37.0.0/aapt2" upstream/V2rayNG/app/build/outputs/apk/playstore/debug '${{ steps.nora_version.outputs.version }}-dev' "$((4000000 + ${{ steps.nora_version.outputs.base_code }}))"
+
       - name: Compare standalone Android package sizes
         run: python3 scripts/nora_packages.py upstream/V2rayNG/app/build/outputs/apk/playstore/debug --compare
 
@@ -408,6 +425,7 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           EXPECTED="248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a"
           test -x "$APKSIGNER"
+          python3 scripts/verify_android_apk_metadata.py "$ANDROID_HOME/build-tools/37.0.0/aapt2" upstream/V2rayNG/app/build/outputs/apk/playstore/release '${{ steps.nora_version.outputs.version }}' "$((4000000 + ${{ steps.nora_version.outputs.base_code }} + 1))"
           mapfile -d '' APKS < <(find "$OUTPUT" -maxdepth 1 -type f -name '*.apk' -print0 | sort -z)
           if [ "${#APKS[@]}" -eq 0 ]; then
             echo "::error::No release APK files found"
@@ -461,9 +479,9 @@ jobs:
 
       - name: Automatically publish verified new release for in-app updates
         id: publish_release
-        # This step runs ONLY after APK build, signature verification and SHA256
-        # preparation have succeeded. Never publish from feature branches or PRs.
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        # Building/signing is not publication. Public release and Telegram distribution
+        # require an explicit workflow_dispatch input after physical-device acceptance.
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
           NORA_VERSION: ${{ steps.nora_version.outputs.version }}
@@ -525,11 +543,15 @@ jobs:
         run: rm -f "$RUNNER_TEMP/nora-release.jks" "$RUNNER_TEMP/nora-release.signing.properties"
 
   android-interface:
-    name: Offline Android UI and upgrade smoke test
+    name: Android 15 ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [offline-upgrade, local-vpn-sessions]
     if: github.event_name == 'pull_request'
     needs: build-native-vpn
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 25
     permissions:
       contents: read
     env:
@@ -543,8 +565,18 @@ jobs:
           pattern: NoraProxy-Native-VPN-Debug-*
           path: debug
           merge-multiple: true
-      - name: Boot a disposable Android 15 phone and check Nora without network access
-        timeout-minutes: 12
+      - name: Install local peer test tools on the hosted runner
+        if: matrix.check == 'local-vpn-sessions'
+        run: |
+          python3 -m pip install --disable-pip-version-check paramiko==5.1.0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wireguard-tools openvpn
+          for origin in https://f-droid.org/repo https://ftp.fau.de/fdroid/repo https://f-droid.org/archive; do
+            if curl -fsSL --retry 2 --max-time 60 "$origin/de.blinkt.openvpn_225.apk" -o "$RUNNER_TEMP/nora-companion.apk"; then break; fi
+          done
+          echo "6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698  $RUNNER_TEMP/nora-companion.apk" | sha256sum --check
+      - name: Start a disposable emulator for the selected test suite
+        timeout-minutes: 20
         shell: bash
         run: |
           set -euo pipefail
@@ -577,9 +609,13 @@ jobs:
           fi
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
+          if [[ "${{ matrix.check }}" == "offline-upgrade" ]]; then
+            python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
+          else
+            python3 -u scripts/nora_emulator_tunnels.py debug/*_x86_64.apk
+          fi
       - name: Keep review images from the empty offline emulator
-        if: always()
+        if: always() && matrix.check == 'offline-upgrade'
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Android-UI

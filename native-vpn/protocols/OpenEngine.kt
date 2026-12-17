@@ -119,7 +119,7 @@ internal class OpenEngine(context: Context, private val spec: OpenSpec) : Androi
         // A temporary profile avoids adding a permanent copy to the other app's profile list.
         starting = true
         try {
-            remote.startVPN(spec.text)
+            remote.startVPN(spec.engineText)
         } catch (_: android.os.RemoteException) {
             if (owned == null) starting = false
             throw TunnelFailure(Failure.OPENVPN)

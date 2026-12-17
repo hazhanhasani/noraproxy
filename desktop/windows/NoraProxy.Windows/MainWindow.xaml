@@ -308,9 +308,10 @@
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0">
-          <Button Content="＋ افزودن اشتراک یا کانفیگ" Click="OpenImport_Click"
-                  Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10" Background="#495F99" Foreground="White"
-                  AutomationProperties.Name="افزودن اشتراک یا کانفیگ"/>
+          <Button Click="OpenImport_Click" Height="48" Style="{StaticResource NoraPowerStyle}" Margin="0,4,0,10"
+                  Background="#495F99" AutomationProperties.Name="افزودن اشتراک یا کانفیگ">
+            <TextBlock Text="＋ افزودن اشتراک یا کانفیگ" Foreground="White" FontWeight="Bold"/>
+          </Button>
           <UniformGrid Columns="2" Margin="0,0,0,8" AutomationProperties.Name="فهرست اشتراک و کانفیگ">
             <RadioButton x:Name="SubscriptionLinks" GroupName="SubscriptionSection" Tag="subscriptions"
                          Content="اشتراک‌ها" IsChecked="True" Checked="SubscriptionSection_Checked"

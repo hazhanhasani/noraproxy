@@ -283,6 +283,40 @@ def prepare():
             """            val compatible = com.v2ray.ang.ui.main.NoraProfileFormats.subscriptionBody(configText)
                 ?: return SubscriptionUpdateResult(failureCount = 1)
             val count = parseConfigViaSub(compatible, it.guid, false)""")
+    root = SRC / "java/com/v2ray/ang"
+    replace(root / "dto/SubscriptionUpdateResult.kt",
+            "    val skipCount: Int = 0",
+            "    val refreshFailure: String? = null, // Nora: fixed internal category only\n    val skipCount: Int = 0")
+    replace(root / "handler/AngConfigManager.kt",
+            """            if (configText.isEmpty()) {
+                return SubscriptionUpdateResult(failureCount = 1)
+            }""",
+            """            if (configText.isEmpty()) {
+                return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unavailable")
+            }""")
+    replace(root / "handler/AngConfigManager.kt",
+            """                ?: return SubscriptionUpdateResult(failureCount = 1)
+            val count = parseConfigViaSub(compatible, it.guid, false)""",
+            """                ?: return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unsupported")
+            // Validate every share row before upstream can replace the existing list.
+            // Verify unfiltered rows; an intentional user filter is not corruption.
+            val shareText = Utils.decode(compatible)?.takeIf { "://" in it } ?: compatible
+            val rows = shareText.lineSequence().filter { it.isNotBlank() }.distinct().toList()
+            val first = shareText.trimStart()
+            if (!first.startsWith("{") && !first.startsWith("[") && rows.any { "://" in it }) {
+                val (v2raynRows, simpleRows) = rows.partition { it.startsWith(AppConfig.V2RAYNFMTS, ignoreCase = true) }
+                val accepted = simpleRows.count { row -> parseConfig(row, it.guid, null) != null } +
+                    V2rayNFmt.parse(v2raynRows, it.guid).size
+                if (!com.v2ray.ang.ui.main.NoraGroupRefreshStatus.completeShareList(rows.size, accepted)) {
+                    return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "incomplete")
+                }
+            }
+            val count = parseConfigViaSub(compatible, it.guid, false)""")
+    replace(root / "handler/AngConfigManager.kt",
+            """                // Got response but no valid configs parsed
+                return SubscriptionUpdateResult(failureCount = 1)""",
+            """                // Got response but no valid configs parsed
+                return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unsupported")""")
     patch_subscription_identity(SRC / "java/com/v2ray/ang")
     prepare_geo_asset_tests(APP)
 
@@ -444,8 +478,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 244')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.2.44"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 246')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.0"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -897,7 +931,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.2.44 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.0 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

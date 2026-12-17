@@ -32,7 +32,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.net.UnknownHostException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+/** Keep the pre-start underlay identity even if the engine suspends during startup. */
+internal suspend fun <T> startWithPhysicalSnapshot(
+    snapshot: () -> Set<T>,
+    start: suspend () -> Unit
+): Set<T> {
+    var starting = snapshot().toSet()
+    while (starting.isEmpty()) {
+        delay(300)
+        starting = snapshot().toSet()
+    }
+    start()
+    return starting
+}
 
 /** OS-owned exclusion across the UI service, :daemon, shortcuts, widget and always-on starts.
  * No commands or secrets are exchanged. Process death automatically releases the name. */
@@ -56,16 +71,24 @@ internal object NativeSession {
     const val STOP = "app.noraproxy.tunnel.STOP"
 
     @Synchronized fun reserve(id: String): Boolean {
-        current.value = current.value.reserveFor(id) ?: return false
+        current.value = current.value.reserveFor(id, UUID.randomUUID().toString()) ?: return false
         return true
     }
 
-    @Synchronized fun denied(issue: Failure) {
-        if (current.value.stage == Stage.AUTHORIZING) current.value = current.value.advance(current.value.copy(stage = Stage.FAILED, issue = issue))
+    @Synchronized fun denied(issue: Failure, attempt: String? = null) {
+        val previous = current.value
+        if (previous.stage == Stage.AUTHORIZING && (attempt == null || previous.authorization == attempt)) {
+            current.value = previous.finishFor(requireNotNull(previous.id), issue)
+        }
     }
 
-    @Synchronized fun launch(context: Context, id: String) {
-        if (current.value.stage != Stage.AUTHORIZING || current.value.id != id) return
+    @Synchronized fun permissionResult(attempt: String, granted: Boolean) {
+        current.value = current.value.permissionResult(attempt, granted)
+    }
+
+    @Synchronized fun launch(context: Context, id: String, attempt: String) {
+        if (current.value.stage != Stage.AUTHORIZING || current.value.id != id ||
+            current.value.authorization != attempt) return
         current.value = current.value.advance(TunnelState(id, Stage.STARTING))
         try {
             val command = Intent(context, NoraTunnelService::class.java).putExtra("id", id)
@@ -188,11 +211,9 @@ internal class NoraTunnelService : VpnService() {
                 is OpenSpec -> OpenEngine(this, spec)
             }
             val reason = try {
-                withTimeout(40_000) {
-                    while (physical.isEmpty()) delay(300)
-                    engine.start()
+                var baseline = withTimeout(40_000) {
+                    startWithPhysicalSnapshot({ physical.toSet() }) { engine.start() }
                 }
-                var baseline = physical.toSet()
                 var waiting = SystemClock.elapsedRealtime()
                 var connectedSince = 0L
                 while (true) {
