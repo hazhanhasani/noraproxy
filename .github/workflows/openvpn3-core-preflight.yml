@@ -283,6 +283,39 @@ jobs:
           timeout 10s adb shell am force-stop nora.bridgeqa
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
           peer="$deps/local-peer"
+          timeout 20s python3 - "$peer/cancel-ready" <<'CANCEL_PEER' &
+          import pathlib, socket, sys
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+              listener.bind(("127.0.0.1", 21195))
+              listener.listen(1)
+              listener.settimeout(12)
+              pathlib.Path(sys.argv[1]).touch()
+              connection, _ = listener.accept()
+              with connection:
+                  connection.settimeout(8)
+                  assert connection.recv(1), "expected OpenVPN client handshake bytes"
+                  print("LOCAL_OPENVPN_CANCEL_PEER_BYTES_PASS", flush=True)
+                  while connection.recv(1024):
+                      pass
+          CANCEL_PEER
+          cancel_peer_pid=$!
+          for i in {1..20}; do test ! -f "$peer/cancel-ready" || break; sleep .2; done
+          test -f "$peer/cancel-ready"
+          timeout 10s adb reverse tcp:21194 tcp:21195
+          timeout 10s adb logcat -c
+          timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true --ez cancel_connecting true
+          for i in {1..15}; do
+            timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/cancel-probe.log"
+            if grep -Fq 'LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS' "$deps/cancel-probe.log"; then break; fi
+            if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/cancel-probe.log"; then exit 1; fi
+            sleep 1
+          done
+          grep -F 'LOCAL_OPENVPN_CANCEL_CONNECTING_JOIN_PASS' "$deps/cancel-probe.log"
+          grep -F 'LOCAL_OPENVPN_CANCEL_NO_ROUTE_PASS' "$deps/cancel-probe.log"
+          if grep -F 'LOCAL_OPENVPN_APP_DATA_READY_PASS' "$deps/cancel-probe.log"; then exit 1; fi
+          wait "$cancel_peer_pid"
+          timeout 10s adb reverse --remove tcp:21194
+          timeout 10s adb shell am force-stop nora.bridgeqa
           test -z "$(ss -H -ltn 'sport = :21194')"
           sudo ip netns add nora-openvpn-peer
           peer_ns_owned=true
