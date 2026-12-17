@@ -124,11 +124,13 @@ internal static class WindowsDefaultRouteEvidence
         return new(routes.ToArray(), resolvers);
     }
 
-    internal static bool Restored(Snapshot before, Snapshot after, bool ownedAdapterStillUp) =>
-        !ownedAdapterStillUp &&
-        before.Routes.Length == after.Routes.Length &&
-        before.Routes.GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count())
-            .All(entry => after.Routes.Count(r => r == entry.Key) == entry.Value) &&
-        before.Resolvers.Length == after.Resolvers.Length &&
-        before.Resolvers.ToHashSet().SetEquals(after.Resolvers);
+    internal static bool Restored(Snapshot before, Snapshot after, bool ownedAdapterStillUp)
+    {
+        if (ownedAdapterStillUp || before.Routes.Length != after.Routes.Length ||
+            before.Resolvers.Length != after.Resolvers.Length)
+            return false;
+        var afterCounts = after.Routes.GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count());
+        return before.Routes.GroupBy(r => r).All(g => afterCounts.TryGetValue(g.Key, out int count) && count == g.Count()) &&
+            before.Resolvers.ToHashSet().SetEquals(after.Resolvers);
+    }
 }
