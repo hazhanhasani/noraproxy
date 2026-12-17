@@ -365,7 +365,7 @@ jobs:
           timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true
           for i in {1..32}; do
             timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/local-probe.log"
-            if grep -Fq 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"; then break; fi
+            if grep -Fq 'LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS' "$deps/local-probe.log"; then break; fi
             if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/local-probe.log"; then exit 1; fi
             sleep 1
           done
@@ -374,5 +374,8 @@ jobs:
           grep -F 'LOCAL_OPENVPN_APP_DATA_READY_PASS' "$deps/local-probe.log"
           grep -F 'LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS' "$deps/local-probe.log"
           grep -F 'LOCAL_OPENVPN_OUT_OF_BAND_STOP_PASS' "$deps/local-probe.log"
+          for marker in LOCAL_OPENVPN_DATA_PASS LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS LOCAL_OPENVPN_APP_DATA_READY_PASS LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS; do
+            test "$(grep -Fc "$marker" "$deps/local-probe.log")" -eq 2
+          done
           wait "$echo_pid"
           timeout 15s adb uninstall nora.bridgeqa
