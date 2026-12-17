@@ -34,6 +34,12 @@ Source: "{#RuntimeSource}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 function GetFileAttributesW(lpFileName: string): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
 
+function InitializeSetup(): Boolean;
+begin
+  Result := (CompareText(GetEnv('GITHUB_ACTIONS'), 'true') = 0) and
+            (CompareText(GetEnv('RUNNER_ENVIRONMENT'), 'github-hosted') = 0);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Root, Target: String;
