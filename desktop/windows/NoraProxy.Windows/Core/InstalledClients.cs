@@ -193,6 +193,38 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
     private bool submitted;
     private int expected;
 
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenSCManager(string? machine, string? database, int access);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenService(IntPtr manager, string name, int access);
+    [DllImport("advapi32.dll")]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    private bool ServiceRemoved()
+    {
+        var scm = OpenSCManager(null, null, 1); // SC_MANAGER_CONNECT
+        if (scm == IntPtr.Zero) throw new IOException();
+        try
+        {
+            var service = OpenService(scm, "WireGuardTunnel$" + name, 4); // SERVICE_QUERY_STATUS
+            if (service != IntPtr.Zero)
+            {
+                CloseServiceHandle(service);
+                return false;
+            }
+            return Marshal.GetLastWin32Error() switch {
+                1060 => true, // ERROR_SERVICE_DOES_NOT_EXIST
+                1072 => false, // ERROR_SERVICE_MARKED_FOR_DELETE
+                _ => throw new IOException()
+            };
+        }
+        finally { CloseServiceHandle(scm); }
+    }
+
+    private async Task<bool> InterfaceExistsAsync(CancellationToken token) =>
+        (await Run(tool!, token, "show", "interfaces"))
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(name, StringComparer.OrdinalIgnoreCase);
+
     public async Task StartAsync(CancellationToken cancellation)
     {
         expected = NativeProfile.ParseWireGuard(config);
@@ -222,6 +254,15 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
         cancellation.ThrowIfCancellationRequested();
         submitted = true;
         await Run(manager, CancellationToken.None, "/installtunnelservice", path);
+        // The official installer returns after StartService. Driver enumeration can
+        // lag behind the SCM by several seconds, especially on the first install.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!await InterfaceExistsAsync(limit.Token))
+        {
+            if (ServiceRemoved()) throw new IOException();
+            await Task.Delay(350, limit.Token);
+        }
     }
 
     private static async Task<string> Run(string exe, CancellationToken token, params string[] args)
@@ -246,16 +287,29 @@ internal sealed class WindowsWireGuard(string config) : IVpnEngine
     {
         var evidence = await Run(tool!, cancellation, "show", name, "latest-handshakes");
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var peers = evidence.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return peers.Length == expected && peers.All(x => long.TryParse(x.Split('\t').Last(), out var t)
-            && t > 0 && now - t is >= 0 and <= 180) ? "WireGuard" : null;
+        return Confirmed(evidence, expected, now) ? "WireGuard" : null;
+    }
+
+    internal static bool Confirmed(string output, int expected, long now)
+    {
+        var peers = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return expected > 0 && peers.Length == expected && peers.All(row =>
+            row.Split('\t') is [var peer, var stamp] && peer.Length > 0 && seen.Add(peer) &&
+            long.TryParse(stamp, out var t) && t > 0 && now - t is >= 0 and <= 180);
     }
 
     public async ValueTask DisposeAsync()
     {
         try
         {
-            if (submitted) await Run(manager!, CancellationToken.None, "/uninstalltunnelservice", name);
+            if (submitted)
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                if (!ServiceRemoved()) await Run(manager!, limit.Token, "/uninstalltunnelservice", name);
+                while (!ServiceRemoved() || await InterfaceExistsAsync(limit.Token))
+                    await Task.Delay(250, limit.Token);
+            }
             if (path != null && File.Exists(path)) File.Delete(path);
         }
         catch (Exception) { throw new TunnelError("توقف یا پاک‌سازی WireGuard تأیید نشد. در برنامه اصلی بررسی کنید.", "tunnel_stop_failed"); }

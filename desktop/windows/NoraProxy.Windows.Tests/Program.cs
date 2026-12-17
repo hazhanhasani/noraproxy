@@ -111,6 +111,10 @@ var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
 var native = SubscriptionImport.Parse(wg).Single();
+Assert(WindowsWireGuard.Confirmed("a\t999\r\nb\t820\r\n", 2, 1000), "Last valid peer handshake was rejected");
+foreach (string evidence in new[] {"", "a\t999", "a\t999\nb\t0", "a\t999\nb\t819", "a\t999\na\t999",
+    "a\t999\nb\t1001", "a\t999\nb\tunknown"})
+    Assert(!WindowsWireGuard.Confirmed(evidence, 2, 1000), "Incomplete or stale peer handshakes were accepted");
 Assert(native.CanTunnel && native.Kind == "wireguard" && native.Value == wg && !native.ToString().Contains("PrivateKey"),
     "Windows WireGuard multi-peer roundtrip or redaction failed");
 Reject(wg + "\nPostUp=untrusted");
