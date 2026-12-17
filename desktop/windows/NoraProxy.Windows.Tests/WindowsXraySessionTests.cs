@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Diagnostics;
+using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
 using NoraProxy.Windows.Core;
@@ -48,10 +50,54 @@ internal static class WindowsXraySessionTests
             throw new Exception("Accepted too large a profile.");
         }
         catch (InvalidDataException) { }
+        await VerifySharedBrokerStopAsync(true);
+        await VerifySharedBrokerStopAsync(false);
+    }
+
+    // No elevated process, network adapter or route changes are involved in this test.
+    private static async Task VerifySharedBrokerStopAsync(bool acknowledge)
+    {
+        string name = Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var peer = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(server.WaitForConnectionAsync(timeout.Token), peer.ConnectAsync(timeout.Token));
+        using var process = Process.GetCurrentProcess();
+        var session = new WindowsXrayBrokerClient(server, process);
+
+        Task first = session.DisposeAsync().AsTask();
+        byte[] request = new byte[1];
+        await peer.ReadExactlyAsync(request, timeout.Token);
+        if (request[0] != WindowsXrayBrokerProtocol.Stop)
+            throw new Exception("The broker client sent an unexpected stop byte.");
+        Task duplicate = session.DisposeAsync().AsTask();
+        if (!ReferenceEquals(first, duplicate) || duplicate.IsCompleted || session.IsRunning)
+            throw new Exception("A repeated broker stop did not wait for the first stop.");
+
+        if (acknowledge)
+        {
+            await peer.WriteAsync("BROKER_STOPPED\n"u8.ToArray(), timeout.Token);
+            await peer.FlushAsync(timeout.Token);
+            await Task.WhenAll(first, duplicate).WaitAsync(timeout.Token);
+        }
+        else
+        {
+            peer.Dispose();
+            foreach (Task attempt in new[] { first, duplicate })
+            {
+                try
+                {
+                    await attempt.WaitAsync(timeout.Token);
+                    throw new Exception("Missing acknowledgment was treated as successful cleanup.");
+                }
+                catch (IOException) { }
+            }
+        }
     }
 
     internal static async Task SmokeAsync(string testDirectory)
     {
+        await RunAsync();
         string path = Path.Combine(testDirectory, "nora-xray-helper.exe");
         string digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         const string config = """
