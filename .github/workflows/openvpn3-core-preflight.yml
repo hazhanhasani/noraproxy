@@ -338,5 +338,7 @@ jobs:
           done
           grep -F 'LOCAL_OPENVPN_DATA_PASS' "$deps/local-probe.log"
           grep -F 'LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_APP_DATA_READY_PASS' "$deps/local-probe.log"
+          grep -F 'LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS' "$deps/local-probe.log"
           wait "$echo_pid"
           timeout 15s adb uninstall nora.bridgeqa
