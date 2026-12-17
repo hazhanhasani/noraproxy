@@ -1,0 +1,37 @@
+name: OpenVPN 3 core host preflight
+
+on:
+  pull_request:
+    paths:
+      - 'native-vpn/openvpn3-preflight/**'
+      - '.github/workflows/openvpn3-core-preflight.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - name: Install host-only build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev liblz4-dev libssl-dev
+      - name: Link the exact OpenVPN 3 client core and evaluate synthetic profiles
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -DHAVE_LZ4 \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp \
+            native-vpn/openvpn3-preflight/main.cpp -pthread -lssl -lcrypto -llz4 \
+            -o "$RUNNER_TEMP/nora-openvpn3-preflight"
+          timeout 20s "$RUNNER_TEMP/nora-openvpn3-preflight"
