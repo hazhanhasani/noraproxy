@@ -36,6 +36,11 @@ with sync_playwright() as pw:
             assert page.locator('#mobile-menu').is_visible()
             page.keyboard.press('Escape')
             assert not page.locator('#mobile-menu').is_visible()
+        windows = page.locator('#windows-installer')
+        assert windows.is_visible()
+        assert windows.get_attribute('href').endswith('/NoraProxy-Setup-0.2.1-win-x64.exe')
+        page.locator('a[href="#windows-download"]').click()
+        assert page.url.endswith('#windows-download')
         page.locator('#hero-download').click()
         assert page.url.endswith('#download')
         assert page.locator('#package option').count() == 5

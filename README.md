@@ -12,8 +12,14 @@
 
 [**آخرین نسخهٔ رسمی اندروید**](https://github.com/hazhanhasani/noraproxy/releases/latest) · [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [گزارش باگ](https://github.com/hazhanhasani/noraproxy/issues)
 
-> [**دانلود بستهٔ جامع امضاشدهٔ ۰٫۲٫۴۵**](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.45/NoraProxy-0.2.45.apk) · [بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.45/NoraProxy-0.2.45.apk.sha256) · [انتخاب بستهٔ کوچک‌تر برای پردازندهٔ دستگاه](https://hazhanhasani.github.io/noraproxy/#download)<br>
+> [**دانلود بستهٔ جامع امضاشدهٔ ۰٫۲٫۴۴**](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk) · [بررسی SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk.sha256) · [انتخاب بستهٔ کوچک‌تر برای پردازندهٔ دستگاه](https://hazhanhasani.github.io/noraproxy/#download)<br>
 > برای دانلود رسمی نیازی به ورود به گیت‌هاب نیست. حداقل نسخهٔ اندروید: **۷٫۰**. خود برنامه رایگانه، اما اشتراک یا کانفیگ رو باید از ارائه‌دهندهٔ خودت بگیری.
+
+## دانلود ویندوز
+
+[**دانلود نصاب پیش‌نمایش ویندوز ۰٫۲٫۱ (x64)**](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe) · [SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe.sha256) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.1)
+
+این نسخهٔ پیش‌نمایش بدون امضای کد است و جدا از انتشار رسمی اندروید عرضه می‌شود. اتصال Xray ویندوز هنوز در این نسخه فعال نیست.
 
 ## شروع سریع
 
@@ -31,7 +37,7 @@
 | **مدیریت پیشرفته** | پروتکل‌های Xray مانند VMess، VLESS، Shadowsocks، Trojan، Hysteria2 و MASQUE؛ پروفایل‌های بومی SSH، OpenVPN و WireGuard؛ کانفیگ JSON، زنجیره/گروه پروکسی، DNS، Routing، Per-App، فایل‌های Geo، Backup و Logcat |
 | **ظاهر و عیب‌یابی** | رابط راست‌چین، حالت روشن و تاریک، ویجت وضعیت/سرور/ping، راهنمای Android Lockdown، لینک اختیاری آزمون ipleak.net و گزارش خصوصی شبکه |
 
-### تازه در نسخهٔ ۰٫۲٫۴۵
+### تغییرات در دست بررسی (منتشر نشده)
 
 - پروفایل‌های مستقل **SSH، OpenVPN و WireGuard** را وارد و مدیریت کن. WireGuard با موتور بومی اجرا می‌شود؛ OpenVPN به نسخهٔ معتبر OpenVPN for Android از F-Droid نیاز دارد.
 - SSH با رمز عبور یا کلید خصوصی و اثر انگشت اجباری SHA-256 سرور کار می‌کند. در SSH فقط TCP و DNS از تونل عبور می‌کنند؛ UDP و کل ترافیک سیستم پوشش داده نمی‌شوند.
@@ -41,7 +47,7 @@
 
 - خانه و زبانه‌های نورا حرکت‌های کوتاه و متناسب با تغییر وضعیت دارند. تنظیمات، تاریخچه، اشتراک‌ها و فیلترهای لوکیشن هم به‌روز شده‌اند.
 - در **تنظیمات ← مرکز گزارش‌ها** صف محلی، مهلت ارسال، آخرین تأیید و رسید روزانه را بررسی کن. [راهنمای گزارش اختیاری](docs/BUG-REPORTING.md)
-- فایل نصب ویژهٔ پردازنده، همان امکانات بستهٔ جامع را دارد. اگر معماری دستگاه را نمی‌دانی، بستهٔ جامع را بگیر. نسخه‌های قدیمی برای ارتقا به ۰٫۲٫۴۵ همچنان بستهٔ جامع را دریافت می‌کنند.
+- فایل نصب ویژهٔ پردازنده، همان امکانات بستهٔ جامع را دارد. اگر معماری دستگاه را نمی‌دانی، بستهٔ جامع را بگیر.
 - [فهرست تغییرات](release-notes/v0.2.45.fa.txt) پس از ارتقا آفلاین باز می‌شود. در **تنظیمات ← به‌روزرسانی برنامه** می‌توانی با شمارهٔ نسخه یا نام قابلیت در تاریخچه جست‌وجو کنی.
 
 ### تغییرات نسخهٔ ۰٫۲٫۴۳
@@ -83,7 +89,7 @@
 <details>
 <summary><strong>پروتکل‌های SSH، OpenVPN و WireGuard روی ویندوز چطور کار می‌کنند؟</strong></summary>
 
-پیش‌نمایش ویندوز برای هر سه پروتکل موتور اتصال دارد. SSH یک SOCKS5 محلی برای ترافیک TCP برنامه‌هایی می‌سازد که پروکسی را پشتیبانی می‌کنند؛ ترافیک UDP و کل ترافیک سیستم از SSH عبور نمی‌کند. OpenVPN به OpenVPN Community و WireGuard به برنامه رسمی WireGuard for Windows نیاز دارند و برای مدیریت سرویس و مسیرها باید نورا را با دسترسی مدیر اجرا کنی. جزئیات محدودیت‌ها و مراحل نصب در [راهنمای ویندوز](docs/WINDOWS.md) آمده است. نسخه ویندوز هنوز پیش‌نمایش و بدون امضای کد است؛ انتشار رسمی اندروید جداست.
+در شاخهٔ در دست بررسی ویندوز، هر سه پروتکل موتور اتصال دارند؛ امکانات این شاخه را با نصاب عمومی ۰٫۲٫۱ یکی ندانید. SSH یک SOCKS5 محلی برای ترافیک TCP برنامه‌هایی می‌سازد که پروکسی را پشتیبانی می‌کنند؛ ترافیک UDP و کل ترافیک سیستم از SSH عبور نمی‌کند. OpenVPN به OpenVPN Community و WireGuard به برنامه رسمی WireGuard for Windows نیاز دارند و برای مدیریت سرویس و مسیرها باید نورا را با دسترسی مدیر اجرا کنی. جزئیات محدودیت‌ها و مراحل نصب در [راهنمای ویندوز](docs/WINDOWS.md) آمده است. نسخه ویندوز هنوز پیش‌نمایش و بدون امضای کد است؛ انتشار رسمی اندروید جداست.
 
 </details>
 
