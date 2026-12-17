@@ -1,6 +1,6 @@
 // CI-only actual Android VpnService boundary. No socket connect/send or DNS.
-#include "offline_profiles.hpp"
-#include "tun_handoff.hpp"
+#include "../offline_profiles.hpp"
+#include "../tun_handoff.hpp"
 #include <jni.h>
 #include <cerrno>
 #include <fcntl.h>
