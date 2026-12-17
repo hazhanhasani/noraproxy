@@ -46,6 +46,29 @@ try {
     $binary = Join-Path $runtime 'NoraProxy.TunnelBroker.exe'
     $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
     if ($checked.ExitCode -ne 0) { throw "Broker rejected installed runtime ($($checked.ExitCode))." }
+    # This review package refuses an in-place replacement. Verify the actual installer
+    # fails closed without changing the existing payload before exercising the tunnel.
+    $ownedNames = @('NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll')
+    $before = @{}
+    foreach ($name in $ownedNames) {
+        $before[$name] = (Get-FileHash -LiteralPath (Join-Path $runtime $name) -Algorithm SHA256).Hash
+    }
+    $retry = Start-Process -FilePath $setup -ArgumentList $options -PassThru
+    try {
+        if (!$retry.WaitForExit(30000)) {
+            $retry.Kill($true)
+            throw 'Review installer did not promptly refuse a repeat installation.'
+        }
+        if ($retry.ExitCode -eq 0) { throw 'Review installer accepted an unsupported in-place install.' }
+    } finally { $retry.Dispose() }
+    foreach ($name in $ownedNames) {
+        if ((Get-FileHash -LiteralPath (Join-Path $runtime $name) -Algorithm SHA256).Hash -cne $before[$name]) {
+            throw 'A rejected repeat installation changed the protected runtime.'
+        }
+    }
+    $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
+    if ($checked.ExitCode -ne 0) { throw 'The previously installed runtime was invalidated by a rejected repeat install.' }
+    Write-Host 'Repeat installation declined without changing the protected runtime.'
     dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --xray-owner-smoke $runtime
     if ($LASTEXITCODE -ne 0) { throw 'Installed tunnel exercise failed.' }
 } finally {

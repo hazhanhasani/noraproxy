@@ -21,6 +21,7 @@ await WindowsXraySessionTests.RunAsync();
 
 await RemoteSubscriptionTests.RunAsync();
 ProxyOwnershipTests.Run();
+await WindowsTunnelCoordinatorTests.RunAsync();
 
 static void Assert(bool value, string message)
 {
