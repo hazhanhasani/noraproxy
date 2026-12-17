@@ -9,13 +9,16 @@ internal static partial class WindowsXrayProfile
 {
     internal const string CoreVersion = "26.11.9";
 
-    // Private broker request, never a profile import. Only a loopback TCP port
+    // Private broker request, never a profile import. Only a loopback TCP port and DNS IP
     // crosses the authenticated pipe. SSH keys remain in the unprivileged client.
     internal const string SshPrefix = "nora-ssh-tun:";
     internal static string BrokerConfig(string request)
     {
         if (!request.StartsWith(SshPrefix, StringComparison.Ordinal)) return BuildTun(request);
-        var value = request[SshPrefix.Length..];
+        var parts = request[SshPrefix.Length..].Split('/');
+        if (parts.Length != 2 || !IPAddress.TryParse(parts[1], out var resolver) ||
+            resolver.ToString() != parts[1] || parts[1].Contains('%')) throw Invalid();
+        var value = parts[0];
         if (value.Length is < 4 or > 5 || !value.All(char.IsAsciiDigit) || value[0] == '0' ||
             !ushort.TryParse(value, out var port) || port < 1024) throw Invalid();
         var socks = new {
@@ -25,12 +28,13 @@ internal static partial class WindowsXrayProfile
         var config = JsonNode.Parse(BuildConfig(JsonSerializer.SerializeToNode(socks)!.AsObject()))!.AsObject();
         // The sole socket opened by Xray goes to loopback, never the physical NIC.
         config["inbounds"]![0]!["settings"]!["autoOutboundsInterface"] = "";
-        config["dns"] = JsonSerializer.SerializeToNode(new { servers = new[] { "tcp://1.1.1.1" } });
         var outbounds = config["outbounds"]!.AsArray();
         outbounds.Add(JsonSerializer.SerializeToNode(new {
             protocol = "dns", tag = "dns-via-ssh",
-            settings = new { network = "tcp", address = "1.1.1.1", port = 53, nonIPQuery = "drop" },
-            proxySettings = new { tag = "vpn" }
+            // Forward the original DNS message over TCP through the SSH outbound.
+            settings = new { rewriteNetwork = "tcp", rewriteAddress = resolver.ToString(),
+                rewritePort = 53, rules = new[] { new { action = "direct" } } },
+            streamSettings = new { sockopt = new { dialerProxy = "vpn" } }
         }));
         outbounds.Add(JsonSerializer.SerializeToNode(new { protocol = "blackhole", tag = "deny-udp" }));
         config["routing"] = new JsonObject { ["rules"] = new JsonArray(

@@ -115,7 +115,7 @@ internal sealed class WindowsSshVpn(string text) : IVpnEngine
         await transport.StartAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
         tunnel = new WindowsXrayTunnel(WindowsXrayProfile.SshPrefix +
-            transport.ProxyPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            transport.ProxyPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + transport.Dns);
         await tunnel.StartAsync(cancellation);
     }
 
@@ -148,11 +148,13 @@ internal sealed class WindowsSsh(string text) : IVpnEngine
     private SshClient? client;
     private PrivateKeyFile? key;
     private ForwardedPortDynamic? socks;
+    internal string Dns { get; private set; } = "1.1.1.1";
     internal int ProxyPort => checked((int)(socks?.BoundPort ?? 0));
 
     public async Task StartAsync(CancellationToken cancellation)
     {
         var spec = NativeProfile.ParseSsh(text);
+        Dns = spec.Dns;
         AuthenticationMethod method;
         if (spec.PrivateKey != null)
         {

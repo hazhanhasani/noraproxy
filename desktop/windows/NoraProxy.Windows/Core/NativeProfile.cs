@@ -12,6 +12,7 @@ public static class NativeProfile
     {
         public required Uri Server;
         public required string User;
+        public string Dns = "1.1.1.1";
         public string? Password;
         public byte[]? PrivateKey;
         public string? Passphrase;
@@ -83,7 +84,7 @@ public static class NativeProfile
         foreach (var field in uri.Query.TrimStart('?').Split('&'))
         {
             var pair = field.Split('=', 2);
-            Check(pair.Length == 2 && pair[0] is "hostkey" or "key" or "passphrase" or "local" or "remote");
+            Check(pair.Length == 2 && pair[0] is "hostkey" or "key" or "passphrase" or "dns" or "local" or "remote");
             opts.Add(pair[0], Decode(pair[1]));
         }
         var pin = opts["hostkey"];
@@ -97,7 +98,10 @@ public static class NativeProfile
                 (direction == "local" || parts[1] == "127.0.0.1"));
             return (uint.Parse(parts[0]), parts[1], uint.Parse(parts[2]));
         }
+        string dns = opts.GetValueOrDefault("dns", "1.1.1.1");
+        Check(!dns.Contains('%') && IPAddress.TryParse(dns, out _));
         var options = new SshOptions {
+            Dns = IPAddress.Parse(dns).ToString(),
             Server = uri, User = Decode(auth[0]), Password = auth.Length == 2 ? Decode(auth[1]) : null,
             PrivateKey = opts.TryGetValue("key", out var key) ? Convert.FromBase64String(key) : null,
             Passphrase = opts.GetValueOrDefault("passphrase"), Pin = Convert.FromBase64String(pin[7..].TrimEnd('=') + "="),

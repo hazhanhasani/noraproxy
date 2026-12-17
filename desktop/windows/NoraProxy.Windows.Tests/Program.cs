@@ -128,6 +128,8 @@ Reject(wg.Replace("PublicKey", "Unsupported"));
 var ssh = $"ssh://u:PRIVATE@example.org:2222?hostkey=SHA256:{MakeKey().TrimEnd('=')}&local=8080:example.org:443";
 var sshEntry = SubscriptionImport.Parse(ssh).Single();
 Assert(sshEntry.CanTunnel && sshEntry.Kind == "ssh" && !sshEntry.ToString().Contains("PRIVATE"), "SSH redaction");
+Assert(NativeProfile.ParseSsh(ssh + "&dns=192.0.2.53").Dns == "192.0.2.53", "SSH DNS option");
+Reject(ssh + "&dns=example.org");
 Reject(ssh.Split('?')[0]);
 Reject(ssh.Replace("2222", "99999"));
 Reject(ssh + "&remote=2222:external.example:22");
