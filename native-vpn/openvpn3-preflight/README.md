@@ -8,3 +8,10 @@ The standalone descriptor proof uses a POSIX pipe to verify that cancellation cl
 an untransferred descriptor and that a successful one-time transfer remains usable.
 CI also cross-links that proof for Android arm64/API 24. This does not link OpenVPN
 for Android, call JNI, establish a TUN interface, or change the companion path.
+
+A separate CI step builds OpenSSL 3.5.10 from its pinned official source
+(commit `938b2b47eb2a7c2d12fd0f23aa14b560249883ca`, Apache-2.0) with the Android NDK,
+then statically links it into the actual OpenVPN 3 arm64/API 24 offline evaluation
+executable. The runner checks the ELF architecture and OpenVPN profile evaluator
+symbol. Compression is not enabled in this experimental Android build.
+This binary is not distributed, invoked on a device, wired to JNI, or included in the APK.
