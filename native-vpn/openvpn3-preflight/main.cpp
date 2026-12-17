@@ -9,6 +9,17 @@ class Preflight final : public api::OpenVPNClient {
 public:
     void event(const api::Event &) override {}
     void log(const api::LogInfo &) override {}
+    bool pause_on_connection_timeout() override { return false; }
+    void acc_event(const api::AppCustomControlMessageEvent &) override {}
+    bool socket_protect(int, std::string, bool) override { return false; }
+    void external_pki_cert_request(api::ExternalPKICertRequest &request) override {
+        request.error = true;
+        request.errorText = "External PKI is unavailable in offline preflight";
+    }
+    void external_pki_sign_request(api::ExternalPKISignRequest &request) override {
+        request.error = true;
+        request.errorText = "External PKI is unavailable in offline preflight";
+    }
 };
 
 int main() {
