@@ -55,13 +55,20 @@ static std::string copyText(JNIEnv *env, jstring input) {
     env->ReleaseStringUTFChars(input, raw);
     return out;
 }
-static bool nonceExchange(const std::string &nonce) {
+static int nonceExchange(const std::string &nonce) {
     int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
-    if (fd < 0) return false;
+    if (fd < 0) return 21;
     timeval wait{5,0};
     sockaddr_in peer{};
     peer.sin_family = AF_INET;
     peer.sin_port = htons(21543);
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    if (::inet_pton(AF_INET, "198.18.96.2", &local.sin_addr) != 1 ||
+        ::bind(fd, reinterpret_cast<sockaddr *>(&local), sizeof(local)) != 0) {
+        ::close(fd);
+        return 22;
+    }
     bool ok = ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) == 0 &&
         ::inet_pton(AF_INET, "198.18.96.1", &peer.sin_addr) == 1 &&
         ::connect(fd, reinterpret_cast<sockaddr *>(&peer), sizeof(peer)) == 0 &&
@@ -69,7 +76,9 @@ static bool nonceExchange(const std::string &nonce) {
     char bytes[96]{};
     auto len = ok ? ::recv(fd, bytes, sizeof(bytes), 0) : -1;
     ::close(fd);
-    return len > 0 && std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce;
+    if (!ok) return 23;
+    if (len <= 0) return 24;
+    return std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce ? 0 : 25;
 }
 extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token) {
@@ -103,9 +112,9 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     const auto deadline = std::chrono::steady_clock::now() + 16s;
     while (!done && !client.online && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(40ms);
     const bool ready = !done && client.online && client.protectedOk;
-    const bool payload = ready && nonceExchange(nonce);
+    const int payload = ready ? nonceExchange(nonce) : 15;
     if (!done) client.stop();
     runner.join();
     env->DeleteGlobalRef(global);
-    return ready && payload && !error ? 0 : (ready ? 16 : 15);
+    return payload != 0 ? payload : (error ? 26 : 0);
 }
