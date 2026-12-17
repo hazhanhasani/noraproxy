@@ -6,7 +6,7 @@ internal static class WindowsRuntimeUpgradePlannerTests
     private enum Journal { None, Prepared, PreviousSaved, CandidateActivated }
     private enum Decision
     {
-        WaitForMaintenance, Refuse, SavePrevious, ActivateCandidate, CheckCandidate,
+        WaitForMaintenance, Refuse, PrepareJournal, SavePrevious, ActivateCandidate, CheckCandidate,
         Commit, RestorePrevious, VerifyRestoredPrevious, KeepBackupAndBlock
     }
 
@@ -25,7 +25,9 @@ internal static class WindowsRuntimeUpgradePlannerTests
 
         return (s.Phase, s.Current) switch
         {
-            (Journal.None or Journal.Prepared, Active.VerifiedPrevious) when !s.VerifiedBackup =>
+            (Journal.None, Active.VerifiedPrevious) when !s.VerifiedBackup =>
+                candidate ? Decision.PrepareJournal : Decision.Refuse,
+            (Journal.Prepared, Active.VerifiedPrevious) when !s.VerifiedBackup =>
                 candidate ? Decision.SavePrevious : Decision.Refuse,
             // A crash can happen after the directory move but before the journal update.
             (Journal.Prepared, Active.Missing) when s.VerifiedBackup => Decision.RestorePrevious,
@@ -47,7 +49,8 @@ internal static class WindowsRuntimeUpgradePlannerTests
     {
         var ready = new Snapshot(Journal.None, Active.VerifiedPrevious, false, true, true, true,
             true, true, true, Readiness.NotChecked);
-        Expect(ready, Decision.SavePrevious);
+        Expect(ready, Decision.PrepareJournal);
+        Expect(ready with { Phase = Journal.Prepared }, Decision.SavePrevious);
         Expect(ready with { AuthenticatedManifest = false }, Decision.Refuse);
         Expect(ready with { CompleteMatchingStagedPayload = false }, Decision.Refuse);
         Expect(ready with { StrictlyNewerVersion = false }, Decision.Refuse);
