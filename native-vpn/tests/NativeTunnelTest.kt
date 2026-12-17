@@ -246,6 +246,14 @@ class NativeTunnelTest {
         val uri = System.getenv("NORA_LOOPBACK_SSH")
         val spec = TunnelProfiles.parse(uri) as SshSpec
         require(spec.host == "127.0.0.1")
+        var protectedBeforeConnect = false
+        assertThrows(TunnelFailure::class.java) {
+            SshSession(spec) { socket ->
+                protectedBeforeConnect = socket.isBound && socket.localPort > 0 && !socket.isConnected
+                false
+            }.use { it.connect() }
+        }
+        assertTrue(protectedBeforeConnect, "Android needs a bound, unconnected socket for VPN protection")
         SshSession(spec) { true }.use { session ->
             session.connect()
             SshBridge(session, "192.0.2.53").use { bridge ->

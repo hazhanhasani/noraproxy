@@ -85,6 +85,13 @@ internal class SshSession(private val spec: SshSpec, private val protect: (Socke
         ssh.setSocketFactory(object : SocketFactory {
             override fun createSocket(host: String, port: Int) = Socket().apply {
                 socket = this
+                if (aborted.get()) {
+                    close()
+                    throw java.io.IOException()
+                }
+                // Android creates the descriptor lazily; materialize it before protect.
+                // Binding an ephemeral port does not connect or send to the peer.
+                bind(null)
                 if (aborted.get() || !protect(this)) {
                     close()
                     throw java.io.IOException()
