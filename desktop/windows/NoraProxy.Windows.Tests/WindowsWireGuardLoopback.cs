@@ -45,8 +45,10 @@ internal static class WindowsWireGuardLoopback
         {
             await using var left = new WindowsWireGuard(profileA.Value);
             await using var right = new WindowsWireGuard(profileB.Value);
+            Console.WriteLine($"WireGuard fixture cycle {cycle}, peer A: starting.");
             await left.StartAsync(limit.Token);
             if (await left.ObserveAsync(limit.Token) != null) throw new Exception("Claimed a handshake without a peer.");
+            Console.WriteLine($"WireGuard fixture cycle {cycle}, peer B: starting.");
             await right.StartAsync(limit.Token);
             while (await left.ObserveAsync(limit.Token) == null || await right.ObserveAsync(limit.Token) == null)
                 await Task.Delay(750, limit.Token);
