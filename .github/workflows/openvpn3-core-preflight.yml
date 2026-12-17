@@ -35,3 +35,16 @@ jobs:
             native-vpn/openvpn3-preflight/main.cpp -pthread -lssl -lcrypto -llz4 \
             -o "$RUNNER_TEMP/nora-openvpn3-preflight"
           timeout 20s "$RUNNER_TEMP/nora-openvpn3-preflight"
+
+      - name: Exercise one-time TUN descriptor ownership with local POSIX pipes
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff"
+          timeout 10s "$RUNNER_TEMP/nora-tun-handoff"
+      - name: Cross-link the same ownership proof for Android ARM64
+        run: |
+          set -euxo pipefail
+          sdkmanager 'ndk;27.2.12479018'
+          toolchain="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$toolchain/aarch64-linux-android24-clang++" -std=c++17 -Wall -Wextra -Werror native-vpn/openvpn3-preflight/tun_handoff_test.cpp -o "$RUNNER_TEMP/nora-tun-handoff-android"
+          "$toolchain/llvm-readelf" -h "$RUNNER_TEMP/nora-tun-handoff-android" | grep -F 'AArch64'
