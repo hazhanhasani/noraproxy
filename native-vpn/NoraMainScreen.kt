@@ -2898,8 +2898,13 @@ private fun NoraSubscriptionGroupCard(
             val statusLabel = when {
                 !subscriptionEnabled -> "اشتراک غیرفعال"
                 refreshStatus.phase == NoraGroupRefreshPhase.Refreshing -> "در حال به‌روزرسانی"
-                refreshStatus.phase == NoraGroupRefreshPhase.Failed -> "آخرین تلاش ناموفق بود"
-                refreshStatus.phase == NoraGroupRefreshPhase.Succeeded -> "به‌روزرسانی موفق"
+                refreshStatus.phase == NoraGroupRefreshPhase.Failed -> when (refreshStatus.failure) {
+                    "unavailable" -> "دریافت اشتراک ناموفق یا پاسخ خالی بود"
+                    "incomplete" -> "پاسخ ناقص یا ناسازگار بود؛ فهرست قبلی جایگزین نشد"
+                    "unsupported" -> "کانفیگ قابل استفاده پیدا نشد"
+                    else -> "آخرین تلاش ناموفق بود"
+                }
+                refreshStatus.phase == NoraGroupRefreshPhase.Succeeded -> "به‌روزرسانی موفق · ${refreshStatus.importedCount} کانفیگ"
                 else -> null
             }
             statusLabel?.let {

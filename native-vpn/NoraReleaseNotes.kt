@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -52,7 +53,8 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
     var acknowledged by rememberSaveable(BuildConfig.VERSION_NAME) { mutableStateOf(false) }
     LaunchedEffect(app) {
         library = withContext(Dispatchers.IO) {
-            try { loadLibrary(app) } catch (_: Exception) { Library(emptyList(), emptyList()) }
+            try { loadLibrary(app) } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { Library(emptyList(), emptyList()) }
         }
     }
     val loaded = library ?: return
@@ -67,8 +69,8 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
             else -> loaded.all.filter { NoraReleasePolicy.matches(it.version, it.searchKey, key) }
         }
     }
-    val close = {
-        if (loaded.unread.isNotEmpty()) {
+    val close: (Boolean) -> Unit = { confirmRead ->
+        if (confirmRead && loaded.unread.isNotEmpty()) {
             app.getSharedPreferences("nora_updates", Context.MODE_PRIVATE).edit()
                 .putString(SEEN, BuildConfig.VERSION_NAME).apply()
         }
@@ -77,7 +79,7 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
     }
     val colors = MaterialTheme.colorScheme
     AlertDialog(
-        onDismissRequest = close,
+        onDismissRequest = { close(false) },
         containerColor = colors.surface,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -117,7 +119,7 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
         dismissButton = {
             if (!allVersions) TextButton(onClick = { allVersions = true }) { Text("همهٔ نسخه‌ها") }
         },
-        confirmButton = { Button(onClick = close) { Text(if (allVersions) "بستن" else "متوجه شدم") } }
+        confirmButton = { Button(onClick = { close(true) }) { Text(if (allVersions) "بستن" else "متوجه شدم") } }
     )
 }
 

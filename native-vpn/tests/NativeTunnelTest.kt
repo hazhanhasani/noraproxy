@@ -39,6 +39,16 @@ class NativeTunnelTest {
 
     private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
 
+    @Test fun nativeStartupRetainsUnderlayFromBeforeHandshake() = runBlocking {
+        val physical = mutableSetOf("wifi")
+        val starting = startWithPhysicalSnapshot({ physical }) {
+            physical.clear()
+            physical.add("cellular")
+        }
+        assertEquals(setOf("wifi"), starting)
+        assertNotEquals(physical, starting) // The first service health iteration must recover instead of reporting online.
+    }
+
     @Test fun permissionBudgetIsScopedToConnectionAttempt() {
         val initial = requireNotNull(TunnelState().reserveFor("same-profile", "first"))
         val twoGrants = initial.permissionResult("first", true).permissionResult("first", true)
@@ -160,6 +170,15 @@ class NativeTunnelTest {
 
         assertEquals(vpn, TunnelProfiles.parse(vpn).text)
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
+        val dual = vpn + "\ndhcp-option DNS6 fd00::53\nredirect-gateway ipv6 !ipv4"
+        val translated = TunnelProfiles.parse(dual) as OpenSpec
+        assertEquals(dual, translated.text)
+        assertTrue("dhcp-option DNS fd00::53" in translated.engineText)
+        bad(dual + "\ndhcp-option DNS 10.1.1.1")
+        bad(dual.replace("10.0.0.1", "9.9.9.9"))
+        bad(vpn + "\nroute 10.1.0.0 255.255.0.0 vpn_gateway 5")
+        bad(vpn + "\nroute-ipv6 fa00::/8 fd00::1")
+        assertTrue("auth-nocache" in (TunnelProfiles.parse(vpn + "\nauth-nocache") as OpenSpec).advisory)
         listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
             "management localhost 9999", "key ../other", "proto bogus", "verb 8", "config more.conf").forEach {
             assertFalse(bad(vpn + "\n" + it).hint.contains(it))
