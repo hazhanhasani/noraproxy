@@ -20,3 +20,8 @@ The CI-only JNI bridge exports precisely one entry point for fixed synthetic pro
 evaluation. Host JVM calls it directly; the Android ARM64 shared library is
 cross-linked and inspected for that export only. It is not run on an Android device
 and is not bundled into the application.
+
+CI also runs the x86-64 offline evaluator on a disposable Android 15 emulator.
+Its one-run sample APK uses a throwaway test certificate, declares no permissions,
+and is never uploaded. Wi-Fi and mobile data are disabled before the fixed JNI call.
+This validates the Android JVM/library path only, not a tunnel, VPN permission, or traffic.
