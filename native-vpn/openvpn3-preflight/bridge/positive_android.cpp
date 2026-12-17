@@ -114,7 +114,7 @@ static int nonceExchange(JNIEnv *env, jobject owner, jmethodID bindNetwork, cons
     return std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce ? 0 : 25;
 }
 extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
-    JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token) {
+    JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token, jboolean cancelWhileConnecting) {
     auto root = copyText(env, ca), crt = copyText(env, cert), pk = copyText(env, key), nonce = copyText(env, token);
     if (root.empty() || crt.empty() || pk.empty() || nonce.size() != 32 || env->ExceptionCheck()) return 11;
     auto type = env->GetObjectClass(owner);
@@ -145,6 +145,21 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
         done = true;
     });
     using namespace std::chrono_literals;
+    if (cancelWhileConnecting == JNI_TRUE) {
+        const auto limit = std::chrono::steady_clock::now() + 5s;
+        while (!done && !client.protectedOk && std::chrono::steady_clock::now() < limit)
+            std::this_thread::sleep_for(20ms);
+        // The separate loopback fixture holds TLS open; give it time to observe the initial bytes.
+        if (!done && client.protectedOk) std::this_thread::sleep_for(500ms);
+        const bool stillConnecting = !done && client.protectedOk && !client.online;
+        const bool stopAccepted = env->CallBooleanMethod(owner, stopSession) == JNI_TRUE && !env->ExceptionCheck();
+        if (!done) client.stop();
+        runner.join();
+        env->DeleteGlobalRef(global);
+        if (!stillConnecting || !stopAccepted || client.online || !client.address.empty() || error) return 37;
+        __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_CANCEL_CONNECTING_JOIN_PASS");
+        return 0;
+    }
     const auto deadline = std::chrono::steady_clock::now() + 16s;
     while (!done && !client.online && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(40ms);
     const bool ready = !done && client.online && client.protectedOk;
