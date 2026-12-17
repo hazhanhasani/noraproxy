@@ -151,31 +151,56 @@ jobs:
           "$bt/apksigner" verify "$deps/signed-test.apk"
           "$bt/aapt2" dump permissions "$deps/signed-test.apk" > "$deps/permissions.txt"
           if grep -F 'uses-permission' "$deps/permissions.txt"; then exit 1; fi
+
       - name: Execute the offline OpenVPN JNI evaluator on Android 15
+        timeout-minutes: 12
         run: |
           set -euxo pipefail
           deps="$RUNNER_TEMP/nora-openvpn3-android"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           test -e /dev/kvm
-          sudo chmod a+rw /dev/kvm
-          echo no | avdmanager create avd --force --name nora-openvpn-offline --package 'system-images;android-35;google_apis;x86_64'
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-openvpn-emulator-home"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          timeout 90s bash -c 'echo no | avdmanager create avd --name nora-openvpn-offline --package "$1" --force --path "$ANDROID_AVD_HOME/nora-openvpn-offline.avd"' _ "$image"
+          test -s "$ANDROID_AVD_HOME/nora-openvpn-offline.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-openvpn-offline.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-openvpn-offline.ini"
+          emulator -list-avds | grep -Fx nora-openvpn-offline
+          export ANDROID_SERIAL=emulator-5554
+          timeout 20s adb start-server
           emulator -avd nora-openvpn-offline -port 5554 -no-window -no-snapshot -no-boot-anim \
             -no-audio -gpu swiftshader -camera-back none -camera-front none > "$deps/emulator.log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          export ANDROID_SERIAL=emulator-5554
-          timeout 90s adb wait-for-device
-          until adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fx 1; do
-            kill -0 "$pid" || { tail -40 "$deps/emulator.log"; exit 1; }
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              tail -80 "$deps/emulator.log" || true
+              timeout 5s adb devices -l || true
+            fi
+            kill "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          deadline=$((SECONDS + 240))
+          while :; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "Android 15 boot deadline exceeded" >&2; exit 1; fi
             sleep 2
           done
-          adb shell svc wifi disable
-          adb shell svc data disable
-          adb install "$deps/signed-test.apk"
-          adb logcat -c
-          adb shell am start -W -n nora.qa/.NoraOpenVpnOfflineProbe
+          timeout 10s adb shell input keyevent KEYCODE_WAKEUP
+          timeout 10s adb shell wm dismiss-keyguard
+          timeout 10s adb shell svc wifi disable
+          timeout 10s adb shell svc data disable
+          timeout 45s adb install "$deps/signed-test.apk"
+          timeout 10s adb logcat -c
+          timeout 30s adb shell am start -W -n nora.qa/.NoraOpenVpnOfflineProbe
           for i in {1..20}; do
-            adb logcat -d -s 'NoraOpenVPNProbe:I' '*:S' > "$deps/probe.log"
+            timeout 8s adb logcat -d -s 'NoraOpenVPNProbe:I' '*:S' > "$deps/probe.log"
             if grep -F 'FIXED_PROFILES_PASS' "$deps/probe.log"; then exit 0; fi
             if grep -E 'FIXED_PROFILES_FAIL|JNI_LINK_FAILURE' "$deps/probe.log"; then exit 1; fi
             sleep 1
