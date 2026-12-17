@@ -279,7 +279,7 @@ jobs:
             sleep 1
           done
           sudo grep -Fq 'Initialization Sequence Completed' "$peer/server.log"
-          timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
+          sudo timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
           echo_pid=$!
           for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
           test -f "$peer/ready"
