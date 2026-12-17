@@ -52,3 +52,35 @@ internal class EmbeddedOpenTunPlan private constructor(
         }
     }
 }
+
+/** Serializes lifecycle changes with platform callbacks; tokens are opaque and single-use. */
+internal class EmbeddedOpenTunCallbacks {
+    internal class Token
+    private var active: Token? = null
+    private var socketProtected = false
+    private var established = false
+
+    @Synchronized fun begin(): Token? {
+        if (active != null) return null
+        return Token().also { active = it }
+    }
+
+    @Synchronized fun end(token: Token) {
+        if (active !== token) return
+        active = null
+        socketProtected = false
+        established = false
+    }
+
+    @Synchronized fun protect(token: Token, fd: Int, block: (Int) -> Boolean): Boolean {
+        if (active !== token || fd < 0) return false
+        val allowed = block(fd)
+        if (allowed) socketProtected = true
+        return allowed
+    }
+
+    @Synchronized fun <T : Any> establish(token: Token, block: () -> T): T? {
+        if (active !== token || !socketProtected || established) return null
+        return block().also { established = true }
+    }
+}

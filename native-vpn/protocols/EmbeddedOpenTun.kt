@@ -8,9 +8,18 @@ import java.net.InetAddress
 
 /** Android side of the OpenVPN 3 socket and TUN callbacks. No external app binding. */
 internal class EmbeddedOpenTun(private val service: VpnService) {
-    fun protectSocket(fd: Int): Boolean = fd >= 0 && service.protect(fd)
+    private val callbacks = EmbeddedOpenTunCallbacks()
 
-    fun establish(plan: EmbeddedOpenTunPlan): ParcelFileDescriptor {
+    fun begin(): EmbeddedOpenTunCallbacks.Token? = callbacks.begin()
+    fun end(token: EmbeddedOpenTunCallbacks.Token) = callbacks.end(token)
+
+    fun protectSocket(token: EmbeddedOpenTunCallbacks.Token, fd: Int): Boolean =
+        callbacks.protect(token, fd) { service.protect(it) }
+
+    fun establish(token: EmbeddedOpenTunCallbacks.Token, plan: EmbeddedOpenTunPlan): ParcelFileDescriptor? =
+        callbacks.establish(token) { buildTun(plan) }
+
+    private fun buildTun(plan: EmbeddedOpenTunPlan): ParcelFileDescriptor {
         // Do not silently drop exclusions (changes the caller's routing policy).
         if (Build.VERSION.SDK_INT < 33 && plan.excluded.isNotEmpty()) throw TunnelFailure(Failure.ENGINE)
         val builder = service.Builder().setSession("Nora OpenVPN")

@@ -46,3 +46,31 @@ class EmbeddedOpenTunPlanTest {
         }
     }
 }
+
+class EmbeddedOpenTunCallbacksTest {
+    @Test fun deniesUnprotectedDuplicateAndStaleCallbacks() {
+        val gate = EmbeddedOpenTunCallbacks()
+        val first = requireNotNull(gate.begin())
+        assertNull(gate.begin())
+        assertNull(gate.establish(first) { error("must not allocate TUN") })
+        assertFalse(gate.protect(first, -1) { error("must not protect invalid fd") })
+        assertFalse(gate.protect(first, 9) { false })
+        assertNull(gate.establish(first) { error("protection was denied") })
+        assertTrue(gate.protect(first, 9) { it == 9 })
+        assertEquals(10, gate.establish(first) { 10 })
+        assertNull(gate.establish(first) { error("duplicate TUN") })
+        gate.end(first)
+        val second = requireNotNull(gate.begin())
+        gate.end(first)
+        assertFalse(gate.protect(first, 9) { error("stale socket callback") })
+        assertNull(gate.establish(first) { error("stale TUN callback") })
+        assertNull(gate.establish(second) { error("protection must not carry over") })
+        assertTrue(gate.protect(second, 11) { true })
+        assertThrows(IllegalStateException::class.java) {
+            gate.establish(second) { error("platform establishment failed") }
+        }
+        assertEquals(12, gate.establish(second) { 12 })
+        gate.end(second)
+        assertNull(gate.establish(second) { error("stopped session") })
+    }
+}
