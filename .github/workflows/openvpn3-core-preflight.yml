@@ -249,7 +249,8 @@ jobs:
           grep -F 'FIXED_PROFILES_PASS' "$deps/probe.log"
           timeout 45s adb install "$deps/signed-bridge.apk"
           timeout 10s adb logcat -c
-          timeout 30s adb shell am start -W --activity-new-task --activity-clear-task -n nora.bridgeqa/.BridgeProbe
+          timeout 10s adb shell am force-stop nora.bridgeqa
+          timeout 30s adb shell am start -W -n nora.bridgeqa/.BridgeProbe
           python3 native-vpn/openvpn3-preflight/bridge/accept_test_consent.py
           for i in {1..40}; do
             timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/bridge-probe.log"
