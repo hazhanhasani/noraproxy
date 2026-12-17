@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string] $VerifiedRuntime,
     [Parameter(Mandatory)][string] $Broker,
     [Parameter(Mandatory)][string] $OutputPath,
-    [Parameter(Mandatory)][string] $CoreSource
+    [Parameter(Mandatory)][string] $CoreSource,
+    [switch] $CombinedDesktop
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -36,13 +37,33 @@ Copy-Item 'LICENSE' (Join-Path $notices 'NoraProxy.txt')
 go version -m (Join-Path $VerifiedRuntime 'nora-xray-helper.exe') | Set-Content (Join-Path $notices 'Modules.txt')
 $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
 if (!(Test-Path -LiteralPath $iscc)) { choco install innosetup --yes --no-progress }
-& $iscc "/DRuntimeSource=$VerifiedRuntime" "/DBrokerSource=$Broker" "/DOutputPath=$OutputPath" 'desktop/windows/installer/NoraTunnelRuntime.iss'
-$setup = Join-Path $OutputPath 'NoraProxy-TunnelRuntime-Review-win-x64.exe'
+$desktopArgs = @()
+$setupName = 'NoraProxy-TunnelRuntime-Review-win-x64.exe'
+$desktop = Join-Path $root 'Desktop'
+$shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NoraProxy with Xray (Review).lnk'
+if ($CombinedDesktop) {
+    if (Test-Path -LiteralPath $shortcut) { throw 'Existing review shortcut is outside this test scope.' }
+    $desktopSource = Join-Path $env:RUNNER_TEMP 'nora-xray-combined-desktop'
+    if (Test-Path -LiteralPath $desktopSource) { throw 'Desktop staging must be fresh.' }
+    dotnet publish desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $desktopSource
+    $desktopHash = (Get-FileHash -LiteralPath (Join-Path $desktopSource 'NoraProxy.exe') -Algorithm SHA256).Hash
+    $desktopArgs = @("/DDesktopSource=$desktopSource")
+    $setupName = 'NoraProxy-Xray-Combined-Review-win-x64.exe'
+}
+& $iscc @desktopArgs "/DRuntimeSource=$VerifiedRuntime" "/DBrokerSource=$Broker" "/DOutputPath=$OutputPath" 'desktop/windows/installer/NoraTunnelRuntime.iss'
+$setup = Join-Path $OutputPath $setupName
 $runtime = Join-Path $root 'TunnelRuntime'
 $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 try {
     $installed = Start-Process -FilePath $setup -ArgumentList $options -PassThru -Wait
     if ($installed.ExitCode -ne 0) { throw 'Review installer failed.' }
+    if ($CombinedDesktop) {
+        $desktopExe = Join-Path $desktop 'NoraProxy.exe'
+        if ((Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash -cne $desktopHash) { throw 'Installed desktop differs from tested publish output.' }
+        if (!(Test-Path -LiteralPath $shortcut)) { throw 'Review Start menu shortcut missing.' }
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+        if ($target -ine $desktopExe) { throw 'Review Start menu shortcut targets the wrong executable.' }
+    }
     $binary = Join-Path $runtime 'NoraProxy.TunnelBroker.exe'
     $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
     if ($checked.ExitCode -ne 0) { throw "Broker rejected installed runtime ($($checked.ExitCode))." }
@@ -79,6 +100,7 @@ try {
     }
 }
 for ($i=0; $i -lt 100 -and (Test-Path -LiteralPath $runtime); $i++) { Start-Sleep -Milliseconds 250 }
+if ($CombinedDesktop -and ((Test-Path -LiteralPath $desktop) -or (Test-Path -LiteralPath $shortcut))) { throw 'Review setup failed to remove its desktop files and shortcut.' }
 if (Test-Path -LiteralPath $runtime) { throw 'Review runtime failed to remove its owned files.' }
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path -Leaf $setup)" | Set-Content "$setup.sha256" -Encoding ascii
