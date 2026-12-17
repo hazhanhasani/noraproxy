@@ -170,13 +170,18 @@ public final class BridgeProbe extends Activity {
                 return data.toString("UTF-8");
             }
         }
+        public boolean stopLocalSession() {
+            ProductionTunFixture fixture = productionTun;
+            return fixture != null && fixture.requestStop();
+        }
         void runLocal() {
             try {
                 System.loadLibrary("nora-openvpn3-vpn-probe");
                 sessionToken = 41;
                 productionTun = new ProductionTunFixture(this);
-                int result = verifyLocal(this, fixture("ca.crt"), fixture("client.crt"),
-                    fixture("client.key"), fixture("nonce"));
+                String ca = fixture("ca.crt"), cert = fixture("client.crt");
+                String key = fixture("client.key"), nonce = fixture("nonce");
+                int result = productionTun.run(() -> verifyLocal(this, ca, cert, key, nonce));
                 if (result == 0) Log.i(TAG, "LOCAL_OPENVPN_DATA_PASS");
                 else Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + result);
             } catch (Exception | LinkageError unexpected) {
