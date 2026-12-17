@@ -39,6 +39,16 @@ class NativeTunnelTest {
 
     private fun bad(text: String) = assertThrows(ProfileError::class.java) { TunnelProfiles.parse(text) }
 
+    @Test fun nativeStartupRetainsUnderlayFromBeforeHandshake() = runBlocking {
+        val physical = mutableSetOf("wifi")
+        val starting = startWithPhysicalSnapshot({ physical }) {
+            physical.clear()
+            physical.add("cellular")
+        }
+        assertEquals(setOf("wifi"), starting)
+        assertNotEquals(physical, starting) // The first service health iteration must recover instead of reporting online.
+    }
+
     @Test fun permissionBudgetIsScopedToConnectionAttempt() {
         val initial = requireNotNull(TunnelState().reserveFor("same-profile", "first"))
         val twoGrants = initial.permissionResult("first", true).permissionResult("first", true)
