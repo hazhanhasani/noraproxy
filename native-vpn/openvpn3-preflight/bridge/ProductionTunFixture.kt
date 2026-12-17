@@ -13,7 +13,11 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
     private val session = EmbeddedOpenVpnSession(EmbeddedOpenTun(service, restrictToOwnApp = true))
     @Volatile private var callbacks: EmbeddedOpenVpnSession.Callbacks? = null
 
-    fun run(core: java.util.function.IntSupplier): Int = session.run {
+    private val cancellationSignals = java.util.concurrent.atomic.AtomicInteger()
+
+    fun run(core: java.util.function.IntSupplier): Int = session.run(
+        signalCoreStop = { cancellationSignals.incrementAndGet() }
+    ) {
         callbacks = it
         try { core.asInt } finally { callbacks = null }
     } ?: -1
@@ -34,9 +38,10 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
 
     fun requestStop(): Boolean {
         val active = callbacks ?: return false
-        active.requestStop()
-        return active.isStopping()
+        val handle = active.stopHandle
+        return handle.requestStop() && !handle.requestStop() &&
+            active.isStopping() && cancellationSignals.get() == 1
     }
 
-    override fun close() { callbacks?.requestStop() }
+    override fun close() { callbacks?.stopHandle?.requestStop() }
 }

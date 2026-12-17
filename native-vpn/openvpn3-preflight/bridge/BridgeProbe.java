@@ -202,7 +202,18 @@ public final class BridgeProbe extends Activity {
 
         public boolean stopLocalSession() {
             ProductionTunFixture fixture = productionTun;
-            return fixture != null && fixture.requestStop();
+            if (fixture == null) return false;
+            java.util.concurrent.FutureTask<Boolean> stop =
+                new java.util.concurrent.FutureTask<>(fixture::requestStop);
+            new Thread(stop, "nora-external-stop-fixture").start();
+            try {
+                boolean signalled = stop.get(3, java.util.concurrent.TimeUnit.SECONDS);
+                if (signalled) Log.i(TAG, "LOCAL_OPENVPN_OUT_OF_BAND_STOP_PASS");
+                return signalled;
+            } catch (Exception ex) {
+                stop.cancel(true);
+                return false;
+            }
         }
         void runLocal() {
             try {
