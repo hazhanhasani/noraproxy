@@ -3,8 +3,11 @@ using System.Reflection;
 using System.Security.Principal;
 using NoraProxy.Windows.Core;
 
-if (args is not [string pipeName, string pidText] ||
-    !WindowsXrayBrokerProtocol.AllowedPipeName(pipeName) || !uint.TryParse(pidText, out var parentPid) || parentPid == 0)
+bool checkRuntime = args is ["--check-installed-runtime"];
+var pipeName = args.Length == 2 ? args[0] : "";
+uint parentPid = 0;
+if (!checkRuntime && (args.Length != 2 || !WindowsXrayBrokerProtocol.AllowedPipeName(pipeName) ||
+    !uint.TryParse(args[1], out parentPid) || parentPid == 0))
     return 2;
 try
 {
@@ -14,11 +17,14 @@ try
         return 3;
 
     string runtime = WindowsXrayBrokerProtocol.CheckProtectedPath(WindowsXrayBrokerProtocol.RuntimeDirectory, true);
-    _ = WindowsXrayBrokerProtocol.CheckProtectedPath(Path.Combine(runtime, "nora-xray-helper.exe"), false);
-    _ = WindowsXrayBrokerProtocol.CheckProtectedPath(Path.Combine(runtime, "wintun.dll"), false);
+    string helper = WindowsXrayBrokerProtocol.CheckProtectedPath(Path.Combine(runtime, "nora-xray-helper.exe"), false);
+    string driver = WindowsXrayBrokerProtocol.CheckProtectedPath(Path.Combine(runtime, "wintun.dll"), false);
     string? digest = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(x => x.Key == "NoraXrayHelperSha256").Value;
-    if (digest is null || digest.Length != 64 || digest.Any(c => !char.IsAsciiHexDigit(c))) return 4;
+    if (digest is null || !WindowsXrayRuntime.Matches(helper, digest) ||
+        !WindowsXrayRuntime.Matches(driver, WindowsXrayRuntime.DriverSha256)) return 4;
+    // Dry readiness check opens no pipe, starts no engine, and never changes network settings.
+    if (checkRuntime) return 0;
 
     using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous,
         TokenImpersonationLevel.Identification);

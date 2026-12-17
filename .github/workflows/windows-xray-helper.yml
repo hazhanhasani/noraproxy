@@ -142,6 +142,12 @@ jobs:
           # A default invocation must never start an engine or prompt for UAC.
           $p = Start-Process -FilePath (Join-Path $broker 'NoraProxy.TunnelBroker.exe') -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw 'Broker did not reject the missing session parameters.' }
+      - name: Verify protected installation rejects writable copies and tampered driver
+        shell: pwsh
+        run: |
+          & 'desktop/windows/xray-helper/verify_installed_broker_windows.ps1' `
+            -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') `
+            -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build/NoraProxy.TunnelBroker.exe')
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:
