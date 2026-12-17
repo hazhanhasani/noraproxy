@@ -4,6 +4,12 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.net.VpnService;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.SystemClock;
+import java.net.InetAddress;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -87,6 +93,49 @@ public final class BridgeProbe extends Activity {
                     .addAllowedApplication(getPackageName()).establish()) {
                 return tun == null ? -1 : tun.detachFd();
             } catch (Exception ex) { return -1; }
+        }
+        public boolean bindLocalSocket(int fd) {
+            if (sessionToken != 41 || fd < 0) return false;
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            boolean foundVpn = false, foundFixtureLink = false;
+            try {
+                InetAddress client = InetAddress.getByName("198.18.96.2");
+                InetAddress host = InetAddress.getByName("198.18.96.1");
+                long deadline = SystemClock.elapsedRealtime() + 4000;
+                do {
+                    for (Network network : cm.getAllNetworks()) {
+                        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                        foundVpn = true;
+                        LinkProperties link = cm.getLinkProperties(network);
+                        if (link == null) continue;
+                        if (!link.getLinkAddresses().stream().anyMatch(a ->
+                                a.getAddress().equals(client) && a.getPrefixLength() == 32)) continue;
+                        foundFixtureLink = true;
+                        if (link.getRoutes().stream().anyMatch(r -> r.isDefaultRoute()) ||
+                                !link.getDnsServers().isEmpty()) {
+                            Log.e(TAG, "LOCAL_OPENVPN_UNSAFE_LINK");
+                            return false;
+                        }
+                        if (!link.getRoutes().stream().anyMatch(r ->
+                                r.getDestination().getAddress().equals(host) &&
+                                r.getDestination().getPrefixLength() == 32)) continue;
+                        // Bind this probe socket only. Never change process default routing.
+                        try (ParcelFileDescriptor duplicate = ParcelFileDescriptor.fromFd(fd)) {
+                            network.bindSocket(duplicate.getFileDescriptor());
+                        }
+                        Log.i(TAG, "LOCAL_OPENVPN_VPN_SOCKET_BOUND");
+                        return true;
+                    }
+                    SystemClock.sleep(100);
+                } while (SystemClock.elapsedRealtime() < deadline);
+            } catch (Exception ex) {
+                Log.e(TAG, "LOCAL_OPENVPN_BIND_NETWORK_" + ex.getClass().getSimpleName());
+                return false;
+            }
+            Log.e(TAG, "LOCAL_OPENVPN_LINK_UNAVAILABLE_" + (foundFixtureLink ? "ROUTE" : foundVpn ? "ADDRESS" : "VPN"));
+            return false;
         }
         private String fixture(String filename) throws java.io.IOException {
             try (java.io.InputStream input = getAssets().open(filename);

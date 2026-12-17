@@ -2,6 +2,8 @@
 #include "../offline_profiles.hpp"
 #include <jni.h>
 #include <atomic>
+#include <cerrno>
+#include <android/log.h>
 #include <thread>
 #include <chrono>
 #include <arpa/inet.h>
@@ -55,9 +57,19 @@ static std::string copyText(JNIEnv *env, jstring input) {
     env->ReleaseStringUTFChars(input, raw);
     return out;
 }
-static int nonceExchange(const std::string &nonce) {
+static int udpFailure(int fd, const char *phase, int result) {
+    const int cause = errno;
+    if (fd >= 0) ::close(fd);
+    __android_log_print(ANDROID_LOG_ERROR, "NoraVPNBridge", "LOCAL_OPENVPN_UDP_%s_ERRNO_%d", phase, cause);
+    return result;
+}
+static int nonceExchange(JNIEnv *env, jobject owner, jmethodID bindNetwork, const std::string &nonce) {
     int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
-    if (fd < 0) return 21;
+    if (fd < 0) return udpFailure(fd, "SOCKET", 21);
+    if (env->CallBooleanMethod(owner, bindNetwork, fd) != JNI_TRUE || env->ExceptionCheck()) {
+        ::close(fd);
+        return 27;
+    }
     timeval wait{5,0};
     sockaddr_in peer{};
     peer.sin_family = AF_INET;
@@ -65,19 +77,23 @@ static int nonceExchange(const std::string &nonce) {
     sockaddr_in local{};
     local.sin_family = AF_INET;
     if (::inet_pton(AF_INET, "198.18.96.2", &local.sin_addr) != 1 ||
-        ::bind(fd, reinterpret_cast<sockaddr *>(&local), sizeof(local)) != 0) {
+        ::inet_pton(AF_INET, "198.18.96.1", &peer.sin_addr) != 1) {
         ::close(fd);
-        return 22;
+        return 28;
     }
-    bool ok = ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) == 0 &&
-        ::inet_pton(AF_INET, "198.18.96.1", &peer.sin_addr) == 1 &&
-        ::connect(fd, reinterpret_cast<sockaddr *>(&peer), sizeof(peer)) == 0 &&
-        ::send(fd, nonce.data(), nonce.size(), 0) == static_cast<ssize_t>(nonce.size());
+    if (::bind(fd, reinterpret_cast<sockaddr *>(&local), sizeof(local)) != 0)
+        return udpFailure(fd, "SOURCE_BIND", 22);
+    if (::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) != 0)
+        return udpFailure(fd, "TIMEOUT_CONFIG", 23);
+    if (::connect(fd, reinterpret_cast<sockaddr *>(&peer), sizeof(peer)) != 0)
+        return udpFailure(fd, "CONNECT", 29);
+    const auto sent = ::send(fd, nonce.data(), nonce.size(), 0);
+    if (sent < 0) return udpFailure(fd, "SEND", 30);
+    if (sent != static_cast<ssize_t>(nonce.size())) { ::close(fd); return 31; }
     char bytes[96]{};
-    auto len = ok ? ::recv(fd, bytes, sizeof(bytes), 0) : -1;
+    auto len = ::recv(fd, bytes, sizeof(bytes), 0);
+    if (len <= 0) return udpFailure(fd, "RECEIVE", 24);
     ::close(fd);
-    if (!ok) return 23;
-    if (len <= 0) return 24;
     return std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce ? 0 : 25;
 }
 extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
@@ -87,7 +103,8 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     auto type = env->GetObjectClass(owner);
     auto protect = env->GetMethodID(type, "protectForProbe", "(IJ)Z");
     auto establish = env->GetMethodID(type, "establishForLocal", "(Ljava/lang/String;I)I");
-    if (!protect || !establish || env->ExceptionCheck()) return 12;
+    auto bindNetwork = env->GetMethodID(type, "bindLocalSocket", "(I)Z");
+    if (!protect || !establish || !bindNetwork || env->ExceptionCheck()) return 12;
     auto global = env->NewGlobalRef(owner);
     JavaVM *vm = nullptr;
     if (!global || env->GetJavaVM(&vm) != JNI_OK) return 13;
@@ -112,7 +129,7 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     const auto deadline = std::chrono::steady_clock::now() + 16s;
     while (!done && !client.online && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(40ms);
     const bool ready = !done && client.online && client.protectedOk;
-    const int payload = ready ? nonceExchange(nonce) : 15;
+    const int payload = ready ? nonceExchange(env, owner, bindNetwork, nonce) : 15;
     if (!done) client.stop();
     runner.join();
     env->DeleteGlobalRef(global);
