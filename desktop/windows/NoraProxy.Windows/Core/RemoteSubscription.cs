@@ -65,7 +65,9 @@ internal static class RemoteSubscription
                     if (data.Length + size > MaxBytes) throw new InvalidDataException("پاسخ اشتراک بیش از حد بزرگ است.");
                     data.Write(buffer, 0, size);
                 }
-                return ParsePayload(SafeUtf8.GetString(data.GetBuffer(), 0, (int)data.Length));
+                var parsed = ParsePayload(SafeUtf8.GetString(data.GetBuffer(), 0, (int)data.Length));
+                return parsed with { Usage = response.Headers.TryGetValues("subscription-userinfo", out var usage)
+                    ? SubscriptionUsage.Parse(usage) : null };
             }
             finally
             {
@@ -88,7 +90,9 @@ internal static class RemoteSubscription
         var keys = fresh.Select(e => (e.Kind, e.Value)).ToHashSet();
         bool incomplete = fresh is ParsedSubscription { Skipped: > 0 };
         return current.Where(e => e.SourceSubscriptionId != sourceId ||
-            (incomplete && !keys.Contains((e.Kind, e.Value)))).Concat(fresh.Select(e =>
+            (incomplete && !keys.Contains((e.Kind, e.Value))))
+            .Select(e => e.Id == sourceId && fresh is ParsedSubscription response
+                ? e with { Usage = response.Usage } : e).Concat(fresh.Select(e =>
             prior.TryGetValue((e.Kind, e.Value), out var priorEntry)
                 ? priorEntry : e with { SourceSubscriptionId = sourceId })).ToArray();
     }

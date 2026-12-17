@@ -29,6 +29,7 @@ public partial class MainWindow
     private void RefreshReportCenter()
     {
         if (ReportConsent is null || ReportCount is null || SendReport is null || ClearReports is null) return;
+        ConsentHeading.Text = _reports.Consented ? "ثبت خطا در این اجرا فعال است" : "گزارش‌دهی خاموش است";
         ReportSummary.Text = !_reports.Consented ? "گزارش‌دهی خاموش است" :
             _reports.Count == 0 ? "خطایی ثبت نشده" : PersianCount(_reports.Count) + " رخداد در انتظار ارسال";
         ReportCount.Text = _reports.Count == 0 ? ReportSummary.Text : _reports.Summary();

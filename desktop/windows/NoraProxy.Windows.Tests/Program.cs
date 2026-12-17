@@ -202,11 +202,13 @@ try
     var path = Path.Combine(folder, "profiles.dpapi");
     var store = new UserSecretStore(path);
     Assert(store.Load().Count == 0, "New local encrypted store must be empty");
-    store.Save(parsed.Concat([native, sshEntry, open]));
+    store.Save(parsed.Select((e, i) => i == 0 ? e with { Usage = new SubscriptionUsage(1, 2, 3, 0) } : e)
+        .Concat([native, sshEntry, open]));
     var ciphertext = File.ReadAllBytes(path);
     Assert(!Encoding.UTF8.GetString(ciphertext).Contains("PRIVATE"), "Subscription token exposed in disk bytes");
     var restored = store.Load();
     Assert(restored.Count == 6 && restored[0].Value.Contains("PRIVATE") && restored[3].Value == wg && restored[4].Value == ssh, "DPAPI roundtrip failed");
+    Assert(restored[0].Usage?.Percent == 100 && restored[1].Usage == null, "Per-subscription metadata did not survive DPAPI");
     ciphertext[^1] ^= 0x7f;
     File.WriteAllBytes(path, ciphertext);
     var tamperRejected = false;

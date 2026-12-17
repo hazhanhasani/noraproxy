@@ -46,6 +46,7 @@ public partial class MainWindow
             }
             var updated = RemoteSubscription.ReplaceGroup(Entries, source.Id, fresh);
             _store.Save(updated);
+            Entries[Entries.IndexOf(stillSaved)] = updated.Single(e => e.Id == source.Id);
             foreach (var old in Entries.Where(e => e.SourceSubscriptionId == source.Id &&
                          !updated.Any(next => next.Id == e.Id)).ToArray())
             {

@@ -10,6 +10,7 @@ internal sealed record ParsedSubscription(IReadOnlyList<SubscriptionEntry> Entri
     : IReadOnlyList<SubscriptionEntry>
 {
     public int Count => Entries.Count;
+    internal SubscriptionUsage? Usage { get; init; }
     public SubscriptionEntry this[int index] => Entries[index];
     public IEnumerator<SubscriptionEntry> GetEnumerator() => Entries.GetEnumerator();
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();

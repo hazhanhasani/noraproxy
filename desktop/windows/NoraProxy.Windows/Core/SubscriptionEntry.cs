@@ -5,7 +5,11 @@ public sealed record SubscriptionEntry(
     Guid Id, string Kind, string DisplayName, string Value, DateTimeOffset ImportedAt, Guid? SourceSubscriptionId = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanTunnel => Kind is "ssh" or "openvpn" or "wireguard" || CanUseXray;
+    public bool CanTunnel => Kind is "ssh" or "openvpn" or "wireguard"
+        ? SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind : CanUseXray;
+
+    [System.Text.Json.Serialization.JsonInclude]
+    internal SubscriptionUsage? Usage { get; init; }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SubscriptionEntry, Eligibility> Checked = new();
     private sealed record Eligibility(bool Allowed);

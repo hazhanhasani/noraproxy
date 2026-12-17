@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         HeaderStatus.Text = TunnelState.Text = state;
         TunnelInfo.Text = detail;
+        UpdateSessionClock(state);
         AnimateHome(state);
         RefreshHomeAction();
     }
@@ -43,6 +44,8 @@ public partial class MainWindow
         RefreshLocations();
         SelectedTitle.Text = profile?.DisplayName ?? "بدون لوکیشن";
         SelectedKind.Text = profile?.Kind ?? "مسیر انتخاب‌نشده";
+        HomeProtocol.Text = profile?.Kind.ToUpperInvariant() ?? "شبکهٔ دستگاه";
+        RefreshUsageCard();
 
         Present("خاموش", profile?.Kind switch {
             "ssh" => "پروکسی محلی SOCKS5 و انتقال پورت SSH",
@@ -68,14 +71,15 @@ public partial class MainWindow
             "در حال قطع" => "در حال قطع",
             _ => "قطع اتصال"
         } : _selected is not null ? "اتصال" :
-            Entries.Count == 0 ? "افزودن اشتراک" : "انتخاب لوکیشن";
+            Entries.Count == 0 ? "افزودن اشتراک" : Entries.All(e => e.Kind == "subscription") ?
+            "دریافت کانفیگ‌های اشتراک" : "انتخاب لوکیشن";
     }
 
     private void HomeAction_Click(object sender, RoutedEventArgs e)
     {
         if (_session is not null || _selected is not null) { Toggle_Click(sender, e); return; }
         if (Entries.Count == 0) OpenImportDialog();
-        else ShowPage(LocationsPage);
+        else ShowPage(Entries.All(e => e.Kind == "subscription") ? SubscriptionsPage : LocationsPage);
     }
 
     private void StopTunnel()
@@ -186,10 +190,12 @@ public partial class MainWindow
                 if (item.Kind != entry.Kind || (entry.CanUseXray && !item.CanUseXray) || string.IsNullOrWhiteSpace(title.Text) ||
                     title.Text.Any(char.IsControl) || Entries.Any(e => e.Id != entry.Id && e.Value == item.Value))
                     throw new InvalidDataException();
-                var updated = entry with { DisplayName = title.Text.Trim(), Value = item.Value };
+                var updated = entry with { DisplayName = title.Text.Trim(), Value = item.Value,
+                    Usage = item.Value == entry.Value ? entry.Usage : null };
                 _store.Save(Entries.Select(e => e.Id == entry.Id ? updated : e));
                 Entries[Entries.IndexOf(entry)] = updated;
                 if (_selected?.Id == entry.Id) SelectProfile(updated);
+                UpdateCounts();
                 dialog.Close();
             }
             catch (Exception) { MessageBox.Show(dialog, "نام، نوع، اعتبار و تکراری نبودن پروفایل را بررسی کنید."); }

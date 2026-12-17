@@ -21,10 +21,31 @@ public static class NoraWindowSmoke
     public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
 }
 '@
 
 $handle = [IntPtr]$WindowHandleValue
+function Save-EmptyWindow([string]$View) {
+    # Capture only the test app's HWND, never the desktop or a user's session.
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or
+        $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -or
+        (Test-Path (Join-Path $env:LOCALAPPDATA 'NoraProxy\profiles.dpapi'))) { return }
+    Add-Type -AssemblyName System.Drawing
+    $dir = Join-Path $env:RUNNER_TEMP 'nora-empty-views'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $rect = New-Object NoraWindowSmoke+RECT
+    if (![NoraWindowSmoke]::GetWindowRect($handle, [ref]$rect)) { throw 'Missing app bounds.' }
+    $image = [Drawing.Bitmap]::new(($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $dc = $graphics.GetHdc()
+        try { $rendered = [NoraWindowSmoke]::PrintWindow($handle, $dc, 2) }
+        finally { $graphics.ReleaseHdc($dc) }
+        if ($rendered) { $image.Save((Join-Path $dir "$View.png"), [Drawing.Imaging.ImageFormat]::Png) }
+    } finally { $graphics.Dispose(); $image.Dispose() }
+}
 function Send-WindowCommand([int]$Command) {
     [void][NoraWindowSmoke]::SendMessage($handle, 0x0112, [IntPtr]$Command, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 250
@@ -60,7 +81,9 @@ function Invoke-NoraButton([string]$Id) {
 }
 function Assert-ReportsOptIn {
     Invoke-NoraButton 'SettingsNavButton'
+    Save-EmptyWindow '05-settings'
     Invoke-NoraButton 'ReportsNavButton'
+    Save-EmptyWindow '06-reports'
     $consent = Find-NoraElement 'ReportConsent'
     $send = Find-NoraElement 'SendReport'
     if (!$consent -or !$send -or $send.Current.IsEnabled) { throw 'Report controls missing or consent bypassed.' }
@@ -82,10 +105,16 @@ $nativeFlags = 0x00CF0000
 if (([NoraWindowSmoke]::Style($handle, -16) -band $nativeFlags) -ne $nativeFlags) {
     throw 'Native caption, resizing frame, or window buttons are missing.'
 }
+Start-Sleep -Milliseconds 550
+Save-EmptyWindow '02-home'
+Invoke-NoraButton 'LocationsNavButton'
+Save-EmptyWindow '03-locations'
+Invoke-NoraButton 'SubscriptionsNavButton'
+Save-EmptyWindow '04-subscription'
+Assert-ReportsOptIn
 Send-WindowCommand 0xF030 # Maximize.
 if (![NoraWindowSmoke]::IsZoomed($handle)) { throw 'Maximize failed.' }
 Assert-LabelsInButtons
-Assert-ReportsOptIn
 Send-WindowCommand 0xF120 # Restore.
 if ([NoraWindowSmoke]::IsZoomed($handle)) { throw 'Restore from maximized failed.' }
 Send-WindowCommand 0xF020 # Minimize.
@@ -107,4 +136,5 @@ if (![NoraWindowSmoke]::GetWindowRect($handle, [ref]$after) -or
     throw 'Window position and size did not change.'
 }
 Assert-LabelsInButtons
+Save-EmptyWindow '09-compact-home'
 Write-Host 'Maximize, minimize, restore, move, resize, and all four navigation labels verified.'

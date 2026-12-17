@@ -30,6 +30,9 @@ public partial class MainWindow : Window
         Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, workArea.Height - 24));
         DataContext = this;
         InitializeAppearance();
+        _connectionClock.Tick += (_, _) => RenderSessionClock();
+        Closed += (_, _) => _connectionClock.Stop();
+        ReportHost.Text = WindowsReportsEndpoint.Host;
         LoadLocationPreferences();
         RefreshReportCenter();
         Closing += OnTunnelClosing;
@@ -137,7 +140,7 @@ public partial class MainWindow : Window
             WindowState = _previousState;
         }
         _fullScreen = enabled;
-        FullScreenButton.Content = enabled ? "↙" : "⛶";
+        FullScreenButton.Content = enabled ? "خروج از تمام‌صفحه (Esc)" : "تمام‌صفحه (F11)";
         FullScreenButton.ToolTip = enabled ? "خروج از تمام‌صفحه (Esc)" : "تمام‌صفحه (F11)";
         System.Windows.Automation.AutomationProperties.SetName(FullScreenButton,
             enabled ? "خروج از تمام‌صفحه" : "تمام‌صفحه");
@@ -150,6 +153,9 @@ public partial class MainWindow : Window
         SubscriptionsPage.Visibility = Visibility.Collapsed;
         SettingsPage.Visibility = Visibility.Collapsed;
         page.Visibility = Visibility.Visible;
+        BrandHeader.Visibility = page == HomePage ? Visibility.Visible : Visibility.Collapsed;
+        SectionHeader.Visibility = page == HomePage ? Visibility.Collapsed : Visibility.Visible;
+        SectionTitle.Text = page == LocationsPage ? "لوکیشن‌ها" : page == SubscriptionsPage ? "اشتراک" : "تنظیمات";
         if (page == HomePage) AnimateHome(TunnelState.Text, force: true);
         UpdateCounts();
         RefreshTabColors();
@@ -208,13 +214,20 @@ public partial class MainWindow : Window
         ShowPage(SettingsPage);
     }
 
-    private void SettingsBack_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(null);
+    private void HeaderBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsPage.IsVisible && !SettingsIndex.IsVisible) ShowSettingsDetail(null);
+        else ShowPage(HomePage);
+    }
     private void SettingsPrivacy_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsPrivacyPanel);
     private void SettingsReports_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsReportPanel);
     private void SettingsUpdate_Click(object sender, RoutedEventArgs e) => ShowSettingsDetail(SettingsUpdatePanel);
 
     private void ShowSettingsDetail(FrameworkElement? detail)
     {
+        SectionTitle.Text = detail == SettingsPrivacyPanel ? "حریم خصوصی" :
+            detail == SettingsUpdatePanel ? "به‌روزرسانی برنامه" :
+            detail == SettingsReportPanel ? "مرکز گزارش‌ها" : "تنظیمات";
         SettingsIndex.Visibility = detail is null ? Visibility.Visible : Visibility.Collapsed;
         SettingsReportPanel.Visibility = detail == SettingsReportPanel ? Visibility.Visible : Visibility.Collapsed;
         SettingsPrivacyPanel.Visibility = detail == SettingsPrivacyPanel ? Visibility.Visible : Visibility.Collapsed;
@@ -492,7 +505,21 @@ public partial class MainWindow : Window
 
     private void UpdateCounts()
     {
-        HomeCount.Text = PersianCount(Entries.Count) + " ورودی ذخیره‌شده";
+        RefreshUsageCard();
+        HomeCount.Text = Entries.Count == 0 ? "مشاهده و انتخاب گروه" :
+            PersianCount(Entries.Count(e => e.Kind == "subscription")) + " اشتراک · " +
+            PersianCount(Entries.Count(e => e.Kind != "subscription")) + " کانفیگ";
+        SelectedHeading.Visibility = SelectedCard.Visibility = Entries.Any(e => e.Kind != "subscription")
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (_session is null && TunnelState.Text is "شروع با نورا" or "انتخاب سرور" or "خاموش")
+        {
+            HeaderStatus.Text = _selected != null ? "آماده" : "بدون مسیر";
+            if (_selected == null)
+            {
+                TunnelState.Text = Entries.Count == 0 ? "شروع با نورا" : "انتخاب سرور";
+                TunnelInfo.Text = Entries.Count == 0 ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
+            }
+        }
         RefreshLocations();
         RefreshSubscriptions();
         RefreshHomeAction();
