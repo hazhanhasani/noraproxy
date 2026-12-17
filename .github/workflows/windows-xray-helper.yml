@@ -179,14 +179,10 @@ jobs:
           path: ${{ runner.temp }}/nora-runtime-review/NoraProxy-TunnelRuntime-Review-win-x64.exe*
           if-no-files-found: error
           retention-days: 7
-      - name: Rehearse machine-wide maintenance exclusion across processes
+      - name: Rehearse authenticated runtime promotion and rollback under a machine-wide barrier
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         run: '& desktop/windows/xray-helper/test_runtime_maintenance_barrier_windows.ps1'
-      - name: Rehearse staged promotion and rollback with synthetic runtime files
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        shell: pwsh
-        run: '& desktop/windows/xray-helper/test_runtime_filesystem_transaction_windows.ps1'
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:

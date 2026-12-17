@@ -6,7 +6,19 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hos
 # These directories and manifests are never trusted by the real broker/installer.
 $root = Join-Path $env:RUNNER_TEMP ('nora-runtime-transaction-fixture-' + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $root -ErrorAction Stop)
-$names = @('broker.fixture.txt', 'helper.fixture.txt', 'driver.fixture.txt')
+$names = @(
+    'NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll',
+    'notices/Modules.txt', 'notices/NoraProxy.txt', 'notices/Sources.txt',
+    'notices/Wintun.txt', 'notices/Xray-Core.txt'
+)
+$curve = [Security.Cryptography.ECCurve+NamedCurves]::nistP256
+$algorithm = [Security.Cryptography.HashAlgorithmName]::SHA256
+$format = [Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation
+$signer = [Security.Cryptography.ECDsa]::Create($curve)
+$impostor = [Security.Cryptography.ECDsa]::Create($curve)
+$verifier = [Security.Cryptography.ECDsa]::Create()
+# Independent fixture anchor: import only the fixture signer's public parameters.
+$verifier.ImportParameters($signer.ExportParameters($false))
 $encoding = [Text.UTF8Encoding]::new($false)
 $reparse = [IO.FileAttributes]::ReparsePoint
 
@@ -20,18 +32,43 @@ function FixtureManifest([string]$version) {
 }
 function New-Fixture([string]$path, [string]$version) {
     [void](New-Item -ItemType Directory -Path $path -ErrorAction Stop)
+    [void](New-Item -ItemType Directory -Path (Join-Path $path 'notices') -ErrorAction Stop)
     foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $path $name), "Nora fixture $version $name", $encoding) }
 }
 function Verified-Fixture([string]$path, [hashtable]$manifest) {
     if (!(Test-Path -LiteralPath $path -PathType Container)) { return $false }
     if (((Get-Item -LiteralPath $path -Force).Attributes -band $reparse) -ne 0) { return $false }
-    $entries = @(Get-ChildItem -LiteralPath $path -Force)
+    $notices = Join-Path $path 'notices'
+    if (!(Test-Path -LiteralPath $notices -PathType Container) -or
+        ((Get-Item -LiteralPath $notices -Force).Attributes -band $reparse) -ne 0) { return $false }
+    $entries = @(
+        Get-ChildItem -LiteralPath $path -Force | Where-Object { $_.Name -cne 'notices' }
+        Get-ChildItem -LiteralPath $notices -Force
+    )
     if ($entries.Count -ne $manifest.Count) { return $false }
     foreach ($entry in $entries) {
-        if ($entry.PSIsContainer -or ($entry.Attributes -band $reparse) -ne 0 -or !$manifest.ContainsKey($entry.Name) -or
-            (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash -cne $manifest[$entry.Name]) { return $false }
+        $name = [IO.Path]::GetRelativePath($path, $entry.FullName).Replace('\', '/')
+        if ($entry.PSIsContainer -or ($entry.Attributes -band $reparse) -ne 0 -or $name -cnotin $names -or
+            (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash -cne $manifest[$name]) { return $false }
     }
     return $true
+}
+function Canonical-Manifest([string]$version, [hashtable]$manifest) {
+    $lines = @('NORA-RUNTIME-MANIFEST-V1', 'channel=nora-runtime-review', 'architecture=win-x64', "version=$version")
+    $lines += foreach ($name in $names) { "$name=$($manifest[$name])" }
+    return ,($encoding.GetBytes(($lines -join "`n") + "`n"))
+}
+function Verify-StagedCandidate([string]$staged, [string]$installedVersion, [string]$candidateVersion,
+    [hashtable]$expected, [byte[]]$message, [byte[]]$signature) {
+    if ($installedVersion -cnotmatch '\A(?:0|[1-9][0-9]{0,8})\.[0-9]\.[0-9]\z' -or
+        $candidateVersion -cnotmatch '\A(?:0|[1-9][0-9]{0,8})\.[0-9]\.[0-9]\z' -or
+        [Version]$candidateVersion -le [Version]$installedVersion -or $message.Length -gt 4096 -or $signature.Length -ne 64) {
+        return $false
+    }
+    [byte[]]$canonical = Canonical-Manifest $candidateVersion $expected
+    if ([Convert]::ToHexString($canonical) -cne [Convert]::ToHexString($message) -or
+        !$verifier.VerifyData($message, $signature, $algorithm, $format)) { return $false }
+    return (Verified-Fixture $staged $expected)
 }
 function Set-Phase([string]$path, [string]$phase) {
     $temp = $path + '.next'
@@ -60,7 +97,10 @@ function Restore-Fixture([string]$case, [hashtable]$previousManifest, [hashtable
 try {
     $old = FixtureManifest '0.2.2'
     $next = FixtureManifest '0.2.3'
-    foreach ($scenario in @('tampered-stage','completed','interrupted-after-backup','failed-readiness','unknown-active')) {
+    [byte[]]$message = Canonical-Manifest '0.2.3' $next
+    [byte[]]$signature = $signer.SignData($message, $algorithm, $format)
+    [byte[]]$untrustedSignature = $impostor.SignData($message, $algorithm, $format)
+    foreach ($scenario in @('wrong-signer','tampered-stage','completed','interrupted-after-backup','failed-readiness','unknown-active')) {
         $case = Join-Path $root $scenario
         [void](New-Item -ItemType Directory -Path $case)
         $current = Join-Path $case 'active'
@@ -71,12 +111,17 @@ try {
         New-Fixture $staged '0.2.3'
         if ($scenario -ceq 'tampered-stage') {
             Add-Content -LiteralPath (Join-Path $staged $names[0]) -Value 'not expected'
-            if ((Verified-Fixture $staged $next) -or !(Verified-Fixture $current $old) -or (Test-Path -LiteralPath $backup)) {
-                throw 'Staged mismatch was not rejected before any active move.'
+        }
+        $candidateSignature = if ($scenario -ceq 'wrong-signer') { $untrustedSignature } else { $signature }
+        $verified = Verify-StagedCandidate $staged '0.2.2' '0.2.3' $next $message $candidateSignature
+        if ($scenario -cin @('wrong-signer','tampered-stage')) {
+            if ($verified -or !(Verified-Fixture $current $old) -or (Test-Path -LiteralPath $backup) -or
+                (Test-Path -LiteralPath $journal)) {
+                throw 'Untrusted candidate was not rejected before any journal or active move.'
             }
             continue
         }
-        if (!(Verified-Fixture $current $old) -or !(Verified-Fixture $staged $next)) { throw 'Synthetic payload mismatch.' }
+        if (!$verified -or !(Verified-Fixture $current $old)) { throw 'Synthetic candidate or prior payload was not verified.' }
         Set-Phase $journal 'prepared'
         [IO.Directory]::Move($current, $backup)
         if ($scenario -ceq 'interrupted-after-backup') {
@@ -106,8 +151,11 @@ try {
             throw 'Rollback did not restore the previous fixture and journal state.'
         }
     }
-    Write-Host 'Synthetic runtime filesystem: hash gate, successful stage/promotion, interruption/recovery, readiness rollback, and ambiguous-state refusal verified.'
+    Write-Host 'Synthetic runtime filesystem under exclusive barrier: independent P-256 signer and hash gate, successful stage/promotion, interruption/recovery, readiness rollback, and ambiguous-state refusal verified.'
 } finally {
+    $verifier.Dispose()
+    $impostor.Dispose()
+    $signer.Dispose()
     # Delete only this run's generated scratch fixture; never a requested/user path.
     Remove-Item -LiteralPath $root -Recurse -Force
 }

@@ -63,6 +63,11 @@ try {
     $held = $false
     if ((Invoke-Contender) -cne 'ACQUIRED') { throw 'A second process could not acquire the released barrier.' }
     Write-Host 'Global CI-only maintenance mutex: protected owner/DACL and cross-process exclusion/release verified.'
+    if (!$owner.WaitOne(0)) { throw 'Maintenance barrier could not be reacquired for the transaction.' }
+    $held = $true
+    if ((Invoke-Contender) -cne 'BUSY') { throw 'Transaction barrier was not exclusive.' }
+    & (Join-Path $PSScriptRoot 'test_runtime_filesystem_transaction_windows.ps1')
+    if ((Invoke-Contender) -cne 'BUSY') { throw 'Transaction barrier was lost before completion.' }
 } finally {
     if ($held) { $owner.ReleaseMutex() }
     $owner.Dispose()
