@@ -7,6 +7,8 @@ namespace NoraProxy.Windows.Core;
 /// <summary>Ends the privileged session when the desktop connection is cancelled or exits.</summary>
 internal sealed class WindowsXrayBrokerClient(NamedPipeServerStream pipe, Process broker) : IAsyncDisposable
 {
+    private readonly object _stopGate = new();
+    private Task? _stop;
     private int _stopping;
 
     internal static async Task<WindowsXrayBrokerClient> StartAsync(string share, CancellationToken token)
@@ -44,9 +46,14 @@ internal sealed class WindowsXrayBrokerClient(NamedPipeServerStream pipe, Proces
 
     internal bool IsRunning => Volatile.Read(ref _stopping) == 0 && pipe.IsConnected && !broker.HasExited;
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
+        lock (_stopGate) return new ValueTask(_stop ??= StopAsync());
+    }
+
+    private async Task StopAsync()
+    {
+        Volatile.Write(ref _stopping, 1);
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(16));
