@@ -21,6 +21,11 @@ class NoraTelegramReleaseTests(unittest.TestCase):
         self.assertIn("releases/tag/v0.2.4", c)
         self.assertLessEqual(mod.caption_units(c), 1024)
 
+    def test_keep_complete_persian_note_when_it_fits(self):
+        note = ("اتصال به اینترنت همراه و وای‌فای " * 6) + "را بررسی کنید."
+        caption = mod.compose_caption("0.3.0", "x/repo", [note])
+        self.assertIn(note, caption)
+
     def test_long_notes_fit_telegram(self):
         c = mod.compose_caption("1.0.0", "x/repo", ["بلند" * 1000] * 9)
         self.assertLessEqual(mod.caption_units(c), 1024)

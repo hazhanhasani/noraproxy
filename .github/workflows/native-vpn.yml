@@ -19,6 +19,8 @@ on:
       - "scripts/post_telegram_release.sh"
       - "release-notes/**"
       - "tests/test_telegram_release.py"
+      - "tests/test_telegram_delivery.py"
+      - ".github/workflows/telegram-release.yml"
       - "tests/test_signing_overlay.py"
       - ".github/workflows/native-vpn.yml"
       - "app/src/main/res/drawable/ic_launcher.xml"
@@ -34,6 +36,11 @@ on:
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
       - "scripts/nora_emulator_tunnels.py"
+      - "scripts/telegram_release.py"
+      - "scripts/post_telegram_release.sh"
+      - "tests/test_telegram_release.py"
+      - "tests/test_telegram_delivery.py"
+      - ".github/workflows/telegram-release.yml"
       - "scripts/nora_openvpn_peer.py"
       - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
@@ -42,7 +49,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Publish the verified APK as a public GitHub Release and announce it on Telegram'
+        description: 'After physical phone acceptance, publish on GitHub and post the signed APK to @noraproxy'
         required: false
         default: false
         type: boolean
@@ -103,6 +110,11 @@ jobs:
 
   build-native-vpn:
     needs: openvpn-core
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.nora_version.outputs.version }}
+      tag: ${{ steps.nora_version.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -115,7 +127,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s tests -p 'test_telegram_release.py' -v
+          python3 -m unittest discover -s tests -p 'test_telegram*.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
@@ -529,65 +541,11 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Automatically publish verified new release for in-app updates
-        id: publish_release
-        # Building/signing is not publication. Public release and Telegram distribution
-        # require an explicit workflow_dispatch input after physical-device acceptance.
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NORA_VERSION: ${{ steps.nora_version.outputs.version }}
-          NORA_TAG: ${{ steps.nora_version.outputs.tag }}
-        shell: bash
+      - name: Explain build-only results
+        if: github.ref == 'refs/heads/main' && inputs.publish_release != true
         run: |
-          set -euo pipefail
-          APK="signed/NoraProxy-$NORA_VERSION.apk"
-          CHECKSUM="$APK.sha256"
-          test -s "$APK"
-          test -s "$CHECKSUM"
-          (cd signed && sha256sum --check "NoraProxy-$NORA_VERSION.apk.sha256")
-
-          # Never replace an existing published APK (stable content/version).
-          # Subsequent pushes without a version bump are successful no-ops.
-          if gh release view "$NORA_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "Release $NORA_TAG already exists. Preserving its original signed APK."
-            exit 0
-          fi
-
-          # Reject publication of an older version after a newer stable release.
-          PUBLISHED_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
-            --json tagName,isDraft,isPrerelease \
-            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
-          printf '%s\n' "$PUBLISHED_TAGS" | python3 scripts/nora_release_version.py validate "$NORA_TAG" --prefix v
-
-          NOTES="release-notes/$NORA_TAG.fa.txt"
-          test -s "$NOTES"
-          gh release create "$NORA_TAG" \
-            "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "NoraProxy $NORA_VERSION" \
-            --notes-file "$NOTES" \
-            --latest
-          echo "New signed release $NORA_TAG is now available to the Android updater."
-          echo "published=true" >> "$GITHUB_OUTPUT"
-
-      - name: Post signed APK and polished Persian changelog to Telegram channel
-        # Runs in this workflow because a Release created with GITHUB_TOKEN
-        # does not trigger a new 'release' workflow automatically.
-        if: steps.publish_release.outputs.published == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NORA_TG_API_ID: ${{ secrets.NORA_TG_API_ID }}
-          NORA_TG_API_HASH: ${{ secrets.NORA_TG_API_HASH }}
-          NORA_TG_BOT_TOKEN: ${{ secrets.NORA_TG_BOT_TOKEN }}
-          NORA_TG_CHANNEL_ID: '@noraproxy'
-          NORA_TG_OPTIONAL: 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/post_telegram_release.sh \
-            "${{ steps.nora_version.outputs.version }}" "$GITHUB_REPOSITORY" signed
+          echo "Signed test build only. No public release or Telegram post requested." >> "$GITHUB_STEP_SUMMARY"
+          echo "After phone acceptance, run this workflow on main with publish_release enabled." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete signing keystore from runner
         if: always()
@@ -677,3 +635,74 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/android-signed-upgrade.yml
+
+  # Dispatch only after phone acceptance. Publish the exact artifact that
+  # passed the in-place signed upgrade in this run.
+  publish-release:
+    needs: [build-native-vpn, signed-upgrade]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      published_tag: ${{ steps.publish_release.outputs.published_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Signed-Release-${{ needs.build-native-vpn.outputs.version }}
+          path: signed
+      - name: Publish new signed release for in-app updates
+        id: publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NORA_VERSION: ${{ needs.build-native-vpn.outputs.version }}
+          NORA_TAG: ${{ needs.build-native-vpn.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="signed/NoraProxy-$NORA_VERSION.apk"
+          CHECKSUM="$APK.sha256"
+          test -s "$APK"
+          test -s "$CHECKSUM"
+          (cd signed && sha256sum --check ./*.apk.sha256)
+
+          # Never replace an existing published APK (stable content/version).
+          if gh release view "$NORA_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $NORA_TAG already exists. Check its Telegram receipt before using the separate delivery workflow." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Reject publication of an older version after a newer stable release.
+          PUBLISHED_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+            --json tagName,isDraft,isPrerelease \
+            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
+          printf '%s\n' "$PUBLISHED_TAGS" | python3 scripts/nora_release_version.py validate "$NORA_TAG" --prefix v
+
+          NOTES="release-notes/$NORA_TAG.fa.txt"
+          test -s "$NOTES"
+          gh release create "$NORA_TAG" \
+            "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "NoraProxy $NORA_VERSION" \
+            --notes-file "$NOTES" \
+            --latest
+          echo "New signed release $NORA_TAG is now available to the Android updater."
+          echo "published_tag=$NORA_TAG" >> "$GITHUB_OUTPUT"
+
+  telegram:
+    needs: publish-release
+    if: needs.publish-release.outputs.published_tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/telegram-release.yml
+    with:
+      tag: ${{ needs.publish-release.outputs.published_tag }}
+    secrets:
+      NORA_TG_API_ID: ${{ secrets.NORA_TG_API_ID }}
+      NORA_TG_API_HASH: ${{ secrets.NORA_TG_API_HASH }}
+      NORA_TG_BOT_TOKEN: ${{ secrets.NORA_TG_BOT_TOKEN }}

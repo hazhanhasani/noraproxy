@@ -1,6 +1,18 @@
 name: Publish NoraProxy APK to Telegram
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      NORA_TG_API_ID:
+        required: true
+      NORA_TG_API_HASH:
+        required: true
+      NORA_TG_BOT_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -17,29 +29,28 @@ concurrency:
 
 jobs:
   send-existing-release:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout NoraProxy notes and posting scripts
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate requested official tag
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Expected tag such as v0.2.3"
             exit 1
           fi
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease |
-            python3 -c 'import json,sys; r=json.load(sys.stdin); assert not r["isDraft"] and not r["isPrerelease"], "Release must be published and stable"'
 
-      - name: Upload existing verified APK and changelog into channel
+      - name: Send the verified public APK once or confirm the existing receipt
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -51,3 +62,12 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/post_telegram_release.sh "${RELEASE_TAG#v}" "$GITHUB_REPOSITORY" signed
+
+      - name: Preserve the receipt if the release upload failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegram-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/NoraProxy-*.telegram.json
+          if-no-files-found: ignore
+          retention-days: 30
