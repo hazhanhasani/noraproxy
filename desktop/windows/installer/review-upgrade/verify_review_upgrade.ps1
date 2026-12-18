@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)][string] $Runtime,
-    [Parameter(Mandatory)][string] $Broker
+    [Parameter(Mandatory)][string] $Broker,
+    [string] $PriorArchive,
+    [long] $PriorArtifactId = 0
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -9,7 +11,11 @@ if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:PROCESSOR_ARCHITECTURE -cne 'AMD64') {
     throw 'The combined Review upgrade test is permitted on a disposable hosted Windows x64 runner only.'
 }
-$oldVersion = '0.2.2'
+if ([string]::IsNullOrWhiteSpace($PriorArchive) -ne ($PriorArtifactId -eq 0)) {
+    throw 'An exact previous archive requires its recognized artifact ID.'
+}
+$useHistorical = $PriorArtifactId -ne 0
+$oldVersion = '0.2.2' 
 $nextVersion = '0.2.3'
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'NoraProxy'
 $reg = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}_is1'
@@ -28,73 +34,6 @@ $previousDir = Join-Path $testDir 'previous-setup'
 $nextDir = Join-Path $testDir 'next-setup'
 $guardDir = Join-Path $testDir 'guard'
 $null = New-Item -ItemType Directory -Path $previousDir, $nextDir, $guardDir
-dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$oldVersion" -o $oldDesktop
-dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$nextVersion" -o $nextDesktop
-$previousAppHash = (Get-FileHash (Join-Path $oldDesktop 'NoraProxy.exe')).Hash
-$nextAppHash = (Get-FileHash (Join-Path $nextDesktop 'NoraProxy.exe')).Hash
-if ($previousAppHash -ceq $nextAppHash) { throw 'Versioned previous and candidate applications must be distinct.' }
-
-$entries = [ordered]@{}
-function Add-PinnedFile([string] $Relative, [string] $Path) {
-    if ($Relative -cnotmatch '^(Desktop|TunnelRuntime)\\[A-Za-z0-9._ \\-]+$' -or
-        $entries.Contains($Relative) -or !(Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw 'Prior review staged inventory invalid.'
-    }
-    $entries.Add($Relative, (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())
-}
-Get-ChildItem -LiteralPath $oldDesktop -Recurse -File |
-    Where-Object Extension -NE '.pdb' | ForEach-Object {
-        Add-PinnedFile ('Desktop\' + [IO.Path]::GetRelativePath($oldDesktop, $_.FullName)) $_.FullName
-    }
-$names = @('nora-xray-helper.exe', 'wintun.dll')
-foreach ($name in $names) { Add-PinnedFile ('TunnelRuntime\' + $name) (Join-Path $Runtime $name) }
-Add-PinnedFile 'TunnelRuntime\NoraProxy.TunnelBroker.exe' (Join-Path $Broker 'NoraProxy.TunnelBroker.exe')
-$notice = Join-Path $Runtime 'notices'
-Get-ChildItem -LiteralPath $notice -File | ForEach-Object {
-    Add-PinnedFile ('TunnelRuntime\notices\' + $_.Name) $_.FullName
-}
-if ($entries.Count -lt 6) { throw 'Incomplete previous package inventory.' }
-$lines = @('#pragma once', '#include <array>', '#include <utility>', 'namespace nora {',
-    ('inline constexpr auto kPreviousReviewVersion = L"{0}";' -f $oldVersion),
-    ('inline constexpr auto kNextReviewVersion = L"{0}";' -f $nextVersion),
-    ('inline constexpr std::array<std::pair<const wchar_t*, const wchar_t*>, {0}> kPreviousReviewFiles{{{{' -f $entries.Count))
-foreach ($entry in $entries.GetEnumerator()) {
-    $escaped = $entry.Key.Replace('\', '\\')
-    $lines += ('    {{L"{0}", L"{1}"}},' -f $escaped, $entry.Value)
-}
-$lines += '}};', '}'
-$lines | Set-Content -Encoding ascii (Join-Path $guardDir 'review-ownership.generated.hpp')
-
-$vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (!$vs) { throw 'Windows C++ toolchain not available.' }
-Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-$guard = Join-Path $guardDir 'nora-review-upgrade-guard.exe'
-$policyTest = Join-Path $guardDir 'nora-review-upgrade-policy-test.exe'
-Push-Location $guardDir
-try {
-    $source = Join-Path $env:GITHUB_WORKSPACE $source
-    cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX "/Fe:$policyTest" (Join-Path $source 'policy_test.cpp')
-    & $policyTest
-    $cl = @('/nologo', '/std:c++20', '/EHsc', '/MT', '/W4', '/WX', '/guard:cf',
-        "/I$guardDir", "/Fe:$guard", (Join-Path $source 'guard.cpp'), '/link', '/DYNAMICBASE',
-        '/NXCOMPAT', 'advapi32.lib', 'bcrypt.lib', 'ole32.lib', 'shell32.lib', 'uuid.lib')
-    cl.exe @cl
-} finally { Pop-Location }
-
-$iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
-if (!(Test-Path -LiteralPath $iscc)) { throw 'The baseline Review integration must stage Inno Setup first.' }
-$setupName = 'NoraProxy-Xray-Combined-Review-win-x64.exe'
-$iss = 'desktop/windows/installer/NoraTunnelRuntime.iss'
-$guardHash = (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash.ToLowerInvariant()
-$common = @("/DRuntimeSource=$Runtime", "/DBrokerSource=$Broker")
-& $iscc @common "/DDesktopSource=$oldDesktop" "/DOutputPath=$previousDir" "/DNoraReviewVersion=$oldVersion" $iss
-$upgradeDefines = @("/DPreviousReviewVersion=$oldVersion", "/DNoraReviewUpgradeGuard=$guard",
-    "/DNoraReviewUpgradeGuardSha256=$guardHash")
-& $iscc @common @upgradeDefines "/DDesktopSource=$nextDesktop" "/DOutputPath=$nextDir" "/DNoraReviewVersion=$nextVersion" $iss
-$priorSetup = Join-Path $previousDir $setupName
-$nextSetup = Join-Path $nextDir $setupName
 $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 $desktop = Join-Path $root 'Desktop\NoraProxy.exe'
 $brokerExe = Join-Path $root 'TunnelRuntime\NoraProxy.TunnelBroker.exe'
@@ -141,21 +80,110 @@ function Assert-PriorApp {
 $priorInstalled = $false
 $profileCreated = $false
 try {
-    $null = New-Item -ItemType Directory -Path $root
-    $sentinel = Join-Path $root 'unowned-fixture.txt'
-    'synthetic foreign root' | Set-Content -LiteralPath $sentinel
-    try {
-        Invoke-Setup $nextSetup 'foreign-unregistered-root-refused' $false
-        if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'synthetic foreign root') {
-            throw 'The foreign root was changed.'
-        }
-    } finally {
-        Remove-Item -LiteralPath $sentinel
-        [IO.Directory]::Delete($root)
+    if ($useHistorical) {
+        $exactOld = (python (Join-Path $source 'pinned_review_archive.py') $PriorArtifactId $PriorArchive (Join-Path $previousDir 'verified'))
+        # Only the vetted repository artifact is executed on this disposable machine.
+        Invoke-Setup $exactOld 'exact-pinned-historical-install' $true
+        $priorInstalled = $true
+        $previousAppHash = (Get-FileHash -LiteralPath $desktop).Hash
+        Assert-PriorApp
+    } else {
+        dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$oldVersion" -o $oldDesktop
+        $previousAppHash = (Get-FileHash (Join-Path $oldDesktop 'NoraProxy.exe')).Hash
     }
+    dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$nextVersion" -o $nextDesktop
+    $nextAppHash = (Get-FileHash (Join-Path $nextDesktop 'NoraProxy.exe')).Hash
+    if ($previousAppHash -ceq $nextAppHash) { throw 'Versioned previous and candidate applications must be distinct.' }
 
-    Invoke-Setup $priorSetup 'valid-previous-install' $true
-    $priorInstalled = $true
+    $entries = [ordered]@{}
+    function Add-PinnedFile([string] $Relative, [string] $Path) {
+        if ($Relative -cnotmatch '^(Desktop|TunnelRuntime)\\[A-Za-z0-9._ \\-]+$' -or
+            $entries.Contains($Relative) -or !(Test-Path -LiteralPath $Path -PathType Leaf)) {
+            throw 'Prior review staged inventory invalid.'
+        }
+        $entries.Add($Relative, (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())
+    }
+    if ($useHistorical) {
+        Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($root, $_.FullName)
+            if ($relative -in @('TunnelRuntime\unins000.exe', 'TunnelRuntime\unins000.dat')) { return }
+            if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link in archived installer fixture.' }
+            Add-PinnedFile $relative $_.FullName
+        }
+    } else {
+    Get-ChildItem -LiteralPath $oldDesktop -Recurse -File |
+        Where-Object Extension -NE '.pdb' | ForEach-Object {
+            Add-PinnedFile ('Desktop\' + [IO.Path]::GetRelativePath($oldDesktop, $_.FullName)) $_.FullName
+        }
+    $names = @('nora-xray-helper.exe', 'wintun.dll')
+    foreach ($name in $names) { Add-PinnedFile ('TunnelRuntime\' + $name) (Join-Path $Runtime $name) }
+    Add-PinnedFile 'TunnelRuntime\NoraProxy.TunnelBroker.exe' (Join-Path $Broker 'NoraProxy.TunnelBroker.exe')
+    $notice = Join-Path $Runtime 'notices'
+    Get-ChildItem -LiteralPath $notice -File | ForEach-Object {
+        Add-PinnedFile ('TunnelRuntime\notices\' + $_.Name) $_.FullName
+    }
+    }
+    if ($entries.Count -lt 6) { throw 'Incomplete previous package inventory.' }
+    $lines = @('#pragma once', '#include <array>', '#include <utility>', 'namespace nora {',
+        ('inline constexpr auto kPreviousReviewVersion = L"{0}";' -f $oldVersion),
+        ('inline constexpr auto kNextReviewVersion = L"{0}";' -f $nextVersion),
+        ('inline constexpr std::array<std::pair<const wchar_t*, const wchar_t*>, {0}> kPreviousReviewFiles{{{{' -f $entries.Count))
+    foreach ($entry in $entries.GetEnumerator()) {
+        $escaped = $entry.Key.Replace('\', '\\')
+        $lines += ('    {{L"{0}", L"{1}"}},' -f $escaped, $entry.Value)
+    }
+    $lines += '}};', '}'
+    $lines | Set-Content -Encoding ascii (Join-Path $guardDir 'review-ownership.generated.hpp')
+
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (!$vs) { throw 'Windows C++ toolchain not available.' }
+    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+    $guard = Join-Path $guardDir 'nora-review-upgrade-guard.exe'
+    $policyTest = Join-Path $guardDir 'nora-review-upgrade-policy-test.exe'
+    Push-Location $guardDir
+    try {
+        $source = Join-Path $env:GITHUB_WORKSPACE $source
+        cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX "/Fe:$policyTest" (Join-Path $source 'policy_test.cpp')
+        & $policyTest
+        $cl = @('/nologo', '/std:c++20', '/EHsc', '/MT', '/W4', '/WX', '/guard:cf',
+            "/I$guardDir", "/Fe:$guard", (Join-Path $source 'guard.cpp'), '/link', '/DYNAMICBASE',
+            '/NXCOMPAT', 'advapi32.lib', 'bcrypt.lib', 'ole32.lib', 'shell32.lib', 'uuid.lib')
+        cl.exe @cl
+    } finally { Pop-Location }
+
+    $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+    if (!(Test-Path -LiteralPath $iscc)) { throw 'The baseline Review integration must stage Inno Setup first.' }
+    $setupName = 'NoraProxy-Xray-Combined-Review-win-x64.exe'
+    $iss = 'desktop/windows/installer/NoraTunnelRuntime.iss'
+    $guardHash = (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash.ToLowerInvariant()
+    $common = @("/DRuntimeSource=$Runtime", "/DBrokerSource=$Broker")
+    if (!$useHistorical) {
+        & $iscc @common "/DDesktopSource=$oldDesktop" "/DOutputPath=$previousDir" "/DNoraReviewVersion=$oldVersion" $iss
+    }
+    $upgradeDefines = @("/DPreviousReviewVersion=$oldVersion", "/DNoraReviewUpgradeGuard=$guard",
+        "/DNoraReviewUpgradeGuardSha256=$guardHash")
+    & $iscc @common @upgradeDefines "/DDesktopSource=$nextDesktop" "/DOutputPath=$nextDir" "/DNoraReviewVersion=$nextVersion" $iss
+    $priorSetup = Join-Path $previousDir $setupName
+    $nextSetup = Join-Path $nextDir $setupName
+    if (!$useHistorical) {
+        $null = New-Item -ItemType Directory -Path $root
+        $sentinel = Join-Path $root 'unowned-fixture.txt'
+        'synthetic foreign root' | Set-Content -LiteralPath $sentinel
+        try {
+            Invoke-Setup $nextSetup 'foreign-unregistered-root-refused' $false
+            if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'synthetic foreign root') {
+                throw 'The foreign root was changed.'
+            }
+        } finally {
+            Remove-Item -LiteralPath $sentinel
+            [IO.Directory]::Delete($root)
+        }
+
+        Invoke-Setup $priorSetup 'valid-previous-install' $true
+        $priorInstalled = $true
+    }
     Assert-PriorApp
     $registered = Get-ItemProperty -LiteralPath $reg
     $regAcl = Get-Acl -LiteralPath $reg

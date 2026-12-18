@@ -57,3 +57,11 @@ handle disposition, when the application registry entry is gone. It never
 traverses the tree or follows a link. A stale/replaced/nonempty parent remains
 untouched, including foreign files. Fixture checks retain the entire DPAPI blob
 through uninstall and prove that an unrelated sentinel remains untouched.
+
+The separate archived proof opts into the exact GitHub Actions artifact
+`17229505957` (workflow `50301456735`, source `3cd4d943ae02b575e14d78b2c78388e9c197463a`).
+It validates the outer archive pin and inner installer SHA-256, installs it
+on a fresh disposable runner, and builds the candidate identity from that
+witnessed baseline only. Its installed binaries are not downloaded or
+launched on any owner's device. The native candidate still rejects other
+historical payloads unless they have been independently pinned and tested.
