@@ -478,7 +478,7 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 246')
+    replace(gradle, 'versionCode = 766', 'versionCode = 248')
     replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.0"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])

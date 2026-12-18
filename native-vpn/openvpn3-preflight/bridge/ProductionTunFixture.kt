@@ -13,13 +13,22 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
     private val session = EmbeddedOpenVpnSession(EmbeddedOpenTun(service, restrictToOwnApp = true))
     @Volatile private var callbacks: EmbeddedOpenVpnSession.Callbacks? = null
 
+    private var previousStop: EmbeddedOpenVpnSession.StopHandle? = null
     private val cancellationSignals = java.util.concurrent.atomic.AtomicInteger()
 
-    fun run(core: java.util.function.IntSupplier): Int = session.run(
-        signalCoreStop = { cancellationSignals.incrementAndGet() }
+    fun run(stop: java.util.function.BooleanSupplier, core: java.util.function.IntSupplier): Int = session.run(
+        signalCoreStop = { if (stop.asBoolean) cancellationSignals.incrementAndGet() }
     ) {
+        cancellationSignals.set(0)
+        check(previousStop?.requestStop() != true)
+        check(cancellationSignals.get() == 0 && !it.isStopping())
         callbacks = it
-        try { core.asInt } finally { callbacks = null }
+        try {
+            core.asInt
+        } finally {
+            callbacks = null
+            previousStop = it.stopHandle
+        }
     } ?: -1
 
     fun protect(fd: Int): Boolean = callbacks?.protect(fd) == true
@@ -41,6 +50,30 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
         val handle = active.stopHandle
         return handle.requestStop() && !handle.requestStop() &&
             active.isStopping() && cancellationSignals.get() == 1
+    }
+
+    // Exercise the product worker, JNI generation guard, profile evaluation,
+    // socket protection, TUN plan, traffic counters and stop/join together.
+    fun runEmbedded(ca: String, cert: String, key: String, probe: java.util.function.IntSupplier): Int {
+        val client = OpenCore(session)
+        val config = "client\ndev tun\nproto tcp-client\nremote 127.0.0.1 21194\nremote-cert-tls server\n" +
+            "verify-x509-name nora-server name\ndata-ciphers AES-256-GCM\ncipher AES-256-GCM\n" +
+            "route-nopull\nroute 198.18.96.1 255.255.255.255\n" +
+            "<ca>\n$ca\n</ca>\n<cert>\n$cert\n</cert>\n<key>\n$key\n</key>\n"
+        try {
+            client.start(config, "", "", true, "")
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15000
+            while (client.status() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
+            val linked = client.status()
+            if (linked !in 1..2) return 50 - linked
+            val payload = probe.asInt
+            if (payload != 0) return 100 + payload
+            repeat(80) {
+                if (client.status() == 2) return 0
+                Thread.sleep(25)
+            }
+            return 60
+        } finally { client.stopAndJoin() }
     }
 
     override fun close() { callbacks?.stopHandle?.requestStop() }

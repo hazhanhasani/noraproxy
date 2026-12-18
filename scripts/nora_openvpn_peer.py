@@ -77,6 +77,7 @@ def local_server():
             else:
                 raise AssertionError("OpenVPN test peer missing interface")
             yield (f"client\ndev tun\nremote 10.0.2.2 {port} udp\nnobind\nremote-cert-tls server\n"
+                   "route-nopull\nroute 198.18.96.1 255.255.255.255\nverify-x509-name NoraTestServer name\n"
                    f"<ca>\n{pem(ca)}</ca>\n<cert>\n{pem(client)}</cert>\n<key>\n{pem(client_key)}</key>")
         finally:
             if process.poll() is None:
