@@ -19,10 +19,10 @@ if (args is ["--openvpn-loopback", string binary])
 if (args is ["--openvpn-owned-loopback"])
 {
     var expected = Path.Combine(WindowsXrayBrokerProtocol.RuntimeDirectory, "OpenVPN", "bin", "openvpn.exe");
-    var binary = InstalledClient.RequireOpenVpn();
-    if (!string.Equals(Path.GetFullPath(expected), binary, StringComparison.OrdinalIgnoreCase))
+    var ownedBinary = InstalledClient.RequireOpenVpn();
+    if (!string.Equals(Path.GetFullPath(expected), ownedBinary, StringComparison.OrdinalIgnoreCase))
         throw new IOException("The protected bundled OpenVPN runtime was not selected.");
-    await WindowsOpenVpnLoopback.RunAsync(binary);
+    await WindowsOpenVpnLoopback.RunAsync(ownedBinary);
     return;
 }
 WindowsXrayProfileTests.Run();
