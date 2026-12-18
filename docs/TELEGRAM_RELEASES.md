@@ -61,3 +61,10 @@ MTProto و کتابخانه Telethon انجام می‌شود. فایل در ح�
 `release-notes/vX.Y.Z.fa.txt` به فهرست تغییرات وارد نمی‌شود و اندازه
 کپشن قبل از انتشار با واحدهای UTF-16 (سقف ۱۰۲۴) کنترل می‌شود.
 این اصلاح روی پست‌های آینده اعمال می‌شود و پیام‌های گذشته را تغییر نمی‌دهد.
+
+
+### Physical OpenVPN and automatic delivery
+
+The native workflow builds only unless `publish_release` is explicitly enabled on main. Mark `physical_openvpn_status` as `passed` only after the exact build imports a real profile, establishes a tunnel and passes traffic on a physical Android phone. A `failed` result blocks stable publication. If the exact build is still `unverified`, only an explicit owner selection of `approve_unverified_openvpn` permits stable publication, after the same CI signing and in-place upgrade gates. The release notes state that physical OpenVPN is unverified.
+
+The automatic channel post is deferred for an unverified build. After physical OpenVPN passes, use the existing tag-specific recovery workflow if the official stable release hasn't already been posted. Never run recovery for a failed or still-unverified physical result.
