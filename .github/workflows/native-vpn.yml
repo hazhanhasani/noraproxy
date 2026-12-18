@@ -7,6 +7,7 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_packages.py"
+      - "scripts/nora_protocols.py"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
       - "scripts/verify_android_apk_metadata.py"
@@ -26,6 +27,7 @@ on:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
       - "scripts/nora_packages.py"
+      - "scripts/nora_protocols.py"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
       - "scripts/verify_android_apk_metadata.py"
@@ -57,7 +59,50 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  openvpn-core:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64, x86]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-android-source
+          persist-credentials: false
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'ndk;27.2.12479018'
+      - name: Compile embedded OpenVPN 3 with static OpenSSL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev
+          bash native-vpn/openvpn3/build.sh "${{ matrix.abi }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-ovpn-${{ matrix.abi }}
+          path: openvpn-output/
+          if-no-files-found: error
+          retention-days: 2
+
   build-native-vpn:
+    needs: openvpn-core
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -164,6 +209,13 @@ jobs:
           with ZipFile(p) as z:
               assert z.testzip() is None
           PY
+
+      - name: Install only this run's embedded OpenVPN libraries and notices
+        uses: actions/download-artifact@v4
+        with:
+          pattern: embedded-ovpn-*
+          merge-multiple: true
+          path: upstream/V2rayNG/app
 
       - name: Apply NoraProxy standalone VPN overlay
         # This is the ONLY step that generates BuildConfig and the
@@ -571,10 +623,6 @@ jobs:
           python3 -m pip install --disable-pip-version-check paramiko==5.1.0
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wireguard-tools openvpn
-          for origin in https://f-droid.org/repo https://ftp.fau.de/fdroid/repo https://f-droid.org/archive; do
-            if curl -fsSL --retry 2 --max-time 60 "$origin/de.blinkt.openvpn_225.apk" -o "$RUNNER_TEMP/nora-companion.apk"; then break; fi
-          done
-          echo "6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698  $RUNNER_TEMP/nora-companion.apk" | sha256sum --check
       - name: Start a disposable emulator for the selected test suite
         timeout-minutes: 20
         shell: bash

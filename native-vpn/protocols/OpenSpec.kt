@@ -4,7 +4,10 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /** A deliberately restricted client dialect. Never pass an arbitrary file, script or plugin to a VPN engine. */
-internal class OpenSpec private constructor(text: String, val advisory: Set<String>, val engineText: String) :
+internal class OpenSpec private constructor(
+    text: String, val advisory: Set<String>, val engineText: String, val hasCertificate: Boolean,
+    val promptLogin: Boolean, val promptKey: Boolean, val username: String?, val password: String?
+) :
     TunnelSpec(TunnelKind.OPENVPN, text) {
     companion object {
         private val transport = setOf("tcp", "tcp-client", "tcp4", "tcp4-client", "tcp6", "tcp6-client", "udp", "udp4", "udp6")
@@ -39,9 +42,13 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
         fun parse(text: String): OpenSpec {
             val seen = mutableSetOf<String>()
             val advisory = mutableSetOf<String>()
-            val lines = text.lines().toMutableList()
-            val resolvers = mutableListOf<Int>()
+            val config = StringBuilder()
+            var username: String? = null
+            var password: String? = null
+            var promptKey = false
+            var resolvers = 0
             var searchDomain = false
+            val lines = text.lines()
             var index = 0
             while (index < lines.size) {
                 val line = lines[index++].trim()
@@ -58,6 +65,16 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     }
                     checkProfile(index++ < lines.size && body.isNotEmpty(), error)
                     pem(name, body)
+                    if (name == "auth-user-pass") {
+                        username = body[0]
+                        password = body[1]
+                        config.appendLine("auth-user-pass")
+                    } else {
+                        if (name == "key") promptKey = body.any { it.startsWith("-----BEGIN ENCRYPTED ") || it.startsWith("Proc-Type: 4,ENCRYPTED") }
+                        config.appendLine("<$name>")
+                        body.forEach { config.appendLine(it) }
+                        config.appendLine("</$name>")
+                    }
                     continue
                 }
                 val tokens = line.split(Regex("[ \t]+")).takeWhile { !it.startsWith('#') && !it.startsWith(';') }
@@ -71,8 +88,8 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                 when (name) {
                     in flags -> {
                         checkProfile(args.isEmpty(), error)
-                        // The companion owns persistence and credentials and discards these options.
-                        if (name == "persist-key" || name == "auth-nocache") advisory += name
+                        // The app recreates the tunnel and credentials for each attempt.
+                        if (name in setOf("persist-key", "persist-tun", "auth-nocache")) advisory += name
                     }
                     "dev" -> checkProfile(value == "tun", error)
                     "remote" -> {
@@ -91,8 +108,6 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     "key-direction" -> checkProfile(value in setOf("0", "1"), error)
                     "auth-user-pass" -> checkProfile(args.isEmpty(), "اطلاعات ورود خارجی را داخل کانفیگ قرار دهید")
                     in blocks -> throw ProfileError("فایل خارجی خط " + index + " را داخل بخش <$name> قرار دهید")
-                    // The client translates route prefixes to VpnService routes. It cannot
-                    // preserve an arbitrary gateway or metric, so reject those at import.
                     "route" -> checkProfile(args.size in 1..3 && ipv4(args[0]) &&
                         (args.size < 2 || ipv4(args[1])) &&
                         (args.size < 3 || args[2] in setOf("vpn_gateway","net_gateway")), error)
@@ -104,12 +119,9 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                         checkProfile(args.size == 2, error)
                         when (args[0]) {
                             "DNS", "DNS6" -> {
-                                checkProfile(resolvers.size < 2 && isIp(args[1]) &&
+                                checkProfile(resolvers < 16 && isIp(args[1]) &&
                                     (args[0] != "DNS6" || ':' in args[1]), error)
-                                // The companion recognizes DNS for both families and drops DNS6.
-                                // Normalize only the engine copy. Keep the saved and exported input unchanged.
-                                lines[index - 1] = "dhcp-option DNS " + args[1]
-                                resolvers.add(index - 1)
+                                resolvers++
                             }
                             "DOMAIN" -> {
                                 checkProfile(!searchDomain && validHost(args[1]), error)
@@ -119,15 +131,15 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                         }
                     }
                     "verb" -> checkProfile(value.toInt() in 0..4, error)
-                    "resolv-retry" -> {
-                        checkProfile(value == "infinite" || value.toInt() >= 0, error)
-                        if (value == "60") advisory += "resolv-retry 60"
-                    }
+                    "resolv-retry" -> checkProfile(value == "infinite" || value.toInt() >= 0, error)
                     "keepalive" -> checkProfile(args.size == 2 && args.all { it.toInt() > 0 }, error)
                     "explicit-exit-notify", "mssfix" -> checkProfile(args.isEmpty() || value.toInt() > 0, error)
                     in numbers -> checkProfile(value.toInt() >= 0, error)
                     else -> throw ProfileError(error)
                 }
+                if (name == "dhcp-option" && args[0] == "DNS6") {
+                    config.appendLine("dhcp-option DNS " + args[1])
+                } else if (name !in advisory) config.appendLine(tokens.joinToString(" "))
             }
             val clientMode = "client" in seen || ("pull" in seen && "tls-client" in seen)
             checkProfile(clientMode && seen.containsAll(listOf("remote", "ca", "dev", "remote-cert-tls")),
@@ -135,11 +147,18 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
             checkProfile(("cert" in seen) == ("key" in seen) && ("cert" in seen || "auth-user-pass" in seen),
                 "گواهی و کلید کاربر یا auth-user-pass لازم است")
             checkProfile(seen.count { it in listOf("tls-auth", "tls-crypt", "tls-crypt-v2") } <= 1, "چند روش ناسازگار TLS وارد شده است")
-            // Version 0.7.69 uses 9.9.9.9 as an empty-slot sentinel. It would silently
-            // overwrite it when another DNS entry follows, changing resolver priority.
-            checkProfile(resolvers.size < 2 || lines[resolvers.first()] != "dhcp-option DNS 9.9.9.9",
-                "با این نسخه OpenVPN، اگر 9.9.9.9 اولین DNS باشد، DNS دوم جای آن را می‌گیرد")
-            return OpenSpec(text, advisory, lines.joinToString("\n"))
+            return OpenSpec(text, advisory, config.toString(), "cert" in seen,
+                "auth-user-pass" in seen && username == null, promptKey, username, password)
         }
     }
+}
+
+/** Typed at confirmation time only. Never serialize this into an intent, a Bundle or the vault. */
+internal class OpenInput(
+    private val profile: OpenSpec, val username: String, val password: String, val keyPassword: String
+) {
+    fun matches(spec: OpenSpec) = spec.text == profile.text &&
+        (!spec.promptLogin || (username.isNotBlank() && password.isNotEmpty())) &&
+        (!spec.promptKey || keyPassword.isNotEmpty()) &&
+        listOf(username, password, keyPassword).all { it.length <= 1024 && it.none(Char::isISOControl) }
 }

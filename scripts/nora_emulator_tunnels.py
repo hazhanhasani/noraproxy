@@ -58,18 +58,13 @@ def prepare(profile, kind):
     exact("انتخاب")
 
 
-def handle_consent(kind):
-    # Only the verified companion and Android's own VPN consent activity may
-    # receive input, and only on this disposable CI AVD.
+def handle_consent():
+    # Only Android's VPN confirmation in the disposable CI AVD.
     from xml.etree import ElementTree
     nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
     for item in nodes.iter("node"):
         package, resource = item.get("package"), item.get("resource-id")
-        if (kind == "OpenVPN" and package == "de.blinkt.openvpn" and
-                resource == "de.blinkt.openvpn:id/check" and item.get("checked") == "false"):
-            tap(item.get("bounds"))
-            return
-        if package != "com.android.vpndialogs" and not (kind == "OpenVPN" and package == "de.blinkt.openvpn"):
+        if package != "com.android.vpndialogs":
             continue
         if resource == "android:id/button1" and item.get("enabled") == "true" and item.get("text", "").lower() == "ok":
             tap(item.get("bounds"))
@@ -87,14 +82,18 @@ def connect(kind):
         "اثر انگشت SSH با سرور": "host-key", "کلید پذیرفته نشد": "auth",
         "زمان تأیید اتصال تمام شد": "timeout", "ارتباط شبکه قطع شد": "network",
         "سوکت SSH": "protect", "سرور SSH در دسترس": "transport",
-        "نسخه معتبر OpenVPN": "companion", "گواهی یا تنظیمات TLS": "certificate",
+        "راه‌اندازی OpenVPN داخلی": "embedded", "گواهی یا تنظیمات TLS": "certificate",
         "قطع اتصال تأیید نشد": "stop", "ارتباط تونل قطع شد": "session",
         "مذاکرهٔ SSH": "handshake", "الگوریتم‌های امن SSH": "crypto",
     }
     last = "pending"
     while time.monotonic() < deadline:
         labels = screen(include_system=True)
-        handle_consent(kind)
+        handle_consent()
+        # The app requires authenticated inbound tunnel data before reporting online.
+        # Probe only after Android installed the fixture-specific TUN host route.
+        if kind == "OpenVPN" and has_fixture_route():
+            adb("shell", "ping", "-c", "1", "-W", "3", "198.18.96.1")
         for label, bounds in labels:
             if label == "سرویس روشن است" or label == "قطع اتصال NoraProxy":
                 return
@@ -167,22 +166,27 @@ def wireguard():
         tool("sudo", "ip", "link", "delete", name)
 
 
+def has_fixture_route():
+    routes = adb("shell", "ip", "route", "show", "table", "all")
+    return bool(re.search(r"^198\.18\.96\.1(?:/32)? dev tun\d+\b", routes, re.M))
+
+
 def openvpn():
     from nora_openvpn_peer import local_server
-    apk = Path(os.environ["RUNNER_TEMP"]) / "nora-companion.apk"
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != "6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698":
-        raise AssertionError("Companion digest mismatch")
-    adb("install", str(apk))
-    try:
-        adb("shell", "pm", "grant", "de.blinkt.openvpn", "android.permission.POST_NOTIFICATIONS")
-        with local_server() as profile:
-            prepare(profile, "OpenVPN")
+    assert "package:de.blinkt.openvpn" not in adb("shell", "pm", "list", "packages"), "Unexpected companion"
+    with local_server() as profile:
+        prepare(profile, "OpenVPN")
+        for _ in range(2):
             connect("OpenVPN")
+            assert has_fixture_route(), "OpenVPN route was not installed"
             adb("shell", "ping", "-c", "1", "-W", "4", "198.18.96.1")
             disconnect()
-            print("Android companion permissions, OpenVPN TLS, bidirectional tunnel traffic and stop passed.")
-    finally:
-        adb("uninstall", "de.blinkt.openvpn")
+            for _ in range(20):
+                if not has_fixture_route():
+                    break
+                time.sleep(.25)
+            assert not has_fixture_route(), "OpenVPN route was not removed"
+        print("Nora embedded OpenVPN, two authenticated UDP sessions, data and teardown passed.")
 
 
 adb("shell", "wm", "size", "1080x2340")

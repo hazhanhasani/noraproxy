@@ -168,14 +168,35 @@ class NativeTunnelTest {
         bad(explicitClient.replace("pull\n", ""))
         bad(explicitClient.replace("remote-cert-tls server", "remote-cert-tls client"))
 
-        assertEquals(vpn, TunnelProfiles.parse(vpn).text)
+        val prompted = TunnelProfiles.parse(vpn) as OpenSpec
+        assertEquals(vpn, prompted.text)
+        assertTrue(prompted.promptLogin)
+        assertFalse(prompted.hasCertificate)
+        assertFalse(OpenInput(prompted, "", "test", "").matches(prompted))
+        val answer = OpenInput(prompted, "fixture", "example", "")
+        assertTrue(answer.matches(prompted))
+        assertFalse(answer.matches(TunnelProfiles.parse(vpn.replace("1194", "443")) as OpenSpec))
+        val inline = TunnelProfiles.parse(vpn.replace("auth-user-pass",
+            "<auth-user-pass>\nfixture\nexample-value\n</auth-user-pass>") + "\npersist-tun") as OpenSpec
+        assertFalse(inline.promptLogin)
+        assertEquals("fixture", inline.username)
+        assertEquals("example-value", inline.password)
+        assertFalse(inline.engineText.contains("example-value"))
+        assertTrue(inline.engineText.contains("auth-user-pass\n"))
+        assertFalse(inline.engineText.contains("persist-tun"))
+        assertFalse(inline.toString().contains("example-value"))
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
         val dual = vpn + "\ndhcp-option DNS6 fd00::53\nredirect-gateway ipv6 !ipv4"
         val translated = TunnelProfiles.parse(dual) as OpenSpec
         assertEquals(dual, translated.text)
         assertTrue("dhcp-option DNS fd00::53" in translated.engineText)
-        bad(dual + "\ndhcp-option DNS 10.1.1.1")
-        bad(dual.replace("10.0.0.1", "9.9.9.9"))
+        // The embedded core has no companion-specific DNS sentinel or two-server limit.
+        val many = dual.replace("10.0.0.1", "9.9.9.9") + "\ndhcp-option DNS 10.1.1.1"
+        val ordered = (TunnelProfiles.parse(many) as OpenSpec).engineText.lines()
+            .filter { it.startsWith("dhcp-option DNS ") }.map { it.substringAfterLast(' ') }
+        assertEquals(listOf("9.9.9.9", "fd00::53", "10.1.1.1"), ordered)
+        bad(dual + "\ndhcp-option DNS 10.1.1.1".repeat(15))
+        bad(dual.replace("DNS6 fd00::53", "DNS6 10.1.1.1"))
         bad(vpn + "\nroute 10.1.0.0 255.255.0.0 vpn_gateway 5")
         bad(vpn + "\nroute-ipv6 fa00::/8 fd00::1")
         assertTrue("auth-nocache" in (TunnelProfiles.parse(vpn + "\nauth-nocache") as OpenSpec).advisory)

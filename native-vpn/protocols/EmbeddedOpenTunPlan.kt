@@ -84,3 +84,39 @@ internal class EmbeddedOpenTunCallbacks {
         return block().also { established = true }
     }
 }
+
+/** One bounded set of OpenVPN builder callbacks. Validate again before touching Android. */
+internal class OpenTunOptions {
+    private val addresses = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val routes = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val excluded = mutableListOf<EmbeddedOpenTunPlan.Prefix>()
+    private val dns = mutableListOf<String>()
+    private val domains = mutableListOf<String>()
+    private var mtu: Int? = null
+    private var valid = true
+
+    private fun <T> MutableList<T>.appendBounded(value: T, limit: Int): Boolean =
+        size < limit && add(value)
+
+    // Numeric option identifiers correspond to the private JNI protocol in nora.cpp.
+    fun add(kind: Int, text: String, number: Int): Boolean {
+        valid = valid && text.length <= 253 && when (kind) {
+            1 -> addresses.appendBounded(EmbeddedOpenTunPlan.Prefix(text, number), 32)
+            2 -> routes.appendBounded(EmbeddedOpenTunPlan.Prefix(text, number), 256)
+            3 -> excluded.appendBounded(EmbeddedOpenTunPlan.Prefix(text, number), 256)
+            4 -> dns.appendBounded(text, 16)
+            5 -> domains.appendBounded(text, 16)
+            6 -> { mtu = number; true }
+            7 -> { dns.clear(); domains.clear(); true }
+            else -> false
+        }
+        return valid
+    }
+
+    fun plan(): EmbeddedOpenTunPlan {
+        checkProfile(valid && routes.isNotEmpty(), "مسیر معتبر برای تونل OpenVPN دریافت نشد")
+        checkProfile(routes.none { it.length == 0 } || dns.isNotEmpty(),
+            "برای تونل کامل OpenVPN سرور DNS تعیین کنید")
+        return EmbeddedOpenTunPlan.validate(addresses, routes, excluded, dns, domains, mtu)
+    }
+}

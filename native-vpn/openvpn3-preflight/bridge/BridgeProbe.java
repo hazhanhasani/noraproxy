@@ -20,7 +20,10 @@ import android.util.Log;
 public final class BridgeProbe extends Activity {
     private static final String TAG = "NoraVPNBridge";
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
-    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting);
+    private static final java.util.concurrent.atomic.AtomicLong runs = new java.util.concurrent.atomic.AtomicLong();
+    private static native boolean stopLocal(long runId);
+    private static native int probePayload(ProbeService owner, String nonce);
+    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting, long runId);
     private boolean bound;
     private boolean awaitingConsent;
     private final ServiceConnection connection = new ServiceConnection() {
@@ -236,15 +239,14 @@ public final class BridgeProbe extends Activity {
                 sessionToken = 41;
                 String ca = fixture("ca.crt"), cert = fixture("client.crt");
                 String key = fixture("client.key"), nonce = fixture("nonce");
+                ProductionTunFixture fixture = new ProductionTunFixture(this);
+                productionTun = fixture;
                 for (int attempt = 0; attempt < (cancelWhileConnecting ? 1 : 2); attempt++) {
                     String roundNonce = attempt == 0 ? nonce :
                         (nonce.startsWith("A") ? "B" : "A") + nonce.substring(1);
-                    int result;
-                    try (ProductionTunFixture fixture = new ProductionTunFixture(this)) {
-                        productionTun = fixture;
-                        result = fixture.run(() -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting));
-                    }
-                    productionTun = null;
+                    long runId = runs.incrementAndGet();
+                    int result = fixture.run(() -> stopLocal(runId),
+                        () -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting, runId));
                     if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
                     if (result == 0) {
                         Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
@@ -255,7 +257,20 @@ public final class BridgeProbe extends Activity {
                         return;
                     }
                 }
-                if (!cancelWhileConnecting) Log.i(TAG, "LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS");
+                if (!cancelWhileConnecting) {
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        String challenge = (attempt == 0 ? "CA" : "DA") +
+                            (nonce.charAt(2) == '0' ? "1" : "0") + nonce.substring(3);
+                        int result = fixture.runEmbedded(ca, cert, key, () -> probePayload(this, challenge));
+                        if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
+                        if (result != 0) {
+                            Log.e(TAG, "LOCAL_OPENVPN_FAIL_PRODUCT_" + result);
+                            return;
+                        }
+                        Log.i(TAG, "LOCAL_OPENVPN_EMBEDDED_DATA_AND_TEARDOWN_PASS");
+                    }
+                    Log.i(TAG, "LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS");
+                }
             } catch (Exception | LinkageError unexpected) {
                 Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
             } finally {

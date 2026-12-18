@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'native-vpn/openvpn3-preflight/**'
+      - 'native-vpn/openvpn3/**'
+      - 'native-vpn/protocols/EmbeddedOpen*.kt'
+      - 'native-vpn/protocols/OpenCore.kt'
       - '.github/workflows/openvpn3-core-preflight.yml'
 
 permissions:
@@ -138,6 +141,12 @@ jobs:
             "$tls/libssl.a" "$tls/libcrypto.a" -pthread -ldl -llog \
             -Wl,--version-script=native-vpn/openvpn3-preflight/bridge/vpn_boundary.exports -Wl,-z,defs \
             -o "$deps/bridgeapk/lib/x86_64/libnora-openvpn3-vpn-probe.so"
+          "$toolchain/x86_64-linux-android24-clang++" -std=c++17 -O2 -fPIC -shared -static-libstdc++ \
+            -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL -I"$deps/include" -Iopenvpn3-upstream -I"$tls/include" \
+            openvpn3-upstream/client/ovpncli.cpp native-vpn/openvpn3/nora.cpp \
+            "$tls/libssl.a" "$tls/libcrypto.a" -pthread -ldl -llog -latomic \
+            -Wl,--version-script=native-vpn/openvpn3/nora.exports -Wl,-z,defs,-z,max-page-size=16384 \
+            -o "$deps/bridgeapk/lib/x86_64/libnoraopenvpn.so"
       - name: Build and verify a local test-only APK with no network permission
         run: |
           set -euxo pipefail
@@ -170,14 +179,14 @@ jobs:
           protocols="$GITHUB_WORKSPACE/native-vpn/protocols"
           kotlinc -version
           kotlinc -jvm-target 1.8 -cp "$androidjar" -include-runtime -d "$deps/production-tun-fixture.jar" \
-            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$protocols/EmbeddedOpenVpnSession.kt" "$app/ProductionTunFixture.kt"
+            "$protocols/EmbeddedOpenTun.kt" "$protocols/EmbeddedOpenTunPlan.kt" "$protocols/EmbeddedOpenVpnSession.kt" "$protocols/OpenCore.kt" "$app/ProductionTunFixture.kt"
           javac --release 8 -cp "$androidjar:$deps/production-tun-fixture.jar" -d "$deps/bridgeclasses" "$app/BridgeProbe.java"
           mapfile -t classes < <(find "$deps/bridgeclasses" -type f -name '*.class')
           "$bt/d8" --min-api 24 --lib "$androidjar" --output "$deps/bridgeapk" "$deps/production-tun-fixture.jar" "${classes[@]}"
           "$bt/aapt2" link -I "$androidjar" --manifest "$app/AndroidManifest.xml" -o "$deps/bridge.apk"
           mkdir -p "$deps/bridgeapk/assets" "$deps/local-peer"
           bash native-vpn/openvpn3-preflight/bridge/prepare_local_peer.sh "$deps/local-peer" "$deps/bridgeapk/assets"
-          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes*.dex lib/x86_64/libnora-openvpn3-vpn-probe.so assets/{ca.crt,client.crt,client.key,nonce})
+          (cd "$deps/bridgeapk" && zip -q "$deps/bridge.apk" classes*.dex lib/x86_64/libnora-openvpn3-vpn-probe.so lib/x86_64/libnoraopenvpn.so assets/{ca.crt,client.crt,client.key,nonce})
           "$bt/zipalign" -f 4 "$deps/bridge.apk" "$deps/aligned-bridge.apk"
           "$bt/apksigner" sign --ks "$deps/test.jks" --ks-pass pass:android --key-pass pass:android \
             --out "$deps/signed-bridge.apk" "$deps/aligned-bridge.apk"
@@ -339,7 +348,7 @@ jobs:
             sleep .2
           done
           grep -Fq 'listening on noraovpnqa' "$peer/tun-capture-status.log"
-          sudo ip netns exec nora-openvpn-peer timeout 35s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
+          sudo ip netns exec nora-openvpn-peer timeout 70s python3 native-vpn/openvpn3-preflight/bridge/local_peer.py "$peer/nonce" "$peer/ready" &
           echo_pid=$!
           for i in {1..20}; do test ! -f "$peer/ready" || break; sleep .2; done
           test -f "$peer/ready"
@@ -363,7 +372,7 @@ jobs:
           timeout 10s adb reverse tcp:21194 tcp:21194
           timeout 10s adb logcat -c
           timeout 20s adb shell am start -W -n nora.bridgeqa/.BridgeProbe --ez local_fixture true
-          for i in {1..32}; do
+          for i in {1..65}; do
             timeout 8s adb logcat -d -s 'NoraVPNBridge:I' '*:S' > "$deps/local-probe.log"
             if grep -Fq 'LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS' "$deps/local-probe.log"; then break; fi
             if grep -F 'LOCAL_OPENVPN_FAIL' "$deps/local-probe.log"; then exit 1; fi
@@ -377,5 +386,6 @@ jobs:
           for marker in LOCAL_OPENVPN_DATA_PASS LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS LOCAL_OPENVPN_APP_DATA_READY_PASS LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS; do
             test "$(grep -Fc "$marker" "$deps/local-probe.log")" -eq 2
           done
+          test "$(grep -Fc LOCAL_OPENVPN_EMBEDDED_DATA_AND_TEARDOWN_PASS "$deps/local-probe.log")" -eq 2
           wait "$echo_pid"
           timeout 15s adb uninstall nora.bridgeqa

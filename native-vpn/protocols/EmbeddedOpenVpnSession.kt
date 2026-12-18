@@ -2,7 +2,7 @@ package com.v2ray.ang.ui.main
 
 import android.os.ParcelFileDescriptor
 
-/** Dormant app-side start/stop entry point; native runner must not return before its worker joins. */
+/** App-side start/stop entry point; native runner must not return before its worker joins. */
 internal class EmbeddedOpenVpnSession(private val tun: EmbeddedOpenTun) {
     internal class StopHandle(private val action: () -> Boolean) {
         fun requestStop(): Boolean = action()
