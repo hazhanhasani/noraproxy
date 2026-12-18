@@ -669,3 +669,73 @@ jobs:
           name: NoraProxy-Android-UI
           path: android-previews/*.png
           retention-days: 7
+
+  signed-upgrade:
+    name: Verify the signed stable-to-candidate Android upgrade
+    needs: build-native-vpn
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 18
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NoraProxy-Signed-Release-*
+          path: candidate
+          merge-multiple: true
+      - name: Fetch and verify the previous public x86_64 package
+        run: |
+          set -euo pipefail
+          curl --retry 3 --fail --location --max-time 120 \
+            https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraLite-0.2.44-x86_64.apk -o previous.apk
+          echo '422466e490fe5348a7181a6eca6c6ceb4ce8a4aafe27002057e30153f66cfde3  previous.apk' | sha256sum --check
+          (cd candidate && sha256sum --check ./*.apk.sha256)
+      - name: Upgrade Lite to universal and back to the standalone ABI package without uninstalling
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm; sudo chmod g+rw /dev/kvm; fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-signed-emulator"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fxq 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb install --no-incremental previous.apk
+          inspect_package() {
+            adb shell dumpsys package app.noraproxy > "$RUNNER_TEMP/package"
+            grep -m1 'versionCode=' "$RUNNER_TEMP/package" | sed -E 's/.*versionCode=([0-9]+).*/\1/'
+          }
+          launch_app() {
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p app.noraproxy
+            sleep 5
+            adb shell pidof app.noraproxy
+          }
+          launch_app
+          old=$(inspect_package)
+          first=$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")
+          for apk in candidate/NoraProxy-*.apk candidate/NoraLite-*-x86_64.apk; do
+            adb install --no-incremental -r "$apk"
+            now=$(inspect_package)
+            test "$now" -gt "$old"
+            test "$first" = "$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")"
+            launch_app
+            echo "In-place upgrade from $old to $now verified: $(basename "$apk")"
+          done
