@@ -10,7 +10,7 @@ internal class OpenEngine(
     override suspend fun start() {
         if (input != null && !input.matches(spec)) throw TunnelFailure(Failure.AUTH)
         if ((spec.promptLogin || spec.promptKey) && input == null) throw TunnelFailure(Failure.AUTH)
-        val client = OpenCore()
+        val client = OpenCore(session)
         core = client
         client.start(spec.engineText, spec.username ?: input?.username.orEmpty(),
             spec.password ?: input?.password.orEmpty(), spec.hasCertificate, input?.keyPassword.orEmpty())
