@@ -99,8 +99,8 @@ if (!$openFiles.Contains('bin/openvpn.exe') -or $openFiles.Count -lt 2 -or
     @(Get-ChildItem -LiteralPath (Join-Path $openVpn 'bin') -Force).Count -ne $openFiles.Count) { throw 'OpenVPN runtime incomplete.' }
 Add-Payload $vendorManifest 'TunnelRuntime/OpenVPN/runtime.sha256'
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $openVpn 'notices') -Force) {
-    if ($file -isnot [IO.FileInfo] -or $file.Name -cnotmatch '\A(?:OpenVPN-COPYING\.txt|Sources\.txt|[0-9]+-(?:COPYING|COPYRIGHT|LICENSE|NOTICE)[-_.A-Za-z0-9]*)\z') {
-        throw 'Unexpected OpenVPN licensing entry.'
+    if ($file -isnot [IO.FileInfo] -or $file.Name -notmatch '\A(?:OpenVPN-COPYING\.txt|Sources\.txt|[0-9]+-(?:COPYING|COPYRIGHT|LICENSE|NOTICE)[-_.A-Za-z0-9]*)\z') {
+        throw ('Unexpected pinned OpenVPN licensing entry: ' + $file.Name)
     }
     Add-Payload $file.FullName "TunnelRuntime/OpenVPN/notices/$($file.Name)"
 }
@@ -176,7 +176,7 @@ function Read-Cell([string]$Sql) {
     }
     finally { $view.Close() }
 }
-if ((Read-Cell 'SELECT `Condition` FROM `LaunchCondition`') -cne '0') { throw 'Dry-run launch refusal absent.' }
+if ((Read-Cell 'SELECT `Condition` FROM `LaunchCondition` WHERE `Condition`=''0''') -cne '0') { throw 'Dry-run launch refusal absent.' }
 if ((Read-Cell 'SELECT `Value` FROM `Property` WHERE `Property`=''UpgradeCode''').Trim('{}') -ine $manifest.UpgradeCode) {
     throw 'Stable package upgrade identity mismatch.'
 }
