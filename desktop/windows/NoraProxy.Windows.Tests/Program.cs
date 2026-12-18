@@ -4,6 +4,7 @@ using System.Text;
 if (args is ["--stable-updater-smoke"])
 {
     await WindowsUpdateChannelTests.RunAsync(stable: true);
+    WindowsOpenVpnChannelTests.Run(stable: true);
     return;
 }
 
@@ -13,6 +14,7 @@ if (args is ["--protected-layout-smoke", string expectedChannel, string brokerAs
     var stable = expectedChannel == "stable";
     RunProtectedLayoutSmoke(stable, brokerAssembly);
     await WindowsUpdateChannelTests.RunAsync(stable);
+    WindowsOpenVpnChannelTests.Run(stable);
     return;
 }
 

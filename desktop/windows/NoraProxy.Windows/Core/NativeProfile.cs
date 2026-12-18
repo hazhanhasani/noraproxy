@@ -200,6 +200,15 @@ public static class NativeProfile
             Check(line.Length < 1024 && Regex.IsMatch(line, @"^[A-Za-z0-9_.:/+ \t-]+$"), i+1);
             var fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
             string option = fields[0], value = fields.Length == 2 ? fields[1] : "";
+            if (WindowsProtectedLayout.IsStable && option.TrimStart('-') is
+                "windows-driver" or "dev-node" or "disable-dco" or "enable-dco" or "dco")
+            {
+                bool compatible = (option == "windows-driver" && value == "tap-windows6" ||
+                    option == "disable-dco" && fields.Length == 1) && seen.Add(option);
+                if (!compatible)
+                    throw new ArgumentException($"گزینهٔ درایور OpenVPN در خط {i + 1} با نسخهٔ پایدار ویندوز سازگار نیست. فقط TAP-Windows پشتیبانی می‌شود.");
+                continue;
+            }
             Check(seen.Add(option) || option is "route" or "route-ipv6" or "remote" or "dhcp-option", i+1);
             bool Protocol(string s) => s is "tcp-client" or "tcp" or "udp" or "udp4" or "udp6" or "tcp4-client" or "tcp6-client";
             Check(option switch {
