@@ -34,11 +34,11 @@ def profile():
             f"<ca>\n{ca}</ca>\n<auth-user-pass>\nfixture\n{secrets.token_urlsafe(24)}\n</auth-user-pass>")
 
 
-def settings_ready():
+def settings_ready(home_control):
     decline_reports()
     if any("متوجه شدم" in label for label, _ in screen()):
         find("متوجه شدم", tap=True)
-    find("انتخاب لوکیشن")
+    find(home_control)
 
 
 def check_profiles(allow_previous):
@@ -52,8 +52,9 @@ def check_profiles(allow_previous):
 
 
 def run():
-    settings_ready()
     if sys.argv[1:] == ["seed"]:
+        # An empty v0.3.1 Home deliberately shows Add subscription, not Choose location.
+        settings_ready("افزودن اشتراک")
         # Public predecessor accepts these isolated records; no connection is started.
         pin = base64.b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
         share("ssh://fixture:offline@127.0.0.1:2222?hostkey=SHA256:" + pin)
@@ -61,9 +62,11 @@ def run():
         share(profile())
         find("انتخاب لوکیشن")
         check_profiles(allow_previous=True)
+        print("Signed public predecessor loaded both synthetic profiles.")
         return
     if sys.argv[1:] != ["verify"]:
         raise ValueError("Expected seed or verify")
+    settings_ready("انتخاب لوکیشن")
     check_profiles(allow_previous=False)
     share(profile())
     labels = find(REJECTED)
