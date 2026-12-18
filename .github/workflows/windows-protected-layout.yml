@@ -1,7 +1,7 @@
 name: Windows protected installation channels
 on:
   push:
-    branches: [feat/windows-stable-protected-root]
+    branches: [feat/windows-stable-protected-root, fix/windows-stable-preview-updater, test/windows-stable-integrated-candidate]
 permissions:
   contents: read
 jobs:

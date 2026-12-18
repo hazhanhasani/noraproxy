@@ -24,6 +24,7 @@ public sealed record WindowsUpdate(Version Version, string FileName, Uri Install
 public sealed class WindowsUpdateService : IDisposable
 {
     public static readonly Version CurrentVersion = InstalledVersion();
+    public static bool PreviewUpdatesEnabled => !WindowsProtectedLayout.IsStable;
 
     private static Version InstalledVersion()
     {
@@ -53,6 +54,7 @@ public sealed class WindowsUpdateService : IDisposable
     /// <summary>Only Windows preview tags with matching installer AND hash files.</summary>
     public static WindowsUpdate? FindLatest(string json, Version installed)
     {
+        if (!PreviewUpdatesEnabled) return null;
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Invalid GitHub releases response.");
@@ -96,6 +98,8 @@ public sealed class WindowsUpdateService : IDisposable
 
     public async Task<WindowsUpdate?> CheckAsync(CancellationToken ct = default)
     {
+        if (!PreviewUpdatesEnabled)
+            throw new InvalidOperationException("The Stable build cannot access the Preview update feed.");
         using var response = await _http.GetAsync(Api, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > 2_000_000)
@@ -126,7 +130,7 @@ public sealed class WindowsUpdateService : IDisposable
     public async Task<string> DownloadVerifiedAsync(WindowsUpdate update,
         IProgress<int>? progress = null, CancellationToken ct = default)
     {
-        if (update.Version <= CurrentVersion || !IsOfficialDownload(update))
+        if (!PreviewUpdatesEnabled || update.Version <= CurrentVersion || !IsOfficialDownload(update))
             throw new InvalidDataException("Untrusted or older Windows update rejected.");
         using var hashResponse = await _http.GetAsync(update.ChecksumUrl,
             HttpCompletionOption.ResponseHeadersRead, ct);
@@ -208,6 +212,7 @@ public sealed class WindowsUpdateService : IDisposable
 
     public static bool IsOfficialDownload(WindowsUpdate item)
     {
+        if (!PreviewUpdatesEnabled) return false;
         var tag = $"windows-preview-v{item.Version}";
         var name = $"NoraProxy-Setup-{item.Version}-win-x64.exe";
         var prefix = $"https://github.com/{Repository}/releases/download/{tag}/";
@@ -220,6 +225,8 @@ public sealed class WindowsUpdateService : IDisposable
     /// <summary>Called only from the Install button after a user's confirmation.</summary>
     public static void OpenInstaller(string verifiedPath, WindowsUpdate update)
     {
+        if (!PreviewUpdatesEnabled)
+            throw new InvalidDataException("The Stable build cannot launch a Preview installer.");
         var directory = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "updates");
         if (!IsOfficialDownload(update)

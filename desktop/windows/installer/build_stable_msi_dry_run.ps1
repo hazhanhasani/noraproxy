@@ -109,6 +109,8 @@ $manifestPath = Join-Path $base 'stable-payload.json'
     Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
+dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -p:NoraWindowsInstallChannel=Stable -- --stable-updater-smoke
+
 dotnet tool install wix --version 5.0.2 --tool-path $tools
 $wxs = Join-Path $base 'NoraStableDryRun.wxs'
 $ns = [Xml.Linq.XNamespace]'http://wixtoolset.org/schemas/v4/wxs'
