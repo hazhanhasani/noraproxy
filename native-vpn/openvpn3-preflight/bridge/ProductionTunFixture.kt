@@ -16,8 +16,8 @@ class ProductionTunFixture(service: VpnService) : AutoCloseable {
     private var previousStop: EmbeddedOpenVpnSession.StopHandle? = null
     private val cancellationSignals = java.util.concurrent.atomic.AtomicInteger()
 
-    fun run(core: java.util.function.IntSupplier): Int = session.run(
-        signalCoreStop = { cancellationSignals.incrementAndGet() }
+    fun run(stop: java.util.function.BooleanSupplier, core: java.util.function.IntSupplier): Int = session.run(
+        signalCoreStop = { if (stop.asBoolean) cancellationSignals.incrementAndGet() }
     ) {
         cancellationSignals.set(0)
         check(previousStop?.requestStop() != true)

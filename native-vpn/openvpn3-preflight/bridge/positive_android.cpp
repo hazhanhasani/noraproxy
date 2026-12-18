@@ -2,6 +2,7 @@
 #include "../offline_profiles.hpp"
 #include <jni.h>
 #include <atomic>
+#include <mutex>
 #include <cerrno>
 #include <android/log.h>
 #include <thread>
@@ -113,8 +114,43 @@ static int nonceExchange(JNIEnv *env, jobject owner, jmethodID bindNetwork, cons
     ::close(fd);
     return std::string(bytes, static_cast<size_t>(len)) == "reply:" + nonce ? 0 : 25;
 }
+namespace {
+std::mutex stopMutex;
+PositiveClient *activeClient = nullptr;
+jlong activeRun = 0;
+bool stopSent = false;
+
+bool registerRun(jlong run, PositiveClient &client) {
+    std::lock_guard<std::mutex> lock(stopMutex);
+    if (run <= 0 || activeClient) return false;
+    activeRun = run;
+    activeClient = &client;
+    stopSent = false;
+    return true;
+}
+
+bool retireRun(jlong run) {
+    std::lock_guard<std::mutex> lock(stopMutex);
+    if (run != activeRun) return false;
+    activeClient = nullptr;
+    activeRun = 0;
+    return stopSent;
+}
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_nora_bridgeqa_BridgeProbe_stopLocal(
+    JNIEnv *, jclass, jlong run) {
+    std::lock_guard<std::mutex> lock(stopMutex);
+    if (!activeClient || run != activeRun || stopSent) return JNI_FALSE;
+    try {
+        activeClient->stop();
+        stopSent = true;
+        return JNI_TRUE;
+    } catch (...) { return JNI_FALSE; }
+}
+
 extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
-    JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token, jboolean cancelWhileConnecting) {
+    JNIEnv *env, jclass, jobject owner, jstring ca, jstring cert, jstring key, jstring token, jboolean cancelWhileConnecting, jlong runId) {
     auto root = copyText(env, ca), crt = copyText(env, cert), pk = copyText(env, key), nonce = copyText(env, token);
     if (root.empty() || crt.empty() || pk.empty() || nonce.size() != 32 || env->ExceptionCheck()) return 11;
     auto type = env->GetObjectClass(owner);
@@ -134,17 +170,35 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
       "verify-x509-name nora-server name\ndata-ciphers AES-256-GCM\ncipher AES-256-GCM\nroute-nopull\n"
       "<ca>\n" + root + "\n</ca>\n<cert>\n" + crt + "\n</cert>\n<key>\n" + pk + "\n</key>\n";
     if (client.eval_config(profile).error) { env->DeleteGlobalRef(global); return 14; }
+    if (!registerRun(runId, client)) { env->DeleteGlobalRef(global); return 38; }
     std::atomic<bool> done{false}, error{false};
-    std::thread runner([&] {
-        JNIEnv *threadEnv = nullptr;
-        if (vm->AttachCurrentThread(&threadEnv, nullptr) != JNI_OK) { error=true; done=true; return; }
-        client.env = threadEnv;
-        try { error = client.connect().error; } catch (...) { error = true; }
-        if (threadEnv->ExceptionCheck()) { threadEnv->ExceptionClear(); error = true; }
-        vm->DetachCurrentThread();
-        done = true;
-    });
+    std::thread runner;
+    try {
+        runner = std::thread([&] {
+            JNIEnv *threadEnv = nullptr;
+            if (vm->AttachCurrentThread(&threadEnv, nullptr) != JNI_OK) { error=true; done=true; return; }
+            client.env = threadEnv;
+            try { error = client.connect().error; } catch (...) { error = true; }
+            if (threadEnv->ExceptionCheck()) { threadEnv->ExceptionClear(); error = true; }
+            vm->DetachCurrentThread();
+            done = true;
+        });
+    } catch (...) {
+        retireRun(runId);
+        env->DeleteGlobalRef(global);
+        return 39;
+    }
     using namespace std::chrono_literals;
+    auto stoppedByApp = [&] {
+        const bool sent = retireRun(runId);
+        const auto limit = std::chrono::steady_clock::now() + 3s;
+        while (sent && !done && std::chrono::steady_clock::now() < limit)
+            std::this_thread::sleep_for(10ms);
+        const bool clean = sent && done;
+        if (!done) client.stop(); // Emergency cleanup cannot satisfy the assertion.
+        runner.join();
+        return clean;
+    };
     if (cancelWhileConnecting == JNI_TRUE) {
         const auto limit = std::chrono::steady_clock::now() + 5s;
         while (!done && !client.protectedOk && std::chrono::steady_clock::now() < limit)
@@ -153,10 +207,9 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
         if (!done && client.protectedOk) std::this_thread::sleep_for(500ms);
         const bool stillConnecting = !done && client.protectedOk && !client.online;
         const bool stopAccepted = env->CallBooleanMethod(owner, stopSession) == JNI_TRUE && !env->ExceptionCheck();
-        if (!done) client.stop();
-        runner.join();
+        const bool nativeStopped = stoppedByApp();
         env->DeleteGlobalRef(global);
-        if (!stillConnecting || !stopAccepted || client.online || !client.address.empty() || error) return 37;
+        if (!nativeStopped || !stillConnecting || !stopAccepted || client.online || !client.address.empty() || error) return 37;
         __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_CANCEL_CONNECTING_JOIN_PASS");
         return 0;
     }
@@ -170,12 +223,11 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
         __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_APP_DATA_READY_PASS");
     const bool liveAtStop = !done;
     const bool stopAccepted = env->CallBooleanMethod(owner, stopSession) == JNI_TRUE && !env->ExceptionCheck();
-    if (!done) client.stop();
-    runner.join();
+    const bool nativeStopped = stoppedByApp();
     env->DeleteGlobalRef(global);
     if (payload != 0) return payload;
     if (!verifiedData) return 35;
-    if (!liveAtStop || !stopAccepted) return 34;
+    if (!nativeStopped || !liveAtStop || !stopAccepted) return 34;
     if (error) return 26;
     __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS");
     return 0;

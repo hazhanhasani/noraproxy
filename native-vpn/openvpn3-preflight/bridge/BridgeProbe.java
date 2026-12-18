@@ -20,7 +20,9 @@ import android.util.Log;
 public final class BridgeProbe extends Activity {
     private static final String TAG = "NoraVPNBridge";
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
-    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting);
+    private static final java.util.concurrent.atomic.AtomicLong runs = new java.util.concurrent.atomic.AtomicLong();
+    private static native boolean stopLocal(long runId);
+    private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting, long runId);
     private boolean bound;
     private boolean awaitingConsent;
     private final ServiceConnection connection = new ServiceConnection() {
@@ -241,7 +243,9 @@ public final class BridgeProbe extends Activity {
                 for (int attempt = 0; attempt < (cancelWhileConnecting ? 1 : 2); attempt++) {
                     String roundNonce = attempt == 0 ? nonce :
                         (nonce.startsWith("A") ? "B" : "A") + nonce.substring(1);
-                    int result = fixture.run(() -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting));
+                    long runId = runs.incrementAndGet();
+                    int result = fixture.run(() -> stopLocal(runId),
+                        () -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting, runId));
                     if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
                     if (result == 0) {
                         Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
