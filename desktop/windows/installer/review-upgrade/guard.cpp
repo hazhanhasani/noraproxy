@@ -70,15 +70,11 @@ bool Trusted(PSID sid) {
     return std::wstring_view(text) == L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 }
 
-void ProtectedHandle(HANDLE handle, SE_OBJECT_TYPE type, DWORD write) {
-    PSID own{};
-    PACL acl{};
-    PSECURITY_DESCRIPTOR raw{};
-    const auto status = GetSecurityInfo(handle, type, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-        &own, nullptr, &acl, nullptr, &raw);
-    std::unique_ptr<void, FreeLocal> descriptor(raw);
-    Require(status == ERROR_SUCCESS && Trusted(own) && acl && IsValidAcl(acl));
+void CheckDacl(PACL acl, DWORD write, int layoutStage, int grantStage) {
+    if (layoutStage) stage = layoutStage;
+    Require(acl && IsValidAcl(acl));
     for (DWORD i = 0; i != acl->AceCount; ++i) {
+        if (layoutStage) stage = layoutStage;
         void* rawAce{};
         Require(GetAce(acl, i, &rawAce) != FALSE);
         const auto ace = static_cast<ACE_HEADER*>(rawAce);
@@ -86,8 +82,39 @@ void ProtectedHandle(HANDLE handle, SE_OBJECT_TYPE type, DWORD write) {
         // Unexpected conditional/object grants fail closed instead of being silently ignored.
         Require(ace->AceType == ACCESS_ALLOWED_ACE_TYPE);
         const auto allowed = static_cast<ACCESS_ALLOWED_ACE*>(rawAce);
+        if (grantStage) stage = grantStage;
         Require((allowed->Mask & write) == 0 || Trusted(const_cast<DWORD*>(&allowed->SidStart)));
     }
+}
+
+void ProtectedHandle(HANDLE handle, SE_OBJECT_TYPE type, DWORD write) {
+    PSID own{};
+    PACL acl{};
+    PSECURITY_DESCRIPTOR raw{};
+    const auto status = GetSecurityInfo(handle, type, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        &own, nullptr, &acl, nullptr, &raw);
+    std::unique_ptr<void, FreeLocal> descriptor(raw);
+    Require(status == ERROR_SUCCESS && Trusted(own));
+    CheckDacl(acl, write, 0, 0);
+}
+
+void ProtectedRegistryKey(HKEY key) {
+    // RegGetKeySecurity is the registry-native accessor; it never reopens a registry name.
+    stage = 127;
+    constexpr auto sections = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    DWORD size{};
+    Require(RegGetKeySecurity(key, sections, nullptr, &size) == ERROR_INSUFFICIENT_BUFFER
+        && size > 0 && size <= 65536);
+    std::vector<BYTE> buffer(size);
+    auto descriptor = static_cast<PSECURITY_DESCRIPTOR>(buffer.data());
+    Require(RegGetKeySecurity(key, sections, descriptor, &size) == ERROR_SUCCESS);
+    PSID owner{};
+    BOOL defaulted{}, present{};
+    PACL dacl{};
+    stage = 128;
+    Require(GetSecurityDescriptorOwner(descriptor, &owner, &defaulted) && Trusted(owner));
+    Require(GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) && present);
+    CheckDacl(dacl, regWrite, 129, 130);
 }
 
 std::wstring HashFile(HANDLE handle) {
@@ -148,7 +175,7 @@ void CheckUninstallRegistration(const fs::path& root) {
     Require(RegOpenKeyExW(HKEY_LOCAL_MACHINE, uninstallKey.data(), REG_OPTION_OPEN_LINK,
         KEY_QUERY_VALUE | READ_CONTROL | KEY_WOW64_64KEY, &reg.value) == ERROR_SUCCESS);
     stage = 121;
-    ProtectedHandle(reg.value, SE_REGISTRY_KEY, regWrite);
+    ProtectedRegistryKey(reg.value);
     const auto runtime = (root / L"TunnelRuntime").wstring();
     const auto uninstaller = L"\"" + (root / uninstallName).wstring() + L"\"";
     stage = 122;

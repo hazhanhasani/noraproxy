@@ -145,11 +145,17 @@ try {
     $regAcl = Get-Acl -LiteralPath $reg
     $owner = $regAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
     $trustedRegistryOwner = $owner -in @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $writeMask = 0xD0026
+    $unknownWrites = @($regAcl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and ((([int]$_.RegistryRights) -band $writeMask) -ne 0) -and
+        (($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -eq 0) -and
+        $_.IdentityReference.Value -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    })
     $expectedCommand = '"' + $uninstaller + '"'
     $expectedLocation = Join-Path $root 'TunnelRuntime'
     $commandMatch = $registered.UninstallString -ieq $expectedCommand
-    $locationMatch = $registered.InstallLocation.TrimEnd('') -ieq $expectedLocation
-    Write-Host "Previous registration (redacted): expected owner=$trustedRegistryOwner location=$locationMatch uninstaller=$commandMatch publisher=$($registered.Publisher -ceq 'NoraProxy') display-name=$($registered.DisplayName.StartsWith('NoraProxy with Xray (Review)'))"
+    $locationMatch = $registered.InstallLocation.TrimEnd([char]92) -ieq $expectedLocation
+    Write-Host "Previous registration (redacted): expected owner=$trustedRegistryOwner non-system write grants=$($unknownWrites.Count) location=$locationMatch uninstaller=$commandMatch publisher=$($registered.Publisher -ceq 'NoraProxy') display-name=$($registered.DisplayName.StartsWith('NoraProxy with Xray (Review)'))"
     $ErrorActionPreferenceBeforeGuard = $PSNativeCommandUseErrorActionPreference
     try {
         $PSNativeCommandUseErrorActionPreference = $false
