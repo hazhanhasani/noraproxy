@@ -7,6 +7,23 @@ import com.v2ray.ang.ui.main.EmbeddedOpenTunPlan.Prefix
 class EmbeddedOpenTunPlanTest {
     private val addresses = listOf(Prefix("10.0.0.9", 24), Prefix("2001:db8::9", 64))
 
+    @Test fun nativeOptionsRequireRoutesAndBoundDns() {
+        val options = OpenTunOptions()
+        assertTrue(options.add(1, "10.0.0.7", 24))
+        assertThrows(ProfileError::class.java) { options.plan() }
+        assertTrue(options.add(2, "0.0.0.0", 0))
+        assertThrows(ProfileError::class.java) { options.plan() }
+        assertTrue(options.add(4, "10.0.0.53", 0))
+        assertTrue(options.add(7, "", 0))
+        assertTrue(options.add(4, "10.0.0.54", 0))
+        assertTrue(options.add(6, "", 1400))
+        assertEquals(listOf("10.0.0.54"), options.plan().dns)
+        assertEquals(1400, options.plan().mtu)
+        repeat(15) { assertTrue(options.add(4, "10.0.0.54", 0)) }
+        assertFalse(options.add(4, "10.0.0.54", 0))
+        assertThrows(ProfileError::class.java) { options.plan() }
+    }
+
     @Test fun masksRoutesWithoutChangingInterfaceAddresses() {
         val plan = EmbeddedOpenTunPlan.validate(addresses,
             listOf(Prefix("10.0.0.7", 8), Prefix("10.0.0.0", 8), Prefix("2001:db8::7", 64)),

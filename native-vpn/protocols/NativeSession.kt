@@ -56,20 +56,30 @@ internal object NativeSession {
     val state = current.asStateFlow()
     const val STOP = "app.noraproxy.tunnel.STOP"
 
-    @Synchronized fun reserve(id: String): Boolean {
+    private var pendingLogin: OpenInput? = null
+
+    @Synchronized fun reserve(id: String, login: OpenInput? = null): Boolean {
         current.value = current.value.reserveFor(id, UUID.randomUUID().toString()) ?: return false
+        pendingLogin = login
         return true
+    }
+
+    @Synchronized fun takeLogin(id: String): OpenInput? {
+        if (current.value.id != id || current.value.stage != Stage.STARTING) return null
+        return pendingLogin.also { pendingLogin = null }
     }
 
     @Synchronized fun denied(issue: Failure, attempt: String? = null) {
         val previous = current.value
         if (previous.stage == Stage.AUTHORIZING && (attempt == null || previous.authorization == attempt)) {
+            pendingLogin = null
             current.value = previous.finishFor(requireNotNull(previous.id), issue)
         }
     }
 
     @Synchronized fun permissionResult(attempt: String, granted: Boolean) {
         current.value = current.value.permissionResult(attempt, granted)
+        if (!current.value.active) pendingLogin = null
     }
 
     @Synchronized fun launch(context: Context, id: String, attempt: String) {
@@ -79,7 +89,10 @@ internal object NativeSession {
         try {
             val command = Intent(context, NoraTunnelService::class.java).putExtra("id", id)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(command) else context.startService(command)
-        } catch (_: RuntimeException) { current.value = TunnelState(id, Stage.FAILED, Failure.ENGINE) }
+        } catch (_: RuntimeException) {
+            pendingLogin = null
+            current.value = TunnelState(id, Stage.FAILED, Failure.ENGINE)
+        }
     }
 
     fun stop(context: Context) {
@@ -93,6 +106,7 @@ internal object NativeSession {
 
     @Synchronized fun finish(id: String, issue: Failure?) {
         current.value = current.value.finishFor(id, issue)
+        if (!current.value.active) pendingLogin = null
     }
 }
 
@@ -101,6 +115,7 @@ internal class NoraTunnelService : VpnService() {
     @Volatile private var task: Job? = null
     @Volatile private var activeId: String? = null
     private val lease = TunnelLease()
+    private val openSession by lazy { EmbeddedOpenVpnSession(EmbeddedOpenTun(this)) }
     private val physical = ConcurrentHashMap.newKeySet<Network>()
     private val cm by lazy { getSystemService(ConnectivityManager::class.java)!! }
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -152,7 +167,7 @@ internal class NoraTunnelService : VpnService() {
                 cm.registerNetworkCallback(request, callback)
                 val profile = try { TunnelProfiles.parse(TunnelVault.get(this@NoraTunnelService, id).body) }
                     catch (_: Exception) { throw TunnelFailure(Failure.VAULT) }
-                operate(id, profile)
+                operate(id, profile, NativeSession.takeLogin(id))
             } catch (_: CancellationException) {
                 // User disconnect and revoke suppress retries.
             } catch (e: TunnelFailure) { failure = e.issue }
@@ -187,29 +202,31 @@ internal class NoraTunnelService : VpnService() {
         getSystemService(NotificationManager::class.java)!!.notify(5471, notification(spec.kind.label + " · " + label))
     }
 
-    private suspend fun operate(id: String, spec: TunnelSpec) {
+    private suspend fun operate(id: String, spec: TunnelSpec, login: OpenInput?) {
         var attempts = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             val engine: AndroidEngine = when (spec) {
                 is WireSpec -> WireEngine(this, spec)
                 is SshSpec -> SshEngine(this, spec)
-                is OpenSpec -> OpenEngine(this, spec)
+                is OpenSpec -> OpenEngine(openSession, spec, login)
             }
             val reason = try {
+                var baseline = emptySet<Network>()
                 withTimeout(40_000) {
                     while (physical.isEmpty()) delay(300)
+                    baseline = physical.toSet()
                     engine.start()
                 }
-                var baseline = physical.toSet()
+
                 var waiting = SystemClock.elapsedRealtime()
                 var connectedSince = 0L
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val now = SystemClock.elapsedRealtime()
                     val networks = physical.toSet()
-                    if (networks != baseline && spec !is OpenSpec) {
-                        // SSH TCP sessions cannot migrate. Recreate WireGuard after handover and recheck all peers.
+                    if (networks != baseline) {
+                        // Restart each embedded transport with fresh socket protection after handover.
                         throw TunnelFailure(Failure.NETWORK)
                     }
                     baseline = networks
@@ -245,8 +262,6 @@ internal class NoraTunnelService : VpnService() {
                 }
             }
             currentCoroutineContext().ensureActive()
-            // The OpenVPN client owns network reconnection. A terminal stop there must stay stopped.
-            if (spec is OpenSpec) throw TunnelFailure(reason)
             val wait = Recovery.delayMs(reason, attempts++, false) ?: throw TunnelFailure(reason)
             show(id, spec, Stage.RECOVERING, reason)
             delay(wait)

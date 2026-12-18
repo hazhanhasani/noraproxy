@@ -6,9 +6,10 @@ import time
 nonce = Path(sys.argv[1]).read_bytes()
 assert len(nonce) == 32
 second = (b"B" if nonce.startswith(b"A") else b"A") + nonce[1:]
-expected = iter((nonce, second))
+suffix = (b"1" if nonce[2:3] == b"0" else b"0") + nonce[3:]
+expected = iter((nonce, second, b"CA" + suffix, b"DA" + suffix))
 nonce = next(expected)
-deadline = time.monotonic() + 30
+deadline = time.monotonic() + 65
 discarded = 0
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
     # Receive and send only via the disposable host OpenVPN interface. Binding

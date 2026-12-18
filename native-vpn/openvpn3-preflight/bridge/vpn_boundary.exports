@@ -1,4 +1,5 @@
 {
-    global: Java_nora_bridgeqa_BridgeProbe_stopLocal; Java_nora_bridgeqa_BridgeProbe_verifyBoundary; Java_nora_bridgeqa_BridgeProbe_verifyLocal;
+    global: Java_nora_bridgeqa_BridgeProbe_probePayload;
+        Java_nora_bridgeqa_BridgeProbe_stopLocal; Java_nora_bridgeqa_BridgeProbe_verifyBoundary; Java_nora_bridgeqa_BridgeProbe_verifyLocal;
     local: *;
 };

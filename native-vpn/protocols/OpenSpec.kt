@@ -4,7 +4,10 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /** A deliberately restricted client dialect. Never pass an arbitrary file, script or plugin to a VPN engine. */
-internal class OpenSpec private constructor(text: String, val advisory: Set<String>) :
+internal class OpenSpec private constructor(
+    text: String, val advisory: Set<String>, val config: String, val hasCertificate: Boolean,
+    val promptLogin: Boolean, val promptKey: Boolean, val username: String?, val password: String?
+) :
     TunnelSpec(TunnelKind.OPENVPN, text) {
     companion object {
         private val transport = setOf("tcp", "tcp-client", "tcp4", "tcp4-client", "tcp6", "tcp6-client", "udp", "udp4", "udp6")
@@ -39,6 +42,10 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
         fun parse(text: String): OpenSpec {
             val seen = mutableSetOf<String>()
             val advisory = mutableSetOf<String>()
+            val config = StringBuilder()
+            var username: String? = null
+            var password: String? = null
+            var promptKey = false
             val lines = text.lines()
             var index = 0
             while (index < lines.size) {
@@ -56,6 +63,16 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     }
                     checkProfile(index++ < lines.size && body.isNotEmpty(), error)
                     pem(name, body)
+                    if (name == "auth-user-pass") {
+                        username = body[0]
+                        password = body[1]
+                        config.appendLine("auth-user-pass")
+                    } else {
+                        if (name == "key") promptKey = body.any { "ENCRYPTED" in it }
+                        config.appendLine("<$name>")
+                        body.forEach { config.appendLine(it) }
+                        config.appendLine("</$name>")
+                    }
                     continue
                 }
                 val tokens = line.split(Regex("[ \t]+")).takeWhile { !it.startsWith('#') && !it.startsWith(';') }
@@ -69,8 +86,8 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                 when (name) {
                     in flags -> {
                         checkProfile(args.isEmpty(), error)
-                        // The companion owns persistence and credentials, and discards these two options.
-                        if (name == "persist-key" || name == "auth-nocache") advisory += name
+                        // The app recreates the tunnel and credentials for each attempt.
+                        if (name in setOf("persist-key", "persist-tun", "auth-nocache")) advisory += name
                     }
                     "dev" -> checkProfile(value == "tun", error)
                     "remote" -> {
@@ -110,6 +127,7 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
                     in numbers -> checkProfile(value.toInt() >= 0, error)
                     else -> throw ProfileError(error)
                 }
+                if (name !in advisory) config.appendLine(tokens.joinToString(" "))
             }
             val clientMode = "client" in seen || ("pull" in seen && "tls-client" in seen)
             checkProfile(clientMode && seen.containsAll(listOf("remote", "ca", "dev", "remote-cert-tls")),
@@ -117,7 +135,19 @@ internal class OpenSpec private constructor(text: String, val advisory: Set<Stri
             checkProfile(("cert" in seen) == ("key" in seen) && ("cert" in seen || "auth-user-pass" in seen),
                 "گواهی و کلید کاربر یا auth-user-pass لازم است")
             checkProfile(seen.count { it in listOf("tls-auth", "tls-crypt", "tls-crypt-v2") } <= 1, "چند روش ناسازگار TLS وارد شده است")
-            return OpenSpec(text, advisory)
+            return OpenSpec(text, advisory, config.toString(), "cert" in seen,
+                "auth-user-pass" in seen && username == null, promptKey, username, password)
         }
     }
+}
+
+
+/** Typed at confirmation time only. Never serialize this into an intent, a Bundle or the vault. */
+internal class OpenInput(
+    private val profile: OpenSpec, val username: String, val password: String, val keyPassword: String
+) {
+    fun matches(spec: OpenSpec) = spec.text == profile.text &&
+        (!spec.promptLogin || (username.isNotBlank() && password.isNotEmpty())) &&
+        (!spec.promptKey || keyPassword.isNotEmpty()) &&
+        listOf(username, password, keyPassword).all { it.length <= 1024 && it.none(Char::isISOControl) }
 }

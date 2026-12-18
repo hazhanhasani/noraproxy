@@ -7,7 +7,7 @@ internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     AUTH("نام کاربری، رمز عبور یا کلید پذیرفته نشد"),
     HOST("اثر انگشت SSH با سرور مطابقت ندارد"),
     FORWARD("انتقال پورت در دسترس نیست"),
-    OPENVPN("نسخه معتبر OpenVPN for Android از F-Droid لازم است"),
+    OPENVPN("راه‌اندازی OpenVPN داخلی ممکن نشد. تنظیمات مسیر، DNS و گواهی را بررسی کنید"),
     TLS("گواهی یا تنظیمات TLS پذیرفته نشد"),
     NETWORK("ارتباط شبکه قطع شد", true),
     DNS("پاسخی از DNS دریافت نشد", true),
