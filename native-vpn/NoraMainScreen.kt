@@ -1726,7 +1726,7 @@ fun MainScreen(
                             }
                             NoraSettingsPage.Update -> {
                                 item {
-                                    NoraUpdateCard(updateState, onAction = {
+                                    NoraUpdateCard(updateState, onBetaChange = updater::setBetaEnabled, onAction = {
                                         if (updateState.downloaded) updater.install()
                                         else if (updateState.available) updater.download()
                                         else updater.check()

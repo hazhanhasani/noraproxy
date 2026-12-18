@@ -31,6 +31,49 @@ class NoraReleasePolicyTest {
         assertTrue(search("dns"))
     }
 
+    @Test fun betaOptInOnlyRanksCanonicalNewerReleaseTags() {
+        val tags = listOf(
+            NoraReleasePolicy.ReleaseTag("v0.4.0-beta.2", true),
+            NoraReleasePolicy.ReleaseTag("v0.4.0-beta.10", true),
+            NoraReleasePolicy.ReleaseTag("v0.3.2", false),
+            NoraReleasePolicy.ReleaseTag("v0.3.1", false),
+            NoraReleasePolicy.ReleaseTag("v0.3.0", false),
+            NoraReleasePolicy.ReleaseTag("v0.3.3-beta.1", false),
+            NoraReleasePolicy.ReleaseTag("v1.0.0", true),
+            NoraReleasePolicy.ReleaseTag("v2.0.0", false, draft = true),
+            NoraReleasePolicy.ReleaseTag("v0.5.0-beta.0", true),
+            NoraReleasePolicy.ReleaseTag("v0.5.0-beta.01", true),
+            NoraReleasePolicy.ReleaseTag("v00.5.0", false),
+            NoraReleasePolicy.ReleaseTag("0.5.0", false),
+            NoraReleasePolicy.ReleaseTag("windows-v1.2.3", false),
+            NoraReleasePolicy.ReleaseTag("v1.0.0-dev", true),
+            NoraReleasePolicy.ReleaseTag("v1.0.0-rc.1", true),
+            NoraReleasePolicy.ReleaseTag("v1.0.0-beta.9999999999999999", true),
+        )
+        fun ranked(beta: Boolean) = NoraReleasePolicy.updateTags(tags, "0.3.1", beta).map { it.tag }
+        assertEquals(listOf("v0.3.2"), ranked(false))
+        assertEquals(listOf("v0.4.0-beta.10", "v0.4.0-beta.2", "v0.3.2"), ranked(true))
+        assertEquals(listOf("NoraLite-0.4.0-beta.2-arm64-v8a.apk", "NoraProxy-0.4.0-beta.2.apk"),
+            NoraReleasePolicy.packageNames("0.4.0-beta.2", listOf("arm64-v8a")))
+    }
+
+    @Test fun stableSiblingBeatsBetaAndSwitchingOffDoesNotDowngrade() {
+        val tags = listOf(
+            NoraReleasePolicy.ReleaseTag("v0.4.0-beta.2", true),
+            NoraReleasePolicy.ReleaseTag("v0.4.0-beta.1", true),
+            NoraReleasePolicy.ReleaseTag("v0.4.0", false),
+            NoraReleasePolicy.ReleaseTag("v0.3.9", false),
+        )
+        fun names(installed: String, beta: Boolean) =
+            NoraReleasePolicy.updateTags(tags, installed, beta).map { it.tag }
+        assertEquals(listOf("v0.4.0"), names("0.4.0-beta.1", false))
+        assertEquals(listOf("v0.4.0", "v0.4.0-beta.2"), names("0.4.0-beta.1", true))
+        assertEquals(emptyList<String>(), names("0.4.0", true))
+        assertEquals(emptyList<String>(), names("0.5.0-beta.1", false))
+        assertEquals(emptyList<String>(), names("not-a-version", true))
+        assertEquals(listOf("v0.4.0", "v0.4.0-beta.2", "v0.4.0-beta.1"), names("0.4.0-dev", true))
+    }
+
     @Test fun preferNativeButRetainLegacyFallback() {
         val full = "NoraProxy-0.2.44.apk"
         for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")) {

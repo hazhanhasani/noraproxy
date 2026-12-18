@@ -5,6 +5,35 @@ internal object NoraReleasePolicy {
     private val supported = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
     private val versionPattern = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})(-dev)?$""")
 
+    data class ReleaseTag(val tag: String, val prerelease: Boolean, val draft: Boolean = false)
+
+    private val updatePattern = Regex(
+        """^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:(-dev)|-beta\.([1-9][0-9]{0,8}))?$"""
+    )
+    private data class UpdateVersion(val core: Int, val precedence: Int) : Comparable<UpdateVersion> {
+        val beta get() = precedence in 1 until Int.MAX_VALUE
+        override fun compareTo(other: UpdateVersion): Int =
+            compareValuesBy(this, other, { it.core }, { it.precedence })
+    }
+
+    private fun updateVersion(version: String): UpdateVersion? {
+        val parts = updatePattern.matchEntire(version)?.groupValues ?: return null
+        return UpdateVersion(
+            parts[1].toInt() * 1_000_000 + parts[2].toInt() * 1_000 + parts[3].toInt(),
+            parts[5].toIntOrNull() ?: if (parts[4].isEmpty()) Int.MAX_VALUE else 0
+        )
+    }
+
+    fun updateTags(releases: List<ReleaseTag>, installed: String, betaEnabled: Boolean): List<ReleaseTag> {
+        val current = updateVersion(installed) ?: return emptyList()
+        return releases.mapNotNull { item ->
+            if (item.draft || (!betaEnabled && item.prerelease) || !item.tag.startsWith("v")) return@mapNotNull null
+            val version = updateVersion(item.tag.removePrefix("v")) ?: return@mapNotNull null
+            if (version.precedence == 0 || version.beta != item.prerelease || version <= current) return@mapNotNull null
+            item to version
+        }.sortedByDescending { it.second }.map { it.first }
+    }
+
     private fun order(version: String): Long? {
         val fields = versionPattern.matchEntire(version)?.groupValues ?: return null
         return (fields[1].toLong() * 1_000_000 + fields[2].toLong() * 1_000 +
