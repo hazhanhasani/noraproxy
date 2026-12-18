@@ -33,7 +33,6 @@ dependencies {
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
-                <data android:mimeType="application/x-openvpn-profile" />
                 <data android:mimeType="application/x-wireguard-profile" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/octet-stream" />
@@ -41,7 +40,6 @@ dependencies {
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/x-openvpn-profile" />
                 <data android:mimeType="application/x-wireguard-profile" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>""")
