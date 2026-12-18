@@ -156,5 +156,49 @@
     }
   }
 
+  function isNewerVersion(a, b) {
+    return a.some((part, index) => part > b[index] && a.slice(0, index).every((p, i) => p === b[i]));
+  }
+
+  async function loadWindowsStable() {
+    const installer = document.getElementById("windows-installer");
+    if (!installer) return;
+    let releases;
+    try {
+      const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=50", {
+        headers: { "Accept": "application/vnd.github+json" },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (!response.ok) return;
+      releases = await response.json();
+    } catch (_) {
+      return; // Keep the explicitly labeled preview links as fallback.
+    }
+    if (!Array.isArray(releases)) return;
+    let stable = null;
+    for (const release of releases) {
+      if (release?.draft !== false || release.prerelease !== false) continue;
+      const match = /^windows-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.tag_name);
+      if (!match || !Array.isArray(release.assets)) continue;
+      const parts = match[1].split(".").map(Number);
+      if (!parts.every(Number.isSafeInteger) || (stable && !isNewerVersion(parts, stable.parts))) continue;
+      const name = "NoraProxy-Setup-" + match[1] + "-win-x64.msi";
+      const file = release.assets.find(asset => safeGithubAsset(asset, match[0], name));
+      const checksum = release.assets.find(asset => safeGithubAsset(asset, match[0], name + ".sha256"));
+      if (!file || !checksum || checksum.size > 4096) continue;
+      stable = { file, checksum, tag: match[0], version: match[1], parts };
+    }
+    if (!stable) return;
+    document.getElementById("windows-kicker").textContent = "نسخهٔ عمومی پایدار ویندوز";
+    document.getElementById("windows-release-detail").textContent = "نسخهٔ پایدار برای ویندوز ۶۴ بیتی (x64).";
+    document.getElementById("windows-version").textContent = "نسخهٔ پایدار " +
+      stable.version.replace(/\d/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit]).replaceAll(".", "٫");
+    document.getElementById("windows-release-notes").href =
+      "https://github.com/" + repo + "/releases/tag/" + stable.tag;
+    document.getElementById("windows-checksum").href = stable.checksum.browser_download_url;
+    installer.href = stable.file.browser_download_url;
+  }
+
   loadLatestRelease();
+  loadWindowsStable();
 })();

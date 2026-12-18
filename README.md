@@ -5,7 +5,7 @@
 <h1>نوراپروکسی</h1>
 <p>اشتراک خودت، انتخاب سرور و اتصال؛ همه در یک برنامه با رابط فارسی.</p>
 
-<a href="https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk"><img src="assets/readme/download-android.svg" alt="دانلود نسخهٔ رسمی اندروید ۰٫۲٫۴۴" width="174" height="48"></a>
+<a href="https://github.com/hazhanhasani/noraproxy/releases/latest"><img src="assets/readme/download-android.svg" alt="آخرین نسخهٔ رسمی اندروید" width="174" height="48"></a>
 &nbsp;
 <a href="https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۱ برای x64" width="174" height="48"></a>
 
@@ -17,7 +17,7 @@
 
 ## دانلود
 
-- **اندروید · نسخهٔ رسمی ۰٫۲٫۴۴** | برای اندروید ۷ به بالا. اگر نمی‌دونی کدوم فایل مناسب گوشیته، از دکمهٔ بالای صفحه بستهٔ کامل رو بگیر. [بسته‌های کم‌حجم‌تر](https://hazhanhasani.github.io/noraproxy/#download) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/v0.2.44) · [بررسی فایل (SHA‑256)](https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraProxy-0.2.44.apk.sha256)
+- **اندروید · آخرین نسخهٔ رسمی** | برای اندروید ۷ به بالا. اگر نمی‌دونی کدوم فایل مناسب گوشیته، از صفحهٔ انتشار، بستهٔ جامع رو بگیر. [بسته‌های کم‌حجم‌تر](https://hazhanhasani.github.io/noraproxy/#download) · [یادداشت نسخه و فایل SHA‑256](https://github.com/hazhanhasani/noraproxy/releases/latest)
 - **ویندوز · پیش‌نمایش ۰٫۲٫۱** | برای ویندوز ۶۴ بیتی (x64). امکاناتش هنوز با اندروید یکسان نیست و اتصال Xray در این نسخه فعال نیست. نصاب امضای دیجیتال ناشر نداره و ممکنه ویندوز هشدار بده. [راهنمای ویندوز](docs/WINDOWS.md) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.1) · [بررسی فایل (SHA‑256)](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe.sha256)
 
 خود برنامه رایگان و متن‌بازه. لینک اشتراک یا تنظیمات اتصال رو باید از ارائه‌دهندهٔ خودت بگیری.
