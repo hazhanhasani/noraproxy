@@ -7,6 +7,7 @@ on:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
       - "scripts/verify_windows_publisher.ps1"
+      - "scripts/test_windows_openvpn_routed.ps1"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
       - "scripts/test_windows_window_layout.ps1"
@@ -18,6 +19,7 @@ on:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
       - "scripts/verify_windows_publisher.ps1"
+      - "scripts/test_windows_openvpn_routed.ps1"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
       - "scripts/test_windows_window_layout.ps1"
@@ -72,6 +74,21 @@ jobs:
         if: ${{ !cancelled() && steps.native_build.outcome == 'success' }}
         shell: pwsh
         run: "& 'desktop/windows/installer/test_wireguard_windows.ps1'"
+  openvpn-routed-driver:
+    # Separate VM: the WireGuard and null-device jobs exercise different driver states.
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify installed OpenVPN TAP adapter, scoped route, and network cleanup
+        shell: pwsh
+        run: ./scripts/test_windows_openvpn_routed.ps1 -DisposableGitHubRunner -Driver tap-windows6
+
   windows-preview:
     runs-on: windows-latest
     timeout-minutes: 45
