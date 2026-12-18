@@ -36,11 +36,58 @@ function Get-DefaultSnapshot {
         ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.DestinationPrefix, $_.InterfaceIndex, $_.NextHop, $_.RouteMetric } |
         Sort-Object)
 }
-function Get-UnderlayDns {
-    $index = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -ne $adapterName } | ForEach-Object ifIndex)
-    @(Get-DnsClientServerAddress | Where-Object { $_.InterfaceIndex -in $index } |
-        ForEach-Object { '{0}|{1}|{2}' -f $_.InterfaceIndex, $_.AddressFamily, ($_.ServerAddresses -join ',') } |
-        Sort-Object)
+function Get-UnderlayAnchors {
+    $defaultInterfaces = @(Get-NetRoute -PolicyStore ActiveStore | Where-Object {
+        $_.DestinationPrefix -in @('0.0.0.0/0', '::/0')
+    } | ForEach-Object InterfaceIndex)
+    # Physical adapters plus default-route owners at baseline. Hosted runners may
+    # expose their actual uplink virtually; MSI-created TAP adapters are not anchors.
+    $initial = @(Get-NetAdapter -IncludeHidden | Where-Object {
+        $_.Status -eq 'Up' -and ($_.HardwareInterface -or $_.ifIndex -in $defaultInterfaces)
+    } | ForEach-Object {
+        [pscustomobject]@{ Guid = [Guid]$_.InterfaceGuid; Index = [int]$_.ifIndex }
+    })
+    if (!$initial.Count -or @($initial.Guid | Sort-Object -Unique).Count -ne $initial.Count -or
+        @($initial | Where-Object Guid -eq ([Guid]::Empty)).Count) {
+        throw 'Could not establish unambiguous physical/default-route adapter identities on this runner.'
+    }
+    return $initial
+}
+function Get-UnderlayDns($Anchors) {
+    $adapters = @(Get-NetAdapter -IncludeHidden)
+    $dnsRows = @(Get-DnsClientServerAddress)
+    for ($slot = 0; $slot -lt $Anchors.Count; $slot++) {
+        $anchor = $Anchors[$slot]
+        $same = @($adapters | Where-Object { [Guid]$_.InterfaceGuid -eq $anchor.Guid })
+        if ($same.Count -ne 1 -or $same[0].Status -ne 'Up' -or $same[0].ifIndex -ne $anchor.Index) {
+            throw "Anchored underlay adapter $($slot + 1) changed identity, index or link state."
+        }
+        foreach ($family in @('IPv4','IPv6')) {
+            $familyId = if ($family -eq 'IPv4') { '2' } else { '23' }
+            $match = @($dnsRows | Where-Object {
+                $_.InterfaceIndex -eq $anchor.Index -and [string]$_.AddressFamily -in @($family,$familyId)
+            })
+            if ($match.Count -gt 1) { throw "Ambiguous $family DNS state on anchored underlay adapter $($slot + 1)." }
+            # No configured servers and an empty adapter-family record are equivalent.
+            $servers = if ($match.Count) { $match[0].ServerAddresses -join ',' } else { '' }
+            [pscustomobject]@{ Slot = $slot + 1; Family = $family; Ordered = [string]$servers }
+        }
+    }
+}
+function Assert-UnderlayDns($Before, $After, [string] $Phase) {
+    $changes = [Collections.Generic.List[string]]::new()
+    if ($Before.Count -ne $After.Count) { throw "Underlay DNS adapter/family count changed $Phase." }
+    for ($i = 0; $i -lt $Before.Count; $i++) {
+        if ($Before[$i].Slot -ne $After[$i].Slot -or $Before[$i].Family -cne $After[$i].Family) {
+            throw "Underlay DNS snapshot identity order changed $Phase."
+        }
+        if ($Before[$i].Ordered -cne $After[$i].Ordered) {
+            $oldCount = if ($Before[$i].Ordered.Length) { ($Before[$i].Ordered -split ',').Count } else { 0 }
+            $newCount = if ($After[$i].Ordered.Length) { ($After[$i].Ordered -split ',').Count } else { 0 }
+            $changes.Add("adapter #$($Before[$i].Slot) $($Before[$i].Family) ($oldCount to $newCount servers)")
+        }
+    }
+    if ($changes.Count) { throw ("Anchored underlay DNS changed " + $Phase + ": " + ($changes -join '; ') + '.') }
 }
 function Assert-Snapshot([string[]] $Before, [string[]] $After, [string] $What) {
     if (($Before -join "`n") -cne ($After -join "`n")) { throw "$What changed unexpectedly." }
@@ -215,10 +262,19 @@ function Wait-OwnedRoute([Guid] $Adapter, $Client) {
         $found = @(Get-NetAdapter -IncludeHidden | Where-Object { [Guid]$_.InterfaceGuid -eq $Adapter })
         $routes = @(Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix $testRoute -ErrorAction SilentlyContinue)
         if ($found.Count -eq 1 -and $found[0].Name -ceq $adapterName -and
-            $routes.Count -eq 1 -and $routes[0].InterfaceIndex -eq $found[0].ifIndex) { return }
+            $routes.Count -eq 1 -and $routes[0].InterfaceIndex -eq $found[0].ifIndex) {
+            $index = $found[0].ifIndex
+            $address = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -IPAddress '198.18.216.2' -ErrorAction SilentlyContinue)
+            if ($address.Count -eq 1 -and $address[0].AddressState -eq 'Preferred') {
+                $dhcp = (Get-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4).Dhcp
+                $state = if ([string]$dhcp -in @('Enabled','Disabled')) { $dhcp } else { 'unconfirmed' }
+                Write-Host "Owned TAP/DCO adapter IPv4 address is ready (DHCP=$state)."
+                return
+            }
+        }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $until)
-    throw 'The test /32 route was not owned exclusively by the fixture adapter.'
+    throw 'The fixture adapter did not own both the test /32 route and its preferred IPv4 address.'
 }
 
 # Refuse images on which a vendor MSI, driver or test route might belong to someone else.
@@ -236,7 +292,9 @@ if ($existingProducts.Count) { throw 'The image already has an OpenVPN product.'
 
 [void](New-Item -ItemType Directory -Path $fixture)
 $defaults = @(Get-DefaultSnapshot)
-$dns = @(Get-UnderlayDns)
+$underlay = @(Get-UnderlayAnchors)
+$dns = @(Get-UnderlayDns $underlay)
+Write-Host "Anchored $($underlay.Count) underlay adapter(s) by GUID before MSI installation."
 $installer = $null; $product = $null; $installAttempted = $false
 $owned = $null; $adapterAttempted = $false; $peer = $null; $client = $null; $primary = $null
 $cleanupErrors = [Collections.Generic.List[string]]::new()
@@ -323,7 +381,7 @@ try {
     $client = Start-OpenVpn $clientConfig -Role client -ObserveOutput
     Wait-OwnedRoute $owned $client
     Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes during the fixture'
-    Assert-Snapshot $dns @(Get-UnderlayDns) 'Underlay DNS during the fixture'
+    Assert-UnderlayDns $dns @(Get-UnderlayDns $underlay) 'during the fixture'
     Write-Host "OpenVPN $Driver initialized with real loopback mutual TLS and its owned IPv4 /32 route."
 } catch {
     $primary = $_
@@ -353,7 +411,7 @@ try {
         if (Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -ceq $adapterName }) { throw 'Owned adapter remains after fixture shutdown.' }
         if (Get-DriverPackages) { throw 'An OpenVPN driver package remains staged after MSI uninstall.' }
         Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes after fixture cleanup'
-        Assert-Snapshot $dns @(Get-UnderlayDns) 'Underlay DNS after fixture cleanup'
+        Assert-UnderlayDns $dns @(Get-UnderlayDns $underlay) 'after fixture cleanup'
     } catch { $cleanupErrors.Add($_.Exception.Message) }
     try { Remove-Item -LiteralPath $fixture -Recurse -Force } catch { $cleanupErrors.Add('Could not remove the isolated fixture directory.') }
 }
