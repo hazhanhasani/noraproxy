@@ -82,7 +82,6 @@ def connect(kind):
         "اثر انگشت SSH با سرور": "host-key", "کلید پذیرفته نشد": "auth",
         "زمان تأیید اتصال تمام شد": "timeout", "ارتباط شبکه قطع شد": "network",
         "سوکت SSH": "protect", "سرور SSH در دسترس": "transport",
-        "راه‌اندازی OpenVPN داخلی": "embedded", "گواهی یا تنظیمات TLS": "certificate",
         "قطع اتصال تأیید نشد": "stop", "ارتباط تونل قطع شد": "session",
         "مذاکرهٔ SSH": "handshake", "الگوریتم‌های امن SSH": "crypto",
     }
@@ -90,10 +89,6 @@ def connect(kind):
     while time.monotonic() < deadline:
         labels = screen(include_system=True)
         handle_consent()
-        # The app requires authenticated inbound tunnel data before reporting online.
-        # Probe only after Android installed the fixture-specific TUN host route.
-        if kind == "OpenVPN" and has_fixture_route():
-            adb("shell", "ping", "-c", "1", "-W", "3", "198.18.96.1")
         for label, bounds in labels:
             if label == "سرویس روشن است" or label == "قطع اتصال NoraProxy":
                 return
@@ -166,29 +161,6 @@ def wireguard():
         tool("sudo", "ip", "link", "delete", name)
 
 
-def has_fixture_route():
-    routes = adb("shell", "ip", "route", "show", "table", "all")
-    return bool(re.search(r"^198\.18\.96\.1(?:/32)? dev tun\d+\b", routes, re.M))
-
-
-def openvpn():
-    from nora_openvpn_peer import local_server
-    assert "package:de.blinkt.openvpn" not in adb("shell", "pm", "list", "packages"), "Unexpected companion"
-    with local_server() as profile:
-        prepare(profile, "OpenVPN")
-        for _ in range(2):
-            connect("OpenVPN")
-            assert has_fixture_route(), "OpenVPN route was not installed"
-            adb("shell", "ping", "-c", "1", "-W", "4", "198.18.96.1")
-            disconnect()
-            for _ in range(20):
-                if not has_fixture_route():
-                    break
-                time.sleep(.25)
-            assert not has_fixture_route(), "OpenVPN route was not removed"
-        print("Nora embedded OpenVPN, two authenticated UDP sessions, data and teardown passed.")
-
-
 adb("shell", "wm", "size", "1080x2340")
 adb("shell", "wm", "density", "420")
 adb("shell", "svc", "wifi", "disable")
@@ -196,7 +168,7 @@ adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
 adb("shell", "svc", "data", "enable")
 time.sleep(6)
 failures = []
-for case in (ssh, wireguard, openvpn):
+for case in (ssh, wireguard):
     try:
         case()
     except Exception as error:

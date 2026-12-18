@@ -17,6 +17,10 @@ on:
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
+      - "scripts/nora_paused_release.py"
+      - "scripts/nora_signed_pause_ui.py"
+      - "tests/test_nora_paused_release.py"
+      - "release-notes/v0.3.2.fa.txt"
       - "tests/test_nora_physical_release_gate.py"
       - "scripts/post_telegram_release.sh"
       - "release-notes/**"
@@ -40,6 +44,10 @@ on:
       - "scripts/nora_emulator_tunnels.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
+      - "scripts/nora_paused_release.py"
+      - "scripts/nora_signed_pause_ui.py"
+      - "tests/test_nora_paused_release.py"
+      - "release-notes/v0.3.2.fa.txt"
       - "tests/test_nora_physical_release_gate.py"
       - "scripts/post_telegram_release.sh"
       - "tests/test_telegram_release.py"
@@ -53,12 +61,12 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Publish stable after CI and physical OpenVPN status checks (build-only by default)'
+        description: 'Publish Android stable only after exact signed acceptance (build-only by default)'
         required: false
         default: false
         type: boolean
       physical_openvpn_status:
-        description: 'On this exact build: import a real profile, connect and verify traffic on a phone'
+        description: 'This build requires explicit not_applicable_paused and signed pause proof; do not report a physical pass'
         required: true
         type: choice
         default: unverified
@@ -66,8 +74,9 @@ on:
           - unverified
           - passed
           - failed
+          - not_applicable_paused
       approve_unverified_openvpn:
-        description: 'Owner explicitly authorizes stable with physical OpenVPN unverified; never overrides failed'
+        description: 'Legacy acknowledgement; keep disabled for this release. This never waives failed checks.'
         required: false
         type: boolean
         default: false
@@ -201,25 +210,22 @@ jobs:
           mkdir -p upstream/V2rayNG/app/libs
           cp -r upstream/libs/. upstream/V2rayNG/app/libs/
 
-      - name: Resolve upstream Xray AAR release version
+      - name: Select pinned upstream Xray AAR
         id: xray
-        working-directory: upstream/AndroidLibXrayLite
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --tags --force origin
-          TAG="$(git describe --tags --abbrev=0)"
-          test -n "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=v26.12.11" >> "$GITHUB_OUTPUT"
+          echo "sha256=228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20" >> "$GITHUB_OUTPUT"
 
-      - name: Restore original libv2ray AAR cache
+      - name: Restore pinned libv2ray AAR cache
         id: aar
         uses: actions/cache@v4
         with:
           path: upstream/V2rayNG/app/libs/libv2ray.aar
-          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}
+          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}-${{ steps.xray.outputs.sha256 }}
 
-      - name: Download upstream native Xray library
+      - name: Download pinned native Xray library
         if: steps.aar.outputs.cache-hit != 'true'
         env:
           TAG: ${{ steps.xray.outputs.tag }}
@@ -232,14 +238,15 @@ jobs:
             "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar" \
             -o "$DEST" || gh release download "$TAG" -R 2dust/AndroidLibXrayLite \
             -p libv2ray.aar -D upstream/V2rayNG/app/libs --clobber
-          python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          p=Path("upstream/V2rayNG/app/libs/libv2ray.aar")
-          assert p.stat().st_size>1_000_000
-          with ZipFile(p) as z:
-              assert z.testzip() is None
-          PY
+
+      - name: Verify native Xray library on cache hit or download
+        env:
+          EXPECTED_SHA256: ${{ steps.xray.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_nora_xray_artifact.py -v
+          python3 scripts/verify_xray_artifact.py upstream/V2rayNG/app/libs/libv2ray.aar "$EXPECTED_SHA256"
 
       - name: Install only this run's embedded OpenVPN libraries and notices
         uses: actions/download-artifact@v4
@@ -279,8 +286,10 @@ jobs:
           PY
           echo "Android package version derived directly from signed build inputs."
 
-      - name: Test shared version policy
-        run: python3 -m unittest discover -s tests -p test_nora_release_version.py
+      - name: Test shared version policy and exact paused-scope proof
+        run: |
+          python3 -m unittest discover -s tests -p test_nora_release_version.py
+          python3 -m unittest discover -s tests -p test_nora_paused_release.py
 
       - name: Validate NoraProxy label and crash-safe resource overlay
         shell: bash
@@ -564,7 +573,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && inputs.publish_release != true
         run: |
           echo "Signed test build only. No public release or Telegram post requested." >> "$GITHUB_STEP_SUMMARY"
-          echo "Only an explicit stable dispatch with an accurate physical OpenVPN status can publish." >> "$GITHUB_STEP_SUMMARY"
+          echo "Only an explicit paused-scope stable dispatch with exact signed acceptance can publish." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete signing keystore from runner
         if: always()
@@ -654,9 +663,12 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/android-signed-upgrade.yml
+    with:
+      verify_paused_transport: true
+      candidate_version: ${{ needs.build-native-vpn.outputs.version }}
 
-  # Publish only the exact artifact that passed the in-place signed upgrade
-  # in this run. A documented physical OpenVPN failure is never overridden.
+  # This is scoped to an intentionally unavailable transport, not a physical success
+  # or permission to waive any negative evidence. Require the exact signed proof of that scope.
   publish-release:
     needs: [build-native-vpn, signed-upgrade]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
@@ -674,6 +686,10 @@ jobs:
         with:
           name: NoraProxy-Signed-Release-${{ needs.build-native-vpn.outputs.version }}
           path: signed
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Android-Pause-Proof
+          path: acceptance
       - name: Publish new signed release for in-app updates
         id: publish_release
         env:
@@ -705,27 +721,25 @@ jobs:
 
           NOTES="release-notes/$NORA_TAG.fa.txt"
           test -s "$NOTES"
-          RELEASE_NOTES="$(mktemp)"
-          trap 'rm -f -- "$RELEASE_NOTES"' EXIT
-          python3 scripts/nora_physical_release_gate.py \
-            --status "$PHYSICAL_OPENVPN_STATUS" --acknowledged "$APPROVE_UNVERIFIED_OPENVPN" \
-            --notes "$NOTES" --output "$RELEASE_NOTES"
-          if [[ "$PHYSICAL_OPENVPN_STATUS" == 'unverified' ]]; then
-            echo 'Physical OpenVPN is unverified; stable was explicitly approved with a release-note caveat. Telegram is deferred.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 scripts/nora_paused_release.py verify \
+            --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --version "$NORA_VERSION" \
+            --apk-dir signed --proof acceptance/paused-android-proof.json \
+            --scope "$PHYSICAL_OPENVPN_STATUS" --acknowledge "$APPROVE_UNVERIFIED_OPENVPN" \
+            --source native-vpn/protocols/TunnelProfiles.kt --notes "$NOTES"
+          echo "Exact signed pause, in-place upgrade and enabled local tunnel checks passed; no physical success was asserted." >> "$GITHUB_STEP_SUMMARY"
           gh release create "$NORA_TAG" \
             "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NoraProxy $NORA_VERSION" \
-            --notes-file "$RELEASE_NOTES" \
+            --notes-file "$NOTES" \
             --latest
           echo "New signed release $NORA_TAG is now available to the Android updater."
           echo "published_tag=$NORA_TAG" >> "$GITHUB_OUTPUT"
 
   telegram:
     needs: publish-release
-    if: needs.publish-release.outputs.published_tag != '' && inputs.physical_openvpn_status == 'passed'
+    if: needs.publish-release.outputs.published_tag != '' && inputs.physical_openvpn_status == 'not_applicable_paused'
     permissions:
       contents: write
     uses: ./.github/workflows/telegram-release.yml

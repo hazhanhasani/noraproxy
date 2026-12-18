@@ -153,6 +153,15 @@ class NativeTunnelTest {
         }
     }
 
+    @Test fun pausedNativeTransportIsHiddenWithoutChangingItsStoredIdentity() {
+        assertFalse(TunnelKind.OPENVPN.available)
+        assertTrue(TunnelKind.valueOf("OPENVPN") == TunnelKind.OPENVPN)
+        assertTrue(TunnelKind.SSH.available && TunnelKind.WIREGUARD.available)
+        assertFalse(TunnelKind.showReleaseLine("قدیمی: OpenVPN و WireGuard"))
+        assertFalse(TunnelKind.showReleaseLine("embedded openvpn diagnostic"))
+        assertTrue(TunnelKind.showReleaseLine("گزارش اتصال Xray، WireGuard و SSH"))
+    }
+
     @Test fun realPemAndUnsupportedOpenVpnOptions() {
         val store = KeyStore.getInstance(KeyStore.getDefaultType())
         java.io.File(System.getProperty("java.home"), "lib/security/cacerts").inputStream().use { store.load(it, null) }

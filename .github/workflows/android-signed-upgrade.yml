@@ -2,6 +2,15 @@ name: Android signed upgrade
 
 on:
   workflow_call:
+    inputs:
+      verify_paused_transport:
+        required: false
+        default: false
+        type: boolean
+      candidate_version:
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - ".github/workflows/android-signed-upgrade.yml"
@@ -14,7 +23,7 @@ jobs:
   signed-upgrade:
     name: Verify the signed stable-to-candidate Android upgrade
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 34
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
@@ -35,6 +44,9 @@ jobs:
           [[ "$run" =~ ^[0-9]+$ ]]
           echo "Checking signed packages from run $run"
           echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -43,13 +55,30 @@ jobs:
           path: candidate
           merge-multiple: true
       - name: Fetch and verify the previous public x86_64 package
+        env:
+          VERIFY_PAUSE: ${{ inputs.verify_paused_transport }}
         run: |
           set -euo pipefail
+          previous='v0.2.44'
+          sha='422466e490fe5348a7181a6eca6c6ceb4ce8a4aafe27002057e30153f66cfde3'
+          if [[ "$VERIFY_PAUSE" == 'true' ]]; then
+            previous='v0.3.1'
+            sha='edc3fbbe896a06e337cf6d878a0cad9c69a73055f9c1a274f2f44fcd0cf7ca0a'
+          fi
           curl --retry 3 --fail --location --max-time 120 \
-            https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/NoraLite-0.2.44-x86_64.apk -o previous.apk
-          echo '422466e490fe5348a7181a6eca6c6ceb4ce8a4aafe27002057e30153f66cfde3  previous.apk' | sha256sum --check
+            "https://github.com/hazhanhasani/noraproxy/releases/download/$previous/NoraLite-${previous#v}-x86_64.apk" -o previous.apk
+          printf '%s  previous.apk\n' "$sha" | sha256sum --check
           (cd candidate && sha256sum --check ./*.apk.sha256)
+      - name: Install disposable local peer test tools
+        if: inputs.verify_paused_transport == true
+        run: |
+          python3 -m pip install --disable-pip-version-check paramiko==5.1.0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wireguard-tools
       - name: Upgrade Lite to universal and back to the standalone ABI package without uninstalling
+        env:
+          VERIFY_PAUSE: ${{ inputs.verify_paused_transport }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -58,7 +87,16 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager --install emulator platform-tools "$image"
+          # Retain this exact image and fail if it cannot be installed; retry transfers, never assertions.
+          installed=false
+          for attempt in 1 2 3; do
+            if sdkmanager --install emulator platform-tools "$image"; then
+              installed=true
+              break
+            fi
+            sleep "$((attempt * 4))"
+          done
+          test "$installed" = true
           echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
           printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
           emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -72,8 +110,11 @@ jobs:
           adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fxq 1
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable
+          adb shell wm size 1080x2340
+          adb shell wm density 420
           adb install --no-incremental previous.apk
           inspect_package() {
             adb shell dumpsys package app.noraproxy > "$RUNNER_TEMP/package"
@@ -88,6 +129,11 @@ jobs:
           }
           launch_app
           old=$(inspect_package)
+          if [[ "$VERIFY_PAUSE" == 'true' ]]; then
+            test "$old" -eq 4000251
+            adb shell pm grant app.noraproxy android.permission.POST_NOTIFICATIONS
+            python3 -u scripts/nora_signed_pause_ui.py seed
+          fi
           first=$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")
           for apk in candidate/NoraProxy-*.apk candidate/NoraLite-*-x86_64.apk; do
             adb install --no-incremental -r "$apk"
@@ -95,5 +141,22 @@ jobs:
             test "$now" -gt "$old"
             test "$first" = "$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")"
             launch_app
+            if [[ "$VERIFY_PAUSE" == 'true' ]]; then
+              python3 -u scripts/nora_signed_pause_ui.py verify
+            fi
             echo "In-place upgrade from $old to $now verified: $(basename "$apk")"
           done
+          if [[ "$VERIFY_PAUSE" == 'true' ]]; then
+            # This suite only contacts the runner's isolated synthetic peers. It never uses the disabled format.
+            python3 -u scripts/nora_emulator_tunnels.py "candidate/NoraLite-$CANDIDATE_VERSION-x86_64.apk"
+            python3 scripts/nora_paused_release.py record \
+              --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --version "$CANDIDATE_VERSION" \
+              --apk-dir candidate --proof paused-android-proof.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: inputs.verify_paused_transport == true
+        with:
+          name: NoraProxy-Android-Pause-Proof
+          path: paused-android-proof.json
+          if-no-files-found: error
+          retention-days: 14

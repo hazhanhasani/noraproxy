@@ -478,8 +478,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 250')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.1"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 251')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.2"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.

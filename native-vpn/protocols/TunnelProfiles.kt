@@ -7,9 +7,19 @@ import java.net.URI
 import java.net.URLDecoder
 import kotlin.io.encoding.Base64
 
-internal enum class TunnelKind(val label: String, val extension: String) {
-    SSH("SSH", "txt"), OPENVPN("OpenVPN", "ovpn"), WIREGUARD("WireGuard", "conf")
+internal enum class TunnelKind(val label: String, val extension: String, val available: Boolean = true) {
+    SSH("SSH", "txt"),
+    // Keep the stored identity and offline parser while the Android transport is paused.
+    OPENVPN("OpenVPN", "ovpn", available = false),
+    WIREGUARD("WireGuard", "conf");
+
+    companion object {
+        // Filter display lines before building the history search index, not public release source.
+        fun showReleaseLine(line: String): Boolean =
+            entries.none { !it.available && line.contains(it.label, ignoreCase = true) }
+    }
 }
+internal const val NATIVE_PROFILE_UNAVAILABLE = "این نوع کانفیگ فعلاً در دسترس نیست"
 
 // Only these strings may be presented after a parsing error. Never propagate native exceptions.
 internal open class ProfileError(val hint: String) : IllegalArgumentException(hint)
