@@ -27,3 +27,11 @@ match of an unknown owner-installed historical installer. No candidate
 installer is uploaded or published by the fixture. The guard does not
 replace ordinary admin consent and does not attest production signing,
 complete transactional rollback, or upgrade on an owner's device.
+
+The separate archived proof opts into the exact GitHub Actions artifact
+`17229505957` (workflow `50301456735`, source `3cd4d943ae02b575e14d78b2c78388e9c197463a`).
+It validates the outer archive pin and inner installer SHA-256, installs it
+on a fresh disposable runner, and builds the candidate identity from that
+witnessed baseline only. Its installed binaries are not downloaded or
+launched on any owner's device. The native candidate still rejects other
+historical payloads unless they have been independently pinned and tested.

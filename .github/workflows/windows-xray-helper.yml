@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   helper:
@@ -178,6 +179,20 @@ jobs:
         shell: pwsh
         run: |
           & 'desktop/windows/installer/review-upgrade/verify_review_upgrade.ps1' -Runtime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build')
+      - name: Verify the exact historical combined Review archive and its in-place upgrade
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/windows-exact-review-upgrade' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $previous = Join-Path $env:RUNNER_TEMP 'NoraProxy-previous-review-17229505957.zip'
+          if (Test-Path -LiteralPath $previous) { throw 'Prior artifact staging must be fresh.' }
+          gh api --method GET 'repos/hazhanhasani/noraproxy/actions/artifacts/17229505957/zip' > $previous
+          Push-Location 'desktop/windows/installer/review-upgrade'
+          try { python -m unittest -v } finally { Pop-Location }
+          & 'desktop/windows/installer/review-upgrade/verify_review_upgrade.ps1' -Runtime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -PriorArchive $previous -PriorArtifactId 17229505957
       - name: Retain unsigned combined setup only as short-lived integration test output
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
         uses: actions/upload-artifact@v4
