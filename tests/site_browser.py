@@ -79,11 +79,45 @@ with sync_playwright() as pw:
         page.unroute('https://api.github.com/**')
     print('fallback suite ok')
 
+    def windows_release(tag, prerelease=False, draft=False, missing_checksum=False, untrusted=False):
+        version = tag.removeprefix('windows-v')
+        name = f'NoraProxy-Setup-{version}-win-x64.msi'
+        assets = []
+        for suffix in ('', '.sha256'):
+            if suffix and missing_checksum:
+                continue
+            url = f'https://github.com/hazhanhasani/noraproxy/releases/download/{tag}/{name}{suffix}'
+            assets.append(dict(name=name + suffix, size=94 if suffix else 50200474, state='uploaded',
+                               browser_download_url='https://example.org/fake.msi' if untrusted else url))
+        return dict(tag_name=tag, prerelease=prerelease, draft=draft, assets=assets)
+
+    feed = [
+        windows_release('windows-v8.0.0', missing_checksum=True),
+        windows_release('windows-v7.0.0', untrusted=True),
+        windows_release('windows-v6.0.0', draft=True),
+        windows_release('windows-v5.0.0-beta.1', prerelease=True),
+        windows_release('windows-v2.10.0'),
+        windows_release('windows-v2.9.9'),
+        release(),
+    ]
+    page.route('https://api.github.com/**', lambda r: r.fulfill(json=release() if r.request.url.endswith('/latest') else feed))
+    page.goto(base, wait_until='networkidle')
+    assert page.locator('#windows-installer').get_attribute('href').endswith('/NoraProxy-Setup-2.10.0-win-x64.msi')
+    assert page.locator('#windows-checksum').get_attribute('href').endswith('/NoraProxy-Setup-2.10.0-win-x64.msi.sha256')
+    assert page.locator('#windows-release-notes').get_attribute('href').endswith('/windows-v2.10.0')
+    assert 'پایدار' in page.locator('#windows-kicker').inner_text()
+    assert page.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.2.44.apk')
+    page.unroute('https://api.github.com/**')
+    print('separate stable channels and Windows download verification passed')
+
+
     # Panel fixtures are generated from a disposable SQLite database outside the Pages tree.
     for w in (1366, 390, 320):
         panel = browser.new_page(viewport={'width': w, 'height': 850})
         panel.goto('http://127.0.0.1:8216/panel.html')
-        assert panel.locator("select").count() == 4
+        names = panel.locator("form select").evaluate_all("items => items.map(item => item.name)")
+        assert sorted(names) == ["api", "code", "days", "platform", "version"], names
+        assert panel.locator("select[name=platform]").input_value() == "android"
         assert panel.locator('.bin').count() == 7
         assert panel.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         # Measure the rendered bars once the initial scale animation has settled.
