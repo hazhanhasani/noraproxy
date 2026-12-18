@@ -1,0 +1,8 @@
+NoraProxy Android includes OpenVPN 3 Core (AGPL-3.0 with the OpenSSL
+additional permission reproduced in LICENSE.rst), OpenSSL and standalone ASIO.
+Source and build instructions:
+https://github.com/hazhanhasani/noraproxy
+https://github.com/OpenVPN/openvpn3/tree/10c6a56cb17fd015a2d24953c3c42145bbcdea58
+https://github.com/openssl/openssl/tree/938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+https://packages.ubuntu.com/noble/libasio-dev
+See native-vpn/openvpn3/build.sh and .github/workflows/native-vpn.yml.

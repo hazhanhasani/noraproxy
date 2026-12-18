@@ -1,0 +1,7 @@
+{
+  global:
+    Java_com_v2ray_ang_ui_main_OpenCore_runNative;
+    Java_com_v2ray_ang_ui_main_OpenCore_statusNative;
+    Java_com_v2ray_ang_ui_main_OpenCore_stopNative;
+  local: *;
+};
