@@ -131,6 +131,17 @@ internal class OpenSpec private constructor(
                         }
                     }
                     "verb" -> checkProfile(value.toInt() in 0..4, error)
+                    "server-poll-timeout" -> checkProfile(
+                        value.toIntOrNull()?.let { it > 0 } == true,
+                        "server-poll-timeout باید یک عدد صحیح مثبت (ثانیه) باشد؛ خط $index"
+                    )
+                    "connect-retry" -> {
+                        checkProfile(args.size in 1..2 && args.all { it.toIntOrNull()?.let { n -> n > 0 } == true },
+                            "connect-retry باید یک یا دو عدد صحیح مثبت (ثانیه) داشته باشد؛ خط $index")
+                        // The pinned OpenVPN 3 core ignores this OpenVPN 2.x setting.
+                        // Retain it in the original profile and surface it as advisory, not an enforced delay.
+                        advisory += name
+                    }
                     "resolv-retry" -> checkProfile(value == "infinite" || value.toInt() >= 0, error)
                     "keepalive" -> checkProfile(args.size == 2 && args.all { it.toInt() > 0 }, error)
                     "explicit-exit-notify", "mssfix" -> checkProfile(args.isEmpty() || value.toInt() > 0, error)

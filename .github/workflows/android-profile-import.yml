@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           mkdir out
           kotlinc -version
-          kotlinc -jvm-target 17 -include-runtime -d out/check.jar \
+          kotlinc -opt-in=kotlin.io.encoding.ExperimentalEncodingApi -jvm-target 17 -include-runtime -d out/check.jar \
             native-vpn/protocols/{TunnelProfiles,OpenSpec,OpenAttachment}.kt tools/openvpn-import/Check.kt
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libasio-dev libssl-dev
@@ -41,10 +41,16 @@ jobs:
           ca="$RUNNER_TEMP/ca.crt"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Offline \
             -keyout "$RUNNER_TEMP/ca.key" -out "$ca" 2>/dev/null
-          printf 'client\ndev tun\nremote 192.0.2.1 1194 udp\nremote-cert-tls server\nauth-user-pass\n<ca>\n' > "$RUNNER_TEMP/test.ovpn"
+          printf '\357\273\277client\r\ndev tun\r\nremote 192.0.2.1 1194 udp\r\nremote 198.51.100.1 443 tcp-client\r\nserver-poll-timeout 5\r\nconnect-retry 2 60\r\nremote-cert-tls server\r\nauth-user-pass\r\n<ca>\r\n' > "$RUNNER_TEMP/test.ovpn"
           cat "$ca" >> "$RUNNER_TEMP/test.ovpn"
           echo '</ca>' >> "$RUNNER_TEMP/test.ovpn"
           timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn"
+          for invalid in 'server-poll-timeout 0' 'server-poll-timeout 999999999999' 'connect-retry 2 -1' 'connect-retry 1 2 3'; do
+            awk -v entry="$invalid" 'BEGIN { split(entry, fields, " ") } $1 == fields[1] { print entry; next } { print }'               "$RUNNER_TEMP/test.ovpn" > "$RUNNER_TEMP/invalid.ovpn"
+            rc=0
+            timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/invalid.ovpn" || rc=$?
+            test "$rc" = 2
+          done
           echo 'up disabled' >> "$RUNNER_TEMP/test.ovpn"
           rc=0
           timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn" || rc=$?

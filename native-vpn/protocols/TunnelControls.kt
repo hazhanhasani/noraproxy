@@ -150,7 +150,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
                 info = when (spec) {
                     is WireSpec -> "اتصال پس از تأیید تبادل کلید با همهٔ همتاها نمایش داده می‌شود. در صورت نیاز ترافیک ارسال کنید."
                     is OpenSpec -> "اتصال با موتور داخلی نورا انجام می‌شود. پس از برقراری تونل برای تأیید دریافت داده، یک صفحه را باز کنید." +
-                        if (spec.advisory.isEmpty()) "" else "\nگزینه‌های مدیریت‌شده توسط نورا\n" + spec.advisory.joinToString()
+                        if (spec.advisory.isEmpty()) "" else "\nگزینه‌هایی که عیناً به موتور اعمال نمی‌شوند: " + spec.advisory.joinToString()
                     is SshSpec -> buildString {
                         append("تونل TCP و DNS از طریق SSH. سایر ترافیک UDP عبور نمی‌کند. اثر انگشت را با مدیر سرور بررسی کنید.\n")
                         append("SHA256:" + kotlin.io.encoding.Base64.Default.encode(spec.pin).trimEnd('='))
