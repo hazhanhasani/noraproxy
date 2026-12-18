@@ -14,6 +14,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/android-signed-upgrade.yml"
+      - "scripts/nora_signed_pause_ui.py"
+      - "tests/test_nora_signed_pause_ui.py"
 
 permissions:
   contents: read
@@ -27,36 +29,64 @@ jobs:
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
-      # When reviewing changes to this test, replay the signed build of its
-      # base revision. Only the normal signing workflow produces an APK.
+      # The read-only PR replay uses an immutable, previously signed main artifact.
+      # Never accept a caller/user-supplied run ID; only main builds may create publish proof.
       - name: Identify the signed Android run
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_PAUSE: ${{ inputs.verify_paused_transport }}
+          INPUT_VERSION: ${{ inputs.candidate_version }}
         run: |
           set -euo pipefail
           run="$GITHUB_RUN_ID"
+          verify_pause="$INPUT_PAUSE"
+          version="$INPUT_VERSION"
+          publish_proof=false
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/native-vpn.yml/runs?event=push&branch=main&head_sha=$BASE_SHA&per_page=1" --jq '.workflow_runs[0].id')
+            run='50391623268'
+            revision='8a81e301a34322bdcd336618cf17bdad13ab0a91'
+            artifact='17269584472'
+            digest='sha256:8ef17ce6b069c31fe03ede03c7a79446b1ab96b1aa0ea70d2945cd900f0ff250'
+            [[ "$GITHUB_REPOSITORY" == 'hazhanhasani/noraproxy' ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+              jq -e --arg revision "$revision" --argjson run "$run" '
+                .id == $run and .head_branch == "main" and .head_sha == $revision and
+                .event == "workflow_dispatch" and .path == ".github/workflows/native-vpn.yml" and
+                .head_repository.full_name == "hazhanhasani/noraproxy"' >/dev/null
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" |
+              jq -e --arg revision "$revision" --argjson run "$run" --arg digest "$digest" --argjson artifact "$artifact" '
+                .id == $artifact and .expired == false and .name == "NoraProxy-Signed-Release-0.3.2" and
+                .digest == $digest and .workflow_run.id == $run and .workflow_run.head_branch == "main" and
+                .workflow_run.head_sha == $revision and .workflow_run.head_repository_id == 1412443398' >/dev/null
+            verify_pause=true
+            version=0.3.2
+          elif [[ "$GITHUB_REF" == 'refs/heads/main' && "$verify_pause" == 'true' ]]; then
+            publish_proof=true
           fi
           [[ "$run" =~ ^[0-9]+$ ]]
-          echo "Checking signed packages from run $run"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "Checking signed $version packages from run $run (publication proof: $publish_proof)"
+          {
+            echo "run=$run"
+            echo "version=$version"
+            echo "verify_pause=$verify_pause"
+            echo "publish_proof=$publish_proof"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Exercise signed acceptance fixture sequencing
+        run: python3 -m unittest discover -s tests -p test_nora_signed_pause_ui.py
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run }}
-          pattern: NoraProxy-Signed-Release-*
+          name: NoraProxy-Signed-Release-${{ steps.source.outputs.version }}
           path: candidate
-          merge-multiple: true
       - name: Fetch and verify the previous public x86_64 package
         env:
-          VERIFY_PAUSE: ${{ inputs.verify_paused_transport }}
+          VERIFY_PAUSE: ${{ steps.source.outputs.verify_pause }}
         run: |
           set -euo pipefail
           previous='v0.2.44'
@@ -70,15 +100,16 @@ jobs:
           printf '%s  previous.apk\n' "$sha" | sha256sum --check
           (cd candidate && sha256sum --check ./*.apk.sha256)
       - name: Install disposable local peer test tools
-        if: inputs.verify_paused_transport == true
+        if: steps.source.outputs.verify_pause == 'true'
         run: |
           python3 -m pip install --disable-pip-version-check paramiko==5.1.0
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wireguard-tools
       - name: Upgrade Lite to universal and back to the standalone ABI package without uninstalling
         env:
-          VERIFY_PAUSE: ${{ inputs.verify_paused_transport }}
-          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          VERIFY_PAUSE: ${{ steps.source.outputs.verify_pause }}
+          CANDIDATE_VERSION: ${{ steps.source.outputs.version }}
+          PUBLISH_PROOF: ${{ steps.source.outputs.publish_proof }}
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -149,12 +180,14 @@ jobs:
           if [[ "$VERIFY_PAUSE" == 'true' ]]; then
             # This suite only contacts the runner's isolated synthetic peers. It never uses the disabled format.
             python3 -u scripts/nora_emulator_tunnels.py "candidate/NoraLite-$CANDIDATE_VERSION-x86_64.apk"
+          fi
+          if [[ "$PUBLISH_PROOF" == 'true' ]]; then
             python3 scripts/nora_paused_release.py record \
               --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --version "$CANDIDATE_VERSION" \
               --apk-dir candidate --proof paused-android-proof.json
           fi
       - uses: actions/upload-artifact@v4
-        if: inputs.verify_paused_transport == true
+        if: steps.source.outputs.publish_proof == 'true'
         with:
           name: NoraProxy-Android-Pause-Proof
           path: paused-android-proof.json
