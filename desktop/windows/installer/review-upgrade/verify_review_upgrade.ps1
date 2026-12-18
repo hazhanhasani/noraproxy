@@ -115,6 +115,22 @@ function Invoke-Setup([string] $Path, [string] $Label, [bool] $ShouldInstall) {
         Write-Host "Review setup fixture passed: $Label ($($process.ExitCode))"
     } finally { $process.Dispose() }
 }
+function Set-FixtureRegistrationDacl([string] $Sddl) {
+    $subKey = $reg.Substring('HKLM:\'.Length)
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $rights = [System.Security.AccessControl.RegistryRights]::ChangePermissions -bor
+            [System.Security.AccessControl.RegistryRights]::ReadPermissions
+        $target = $base.OpenSubKey($subKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $rights)
+        if ($null -eq $target) { throw 'The previously verified fixture registration disappeared.' }
+        try {
+            $descriptor = [System.Security.AccessControl.RegistrySecurity]::new()
+            $descriptor.SetSecurityDescriptorSddlForm($Sddl, [System.Security.AccessControl.AccessControlSections]::Access)
+            [Microsoft.Win32.RegistryAclExtensions]::SetAccessControl($target, $descriptor)
+        } finally { $target.Dispose() }
+    } finally { $base.Dispose() }
+}
 function Assert-PriorApp {
     if ((Get-FileHash -LiteralPath $desktop).Hash -cne $previousAppHash -or
         (Get-ItemPropertyValue -Path $reg -Name DisplayVersion) -cne $oldVersion) {
@@ -201,6 +217,24 @@ try {
     finally { Set-Acl -LiteralPath $brokerExe -AclObject $oldAcl }
     Assert-PriorApp
 
+    # Even a file link to identical expected bytes must never authorize replacement.
+    $linkTarget = Join-Path $testDir 'same-previous-broker.exe'
+    [IO.File]::WriteAllBytes($linkTarget, $knownBroker)
+    [IO.File]::Delete($brokerExe)
+    try {
+        $null = New-Item -ItemType SymbolicLink -Path $brokerExe -Target $linkTarget
+        Invoke-Setup $nextSetup 'reparse-to-identical-bytes-refused' $false
+        if ((Get-Item -LiteralPath $brokerExe).LinkType -cne 'SymbolicLink' -or
+            (Get-FileHash -LiteralPath $linkTarget).Hash.ToLowerInvariant() -cne $entries['TunnelRuntime\NoraProxy.TunnelBroker.exe']) {
+            throw 'Rejected reparse fixture was changed.'
+        }
+    } finally {
+        if (Test-Path -LiteralPath $brokerExe) { [IO.File]::Delete($brokerExe) }
+        [IO.File]::WriteAllBytes($brokerExe, $knownBroker)
+        Set-Acl -LiteralPath $brokerExe -AclObject $oldAcl
+    }
+    Assert-PriorApp
+
     # Explicit same-principal write is NOT the inherited Windows default and must stay refused.
     $explicitAcl = Get-Acl -LiteralPath $reg
     $terminalSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-13')
@@ -208,9 +242,9 @@ try {
         $terminalSid, [System.Security.AccessControl.RegistryRights]::SetValue,
         [System.Security.AccessControl.AccessControlType]::Allow)
     $explicitAcl.AddAccessRule($terminalWrite)
-    Set-Acl -LiteralPath $reg -AclObject $explicitAcl
+    Set-FixtureRegistrationDacl ($explicitAcl.GetSecurityDescriptorSddlForm($access))
     try { Invoke-Setup $nextSetup 'explicit-terminal-registry-write-refused' $false }
-    finally { Set-Acl -LiteralPath $reg -AclObject $regAcl }
+    finally { Set-FixtureRegistrationDacl $priorDacl }
     Assert-PriorApp
 
     if ((Get-Acl -LiteralPath $reg).GetSecurityDescriptorSddlForm($access) -cne $priorDacl) {
@@ -235,7 +269,7 @@ try {
     } finally {
         # Disposable fixture only: replay the historical ACL for the full installer upgrade below.
         # The product deliberately never restores the old mutable grant.
-        Set-Acl -LiteralPath $reg -AclObject $regAcl
+        Set-FixtureRegistrationDacl $priorDacl
     }
     if ((Get-Acl -LiteralPath $reg).GetSecurityDescriptorSddlForm($access) -cne $priorDacl) {
         throw 'The subsequent end-to-end upgrade would not begin with the historical ACL.'
