@@ -98,8 +98,13 @@ void ProtectedHandle(HANDLE handle, SE_OBJECT_TYPE type, DWORD write) {
     CheckDacl(acl, write, 0, 0);
 }
 
-void ProtectedRegistryKey(HKEY key) {
-    // RegGetKeySecurity is the registry-native accessor; it never reopens a registry name.
+struct RegistryAcl {
+    // An empty replacement means that no migration is needed. The old descriptor is not written back.
+    std::vector<BYTE> replacement;
+    bool protectedInheritance{};
+};
+
+RegistryAcl InspectRegistryAcl(HKEY key) {
     stage = 127;
     constexpr auto sections = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     DWORD size{};
@@ -111,10 +116,55 @@ void ProtectedRegistryKey(HKEY key) {
     PSID owner{};
     BOOL defaulted{}, present{};
     PACL dacl{};
+    SECURITY_DESCRIPTOR_CONTROL control{};
+    DWORD revision{};
     stage = 128;
     Require(GetSecurityDescriptorOwner(descriptor, &owner, &defaulted) && Trusted(owner));
-    Require(GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) && present);
-    CheckDacl(dacl, regWrite, 129, 130);
+    Require(GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) && present && dacl && IsValidAcl(dacl));
+    Require(GetSecurityDescriptorControl(descriptor, &control, &revision) != FALSE);
+
+    RegistryAcl acl;
+    acl.protectedInheritance = (control & SE_DACL_PROTECTED) != 0;
+    std::vector<std::vector<BYTE>> retained;
+    bool legacy = false;
+    for (DWORD i = 0; i != dacl->AceCount; ++i) {
+        stage = 129;
+        void* rawAce{};
+        Require(GetAce(dacl, i, &rawAce) != FALSE);
+        const auto ace = static_cast<ACE_HEADER*>(rawAce);
+        Require(ace->AceType == ACCESS_ALLOWED_ACE_TYPE || ace->AceType == ACCESS_DENIED_ACE_TYPE);
+        const bool inheritOnly = (ace->AceFlags & INHERIT_ONLY_ACE) != 0;
+        if (ace->AceType == ACCESS_ALLOWED_ACE_TYPE) {
+            const auto allowed = static_cast<ACCESS_ALLOWED_ACE*>(rawAce);
+            const auto sid = const_cast<DWORD*>(&allowed->SidStart);
+            Require(IsValidSid(sid) != FALSE);
+            // Never authorize from this known inherited mutable grant. Only an eligible exact
+            // previous payload can reach the separate repair action below.
+            if (IsWellKnownSid(sid, WinTerminalServerSid) &&
+                nora::LegacyTerminalAce(allowed->Mask, (ace->AceFlags & INHERITED_ACE) != 0, inheritOnly)) {
+                if (!inheritOnly) legacy = true;
+                continue;
+            }
+            stage = 130;
+            Require(inheritOnly || (allowed->Mask & regWrite) == 0 || Trusted(sid));
+        }
+        auto bytes = static_cast<BYTE*>(rawAce);
+        retained.emplace_back(bytes, bytes + ace->AceSize);
+    }
+    if (legacy) {
+        stage = 131;
+        Require(!acl.protectedInheritance && !retained.empty());
+        acl.replacement.resize(dacl->AclSize);
+        const auto protectedDacl = reinterpret_cast<PACL>(acl.replacement.data());
+        Require(InitializeAcl(protectedDacl, static_cast<DWORD>(acl.replacement.size()), ACL_REVISION) != FALSE);
+        for (auto& bytes : retained) {
+            auto* header = reinterpret_cast<ACE_HEADER*>(bytes.data());
+            header->AceFlags = static_cast<BYTE>(header->AceFlags & ~INHERITED_ACE);
+            Require(AddAce(protectedDacl, ACL_REVISION, MAXDWORD, bytes.data(),
+                static_cast<DWORD>(bytes.size())) != FALSE);
+        }
+    }
+    return acl;
 }
 
 std::wstring HashFile(HANDLE handle) {
@@ -169,13 +219,16 @@ std::wstring ReadRegistryString(HKEY key, const wchar_t* name) {
     return value;
 }
 
-void CheckUninstallRegistration(const fs::path& root) {
-    CloseKeyScope reg;
+void OpenAndVerifyRegistration(CloseKeyScope& reg, const fs::path& root, bool forRepair) {
     stage = 120;
     Require(RegOpenKeyExW(HKEY_LOCAL_MACHINE, uninstallKey.data(), REG_OPTION_OPEN_LINK,
-        KEY_QUERY_VALUE | READ_CONTROL | KEY_WOW64_64KEY, &reg.value) == ERROR_SUCCESS);
+        KEY_QUERY_VALUE | READ_CONTROL | KEY_WOW64_64KEY | (forRepair ? WRITE_DAC : 0), &reg.value) == ERROR_SUCCESS);
     stage = 121;
-    ProtectedRegistryKey(reg.value);
+    // Do not open a redirected key, recurse its subkeys, or read values as trusted paths.
+    DWORD subKeys{};
+    Require(RegQueryValueExW(reg.value, L"SymbolicLinkValue", nullptr, nullptr, nullptr, nullptr) == ERROR_FILE_NOT_FOUND
+        && RegQueryInfoKeyW(reg.value, nullptr, nullptr, nullptr, &subKeys, nullptr, nullptr,
+            nullptr, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS && subKeys == 0);
     const auto runtime = (root / L"TunnelRuntime").wstring();
     const auto uninstaller = L"\"" + (root / uninstallName).wstring() + L"\"";
     stage = 122;
@@ -189,6 +242,33 @@ void CheckUninstallRegistration(const fs::path& root) {
     Require(ReadRegistryString(reg.value, L"DisplayVersion") == nora::kPreviousReviewVersion);
     stage = 126;
     Require(ReadRegistryString(reg.value, L"DisplayName").starts_with(L"NoraProxy with Xray (Review)"));
+}
+
+void CheckOrProtectOwnedRegistration(const fs::path& root, bool prepare) {
+    CloseKeyScope key;
+    OpenAndVerifyRegistration(key, root, false);
+    const auto known = InspectRegistryAcl(key.value);
+    if (!prepare || known.replacement.empty()) return;
+
+    CloseKeyScope writeKey;
+    OpenAndVerifyRegistration(writeKey, root, true);
+    auto state = InspectRegistryAcl(writeKey.value);
+    if (!state.replacement.empty()) {
+        stage = 132;
+        SECURITY_DESCRIPTOR protection{};
+        Require(InitializeSecurityDescriptor(&protection, SECURITY_DESCRIPTOR_REVISION) != FALSE);
+        Require(SetSecurityDescriptorDacl(&protection, TRUE,
+            reinterpret_cast<PACL>(state.replacement.data()), FALSE) != FALSE);
+        Require(SetSecurityDescriptorControl(&protection, SE_DACL_PROTECTED, SE_DACL_PROTECTED) != FALSE);
+        Require(RegSetKeySecurity(writeKey.value, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            &protection) == ERROR_SUCCESS);
+    }
+
+    CloseKeyScope reopened;
+    OpenAndVerifyRegistration(reopened, root, false);
+    const auto protectedState = InspectRegistryAcl(reopened.value);
+    stage = 133;
+    Require(protectedState.replacement.empty() && protectedState.protectedInheritance);
 }
 
 void Walk(const fs::path& current, const fs::path& relative,
@@ -210,7 +290,7 @@ void Walk(const fs::path& current, const fs::path& relative,
     }
 }
 
-void Verify(const wchar_t* requestedRoot, const wchar_t* priorVersion, const wchar_t* candidateVersion) {
+void Verify(const wchar_t* requestedRoot, const wchar_t* priorVersion, const wchar_t* candidateVersion, bool prepare) {
     Require(std::wstring_view(priorVersion) == nora::kPreviousReviewVersion);
     Require(nora::StrictlyNewer(nora::kPreviousReviewVersion, candidateVersion)
         && std::wstring_view(candidateVersion) == nora::kNextReviewVersion);
@@ -228,7 +308,7 @@ void Verify(const wchar_t* requestedRoot, const wchar_t* priorVersion, const wch
     const auto protectedProgramFiles = OpenProtected(programFiles, true);
 
     stage = 12;
-    CheckUninstallRegistration(root);
+    CheckOrProtectOwnedRegistration(root, false);
     stage = 13;
     std::set<std::wstring> directories{L"desktop", L"tunnelruntime"};
     std::map<std::wstring, std::wstring> expected{{nora::Lower(uninstallName), L""}, {nora::Lower(uninstallData), L""}};
@@ -248,13 +328,18 @@ void Verify(const wchar_t* requestedRoot, const wchar_t* priorVersion, const wch
     stage = 14;
     Walk(root, {}, directories, expected);
     Require(expected.empty());
+    // A preflight interruption leaves the already verified prior software and data untouched
+    // and may leave only its exact corroborating registration hardened.
+    if (prepare) CheckOrProtectOwnedRegistration(root, true);
 }
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
+    const std::wstring_view mode(argv[4]);
+    if (mode != L"verify" && mode != L"prepare") return 2;
     try {
-        Verify(argv[1], argv[2], argv[3]);
+        Verify(argv[1], argv[2], argv[3], mode == L"prepare");
         return 0;
     } catch (...) {
         // Never send installed paths, payload contents, or profile data to the installer log.

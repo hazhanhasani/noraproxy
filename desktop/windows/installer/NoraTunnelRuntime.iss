@@ -97,7 +97,7 @@ begin
       if CompareText(GetSHA256OfFile(Guard), '{#NoraReviewUpgradeGuardSha256}') <> 0 then
         exit;
       Status := 1;
-      Result := Exec(Guard, '"' + Root + '" "{#PreviousReviewVersion}" "{#NoraReviewVersion}"',
+      Result := Exec(Guard, '"' + Root + '" "{#PreviousReviewVersion}" "{#NoraReviewVersion}" "prepare"',
         ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) and (Status = 0);
       Log('Protected Review ownership check status: ' + IntToStr(Status));
     finally

@@ -18,4 +18,11 @@ int main() {
     assert(!OwnedPath(L"TunnelRuntime\\file."));
     assert(!OwnedPath(L"Desktop\\AUX.exe"));
     assert(!OwnedPath(L"\\\\server\\file"));
+    assert(LegacyTerminalAce(0x0003001f, true, false));
+    assert(LegacyTerminalAce(0xc0010000, true, true));
+    assert(!LegacyTerminalAce(0x0003001f, false, false));
+    assert(!LegacyTerminalAce(0xc0010000, true, false));
+    assert(!LegacyTerminalAce(0x000f003f, true, false));
+    assert(!LegacyTerminalAce(0x0003003f, true, false));
+
 }

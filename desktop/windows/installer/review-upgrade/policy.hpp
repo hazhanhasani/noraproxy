@@ -26,6 +26,10 @@ inline bool StrictlyNewer(std::wstring_view oldVersion, std::wstring_view nextVe
     const auto old = ParseVersion(oldVersion), next = ParseVersion(nextVersion);
     return old && next && *next > *old;
 }
+inline bool LegacyTerminalAce(unsigned mask, bool inherited, bool inheritOnly) {
+    // Measured default Windows HKLM Uninstall registration grants, not an authorization whitelist.
+    return inherited && (inheritOnly ? mask == 0xc0010000U : mask == 0x0003001fU);
+}
 inline std::wstring Lower(std::wstring_view s) {
     std::wstring v(s);
     for (auto& ch : v) if (ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
