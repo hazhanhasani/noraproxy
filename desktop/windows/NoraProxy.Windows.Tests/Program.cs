@@ -16,6 +16,27 @@ if (args is ["--openvpn-loopback", string binary])
     await WindowsOpenVpnLoopback.RunAsync(binary);
     return;
 }
+if (args is ["--review-upgrade-profile", string phase])
+{
+    if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        throw new PlatformNotSupportedException("The profile fixture requires a disposable hosted Windows runner.");
+    const string fixtureUri = "vless://11111111-2222-4333-8444-555555555555@127.0.0.1:23456#ReviewUpgradeFixture";
+    var fixtureStore = new UserSecretStore();
+    if (phase == "seed")
+    {
+        if (fixtureStore.Load().Count != 0) throw new InvalidOperationException("Fixture refuses existing profiles.");
+        fixtureStore.Save(SubscriptionImport.Parse(fixtureUri));
+    }
+    else if (phase != "verify") throw new ArgumentException("Unknown profile fixture phase.");
+
+    // SubscriptionImport uses its allocation-independent VLESS title, not a URI fragment title.
+    // Prove the same account decrypts the precise fixture both before and after the upgrade.
+    if (fixtureStore.Load() is not [var fixture] || fixture.Kind != "vless" || fixture.Value != fixtureUri)
+        throw new InvalidOperationException("The same-user DPAPI store did not yield the exact upgrade fixture.");
+    Console.WriteLine("Disposable upgrade fixture: same-user DPAPI exact-profile check passed.");
+    return;
+}
 WindowsXrayProfileTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();

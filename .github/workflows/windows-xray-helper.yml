@@ -11,6 +11,7 @@ on:
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - 'desktop/windows/installer/NoraTunnelRuntime.iss'
+      - 'desktop/windows/installer/review-upgrade/**'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - 'desktop/windows/NoraProxy.Windows.Tests/WindowsXray*.cs'
       - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - 'desktop/windows/installer/NoraTunnelRuntime.iss'
+      - 'desktop/windows/installer/review-upgrade/**'
       - '.github/workflows/windows-xray-helper.yml'
 
 permissions:
@@ -171,6 +173,11 @@ jobs:
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray') -CombinedDesktop
+      - name: Verify native in-place upgrade of the previous combined Review installer
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/windows-review-inplace-upgrade' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          & 'desktop/windows/installer/review-upgrade/verify_review_upgrade.ps1' -Runtime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build')
       - name: Retain unsigned combined setup only as short-lived integration test output
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
         uses: actions/upload-artifact@v4
