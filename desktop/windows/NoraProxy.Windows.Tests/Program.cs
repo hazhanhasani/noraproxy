@@ -1,6 +1,54 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+if (args is ["--protected-layout-smoke", string expectedChannel, string brokerAssembly])
+{
+    Assert(expectedChannel is "review" or "stable", "Unknown expected install channel.");
+    RunProtectedLayoutSmoke(expectedChannel == "stable", brokerAssembly);
+    return;
+}
+
+static void RunProtectedLayoutSmoke(bool stable, string brokerAssembly)
+{
+    var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+    string selected = stable ? "NoraProxy Stable" : "NoraProxy";
+    string other = stable ? "NoraProxy" : "NoraProxy Stable";
+    string prefix = stable ? "NoraProxy-Stable-Tun-" : "NoraProxy-Tun-";
+    string otherPrefix = stable ? "NoraProxy-Tun-" : "NoraProxy-Stable-Tun-";
+    Assert(WindowsProtectedLayout.IsStable == stable && WindowsXrayBrokerProtocol.RuntimeDirectory ==
+        Path.Combine(programFiles, selected, "TunnelRuntime"), "Wrong protected runtime channel.");
+    string pipe = WindowsXrayBrokerProtocol.CreatePipeName();
+    Assert(pipe.StartsWith(prefix, StringComparison.Ordinal) && WindowsXrayBrokerProtocol.AllowedPipeName(pipe) &&
+        !WindowsXrayBrokerProtocol.AllowedPipeName(otherPrefix + new string('A', 48)),
+        "Protected pipe must not cross the install channels.");
+    var open = Path.Combine(programFiles, selected, "TunnelRuntime", "OpenVPN");
+    string expected = Path.Combine(open, "bin", "openvpn.exe");
+    bool fallback = false;
+    Assert(InstalledClient.ResolveOpenVpn(programFiles, p => p == open, p => p,
+        _ => throw new InvalidOperationException("Owned bundle should resolve first.")) == expected,
+        "Owned OpenVPN bundle must use the same installation channel.");
+    try
+    {
+        var found = InstalledClient.ResolveOpenVpn(programFiles,
+            p => p == Path.Combine(programFiles, other, "TunnelRuntime", "OpenVPN"),
+            _ => throw new InvalidOperationException("Must not discover the other channel."), p => { fallback = true; return p; });
+        Assert(!stable && found == Path.Combine(programFiles, "OpenVPN", "bin", "openvpn.exe"),
+            "Only review may use the fixed external OpenVPN fallback.");
+    }
+    catch (IOException) when (stable) { }
+    Assert(fallback != stable, "Stable must never fall back to external OpenVPN.");
+    var broker = System.Reflection.Assembly.LoadFrom(Path.GetFullPath(brokerAssembly));
+    var protocol = broker.GetType("NoraProxy.Windows.Core.WindowsXrayBrokerProtocol", throwOnError: true)!;
+    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    Assert((string?)protocol.GetProperty("RuntimeDirectory", flags)!.GetValue(null) ==
+        WindowsXrayBrokerProtocol.RuntimeDirectory, "Broker and app disagree on the protected install root.");
+    var allowedPipe = protocol.GetMethod("AllowedPipeName", flags)!;
+    Assert((bool)allowedPipe.Invoke(null, [pipe])! &&
+        !(bool)allowedPipe.Invoke(null, [otherPrefix + new string('A', 48)])!,
+        "Broker and app must share only the matching IPC channel.");
+    Console.WriteLine("PASS: build-selected protected installation and IPC isolation.");
+}
+
 if (args is ["--xray-owner-smoke", string testDirectory])
 {
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
@@ -154,15 +202,16 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
 var runtimeFixtureRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "nora-openvpn-resolver-fixture"));
-var bundledDirectory = Path.Combine(runtimeFixtureRoot, "NoraProxy", "TunnelRuntime", "OpenVPN");
+var bundledDirectory = Path.Combine(WindowsProtectedLayout.RuntimeDirectory(runtimeFixtureRoot), "OpenVPN");
 var bundled = Path.Combine(bundledDirectory, "bin", "openvpn.exe");
 var standalone = Path.Combine(runtimeFixtureRoot, "OpenVPN", "bin", "openvpn.exe");
 Assert(InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, path => path == bundledDirectory,
     path => path, _ => throw new InvalidOperationException("Prefer the bundled runtime.")) == bundled,
     "OpenVPN must first use the fixed protected NoraProxy path");
-Assert(InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, _ => false,
-    _ => throw new InvalidOperationException("No bundled component present."), path => path) == standalone,
-    "Desktop-only installations keep the existing fixed official fallback");
+if (!WindowsProtectedLayout.IsStable)
+    Assert(InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, _ => false,
+        _ => throw new InvalidOperationException("No bundled component present."), path => path) == standalone,
+        "Desktop-only installations keep the existing fixed official fallback");
 var rejectedBundled = false;
 try
 {

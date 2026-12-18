@@ -43,13 +43,13 @@ internal static class InstalledClient
     internal static string ResolveOpenVpn(string programFiles, Func<string, bool> componentExists,
         Func<string, string> validateOwned, Func<string, string> validateStandalone)
     {
-        if (!Path.IsPathFullyQualified(programFiles))
-            throw new IOException("مسیر استاندارد نصب ویندوز قابل تأیید نیست.");
-        var component = Path.Combine(programFiles, "NoraProxy", "TunnelRuntime", "OpenVPN");
-        // A present component must pass its own validation. Never fall back from failed trust.
-        return componentExists(component)
-            ? validateOwned(Path.Combine(component, "bin", "openvpn.exe"))
-            : validateStandalone(Path.Combine(programFiles, "OpenVPN", "bin", "openvpn.exe"));
+        var component = Path.Combine(WindowsProtectedLayout.RuntimeDirectory(programFiles), "OpenVPN");
+        // Never fall back from failed trust, or from a missing stable bundle.
+        if (componentExists(component))
+            return validateOwned(Path.Combine(component, "bin", "openvpn.exe"));
+        if (WindowsProtectedLayout.IsStable)
+            throw new IOException("موتور داخلی OpenVPN در نصب پایدار موجود نیست.");
+        return validateStandalone(Path.Combine(programFiles, "OpenVPN", "bin", "openvpn.exe"));
     }
 
     internal static string RequireOpenVpn()

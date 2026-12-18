@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <NoraWindowsInstallChannel Condition="'$(NoraWindowsInstallChannel)' == ''">Review</NoraWindowsInstallChannel>
+    <DefineConstants Condition="'$(NoraWindowsInstallChannel)' == 'Stable'">$(DefineConstants);NORA_STABLE_INSTALL</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateNoraProtectedInstallChannel" BeforeTargets="CoreCompile"
+          Condition="'$(NoraWindowsInstallChannel)' != 'Review' And '$(NoraWindowsInstallChannel)' != 'Stable'">
+    <Error Text="NoraWindowsInstallChannel must be Review or Stable." />
+  </Target>
+</Project>

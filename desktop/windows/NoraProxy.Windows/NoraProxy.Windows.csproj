@@ -11,6 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/NoraProxy.ico</ApplicationIcon>
   </PropertyGroup>
+  <Import Project="../NoraProtectedLayout.props" />
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
