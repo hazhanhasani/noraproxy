@@ -86,6 +86,7 @@ Reject(new string('a', 65_537));
 var protocol = SubscriptionImport.Parse("vless://11111111-1111-4111-8111-111111111111@example.invalid:443?security=tls&type=ws&path=%2F").Single();
 Assert(protocol.CanUseXray && protocol.CanTunnel, "Compatible Windows profiles must be selectable");
 Assert(!(protocol with { Value = protocol.Value + "&allowInsecure=1" }).CanTunnel, "Edited profile must be revalidated");
+WindowsXrayVerificationTests.Run();
 Assert(!WindowsXrayTunnel.OwnedRoutes(10,11,20,20) && !WindowsXrayTunnel.OwnedRoutes(10,10,null,null), "Partial TUN ownership");
 Assert(WindowsXrayTunnel.OwnedRoutes(10,10,20,20), "Dual-stack TUN evidence");
 Assert(!WindowsXrayTunnel.ValidAnswer("{}"u8.ToArray()), "HTTP success without DNS response");

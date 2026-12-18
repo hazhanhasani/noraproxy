@@ -2,7 +2,7 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
+    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package, feat/windows-xray-fresh-proof]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/**'
