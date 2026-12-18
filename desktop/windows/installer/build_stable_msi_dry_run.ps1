@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][switch]$DisposableDryRun,[Parameter(Mandatory)][string]$VerifiedRuntime,[Parameter(Mandatory)][string]$CoreSource)
+param([Parameter(Mandatory)][switch]$DisposableDryRun,[Parameter(Mandatory)][string]$VerifiedRuntime,[Parameter(Mandatory)][string]$CoreSource,[switch]$ExercisePackagedOpenVpn)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
@@ -230,3 +230,40 @@ $expected = @(@($manifest.Files | ForEach-Object Sha256) + (Get-Sha $manifestPat
 if (($actual -join ';') -cne ($expected -join ';')) { throw 'Cabinet bytes do not match the canonical stable payload manifest.' }
 if (Test-Path -LiteralPath $stableRoot) { throw 'Dry-run inspection must not create the stable installation root.' }
 Write-Host "PASS: real Stable WPF and broker MSI built; $($manifest.Files.Count) payload hashes reverified; install blocked; no package uploaded."
+if ($ExercisePackagedOpenVpn) {
+    # These are exclusively the vendor files unbound from the candidate cabinet, never the Nora application or broker.
+    # Verify each exact WiX file identity, not only the global cabinet digest multiset.
+    $selected = @($manifest.Files | Where-Object { $_.Path -clike 'TunnelRuntime/OpenVPN/bin/*' -or
+        $_.Path -ceq 'TunnelRuntime/OpenVPN/runtime.sha256' })
+    if ($selected.Count -lt 3) { throw 'Packaged OpenVPN fixture inventory is incomplete.' }
+    $admins = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+    $owned = $false
+    try {
+        New-Item -ItemType Directory -Path $stableRoot | Out-Null
+        $owned = $true
+        foreach ($file in $selected) {
+            $leaf = Get-WixId 'F' $file.Path
+            $source = Join-Path (Join-Path $export 'File') $leaf
+            if ((Get-Sha $source) -cne $file.Sha256) { throw 'OpenVPN cabinet file identity mismatch.' }
+            $dest = Join-Path $stableRoot $file.Path
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
+            [IO.File]::Copy($source, $dest, $false)
+        }
+        $ownedEntries = @(Get-Item -LiteralPath $stableRoot) + @(Get-ChildItem -LiteralPath $stableRoot -Force -Recurse)
+        foreach ($file in $ownedEntries) {
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked fixture entry.' }
+            $acl = Get-Acl -LiteralPath $file.FullName
+            $acl.SetOwner($admins)
+            Set-Acl -LiteralPath $file.FullName -AclObject $acl
+        }
+        # The real Stable resolver checks the protected path and ACL before starting only vendor-signed OpenVPN.
+        dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -p:NoraWindowsInstallChannel=Stable -- --openvpn-owned-loopback
+        $routeTest = Join-Path (Resolve-Path '.').Path 'scripts/test_windows_openvpn_routed.ps1'
+        & $routeTest -DisposableGitHubRunner -Driver tap-windows6 -UsePackagedStableRuntime
+        Write-Host 'PASS: candidate-cabinet OpenVPN passed Stable resolver, TCP/UDP TLS loopback, real TAP route and cleanup.'
+    }
+    finally {
+        if ($owned) { Remove-Item -LiteralPath $stableRoot -Recurse -Force }
+    }
+}
+if (Test-Path -LiteralPath $stableRoot) { throw 'Stable OpenVPN fixture did not clean its owned path.' }
