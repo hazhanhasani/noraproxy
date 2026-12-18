@@ -41,6 +41,11 @@ foreach ($dll in @(Get-ChildItem -LiteralPath $binary.DirectoryName -File -Filte
     Copy-Item -LiteralPath $dll.FullName -Destination $bin
 }
 # Retain vendor-provided terms; fail closed rather than emit an unlicensed package.
+$license = Join-Path $notices 'OpenVPN-COPYING.txt'
+Invoke-WebRequest 'https://raw.githubusercontent.com/OpenVPN/openvpn/fa51f369c51806271a75be813169e368dc13885d/COPYING' -OutFile $license
+if ((Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash.ToLowerInvariant() -cne '2bb17fe225c16734912c86003329ff44981ddae5f3a55bb2fa55b6938a12241b') {
+    throw 'OpenVPN source license hash did not match.'
+}
 $vendorNotices = @($files | Where-Object {
     $_.Name -match '^(?:COPYING|COPYRIGHT|LICENSE|NOTICE)(?:[-_.][a-zA-Z0-9_.-]+)?$'
 })
@@ -52,7 +57,7 @@ for ($i = 0; $i -lt $vendorNotices.Count; $i++) {
     'OpenVPN Community 2.7.10, unmodified x64 user-mode binaries'
     "Original signed MSI: $url"
     "Original MSI SHA-256: $pin"
-    'OpenVPN source: https://github.com/OpenVPN/openvpn/tree/v2.7.10'
+    'OpenVPN source: https://github.com/OpenVPN/openvpn/tree/fa51f369c51806271a75be813169e368dc13885d'
     'Corresponding release source: https://swupdate.openvpn.org/community/releases/openvpn-2.7.10.tar.gz'
     'Windows build/packaging instructions: https://github.com/OpenVPN/openvpn-build/tree/master/windows-msi'
     'This review package does not provision a DCO or TAP driver.'
