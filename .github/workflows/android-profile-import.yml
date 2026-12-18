@@ -1,0 +1,57 @@
+name: Offline Android OpenVPN import
+on:
+  pull_request:
+    paths:
+      - 'tools/openvpn-import/**'
+      - '.github/workflows/android-profile-import.yml'
+      - 'native-vpn/protocols/Open*.kt'
+      - 'native-vpn/protocols/TunnelProfiles.kt'
+permissions:
+  contents: read
+jobs:
+  profile-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - name: Build a local-only QA evaluator with the production Kotlin parser
+        run: |
+          set -euo pipefail
+          mkdir out
+          kotlinc -version
+          kotlinc -jvm-target 17 -include-runtime -d out/check.jar \
+            native-vpn/protocols/{TunnelProfiles,OpenSpec,OpenAttachment}.kt tools/openvpn-import/Check.kt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev libssl-dev
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp \
+            tools/openvpn-import/evaluate.cpp -pthread -lssl -lcrypto -o out/evaluate
+          (cd out && sha256sum check.jar evaluate > SHA256SUMS)
+      - name: Validate a temporary synthetic profile and refuse script options
+        run: |
+          set -euo pipefail
+          ca="$RUNNER_TEMP/ca.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Offline \
+            -keyout "$RUNNER_TEMP/ca.key" -out "$ca" 2>/dev/null
+          printf 'client\ndev tun\nremote 192.0.2.1 1194 udp\nremote-cert-tls server\nauth-user-pass\n<ca>\n' > "$RUNNER_TEMP/test.ovpn"
+          cat "$ca" >> "$RUNNER_TEMP/test.ovpn"
+          echo '</ca>' >> "$RUNNER_TEMP/test.ovpn"
+          timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn"
+          echo 'up disabled' >> "$RUNNER_TEMP/test.ovpn"
+          rc=0
+          timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn" || rc=$?
+          test "$rc" = 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-openvpn-profile-check
+          path: out/
+          retention-days: 3
+          if-no-files-found: error
