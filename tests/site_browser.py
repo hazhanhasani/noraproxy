@@ -115,7 +115,9 @@ with sync_playwright() as pw:
     for w in (1366, 390, 320):
         panel = browser.new_page(viewport={'width': w, 'height': 850})
         panel.goto('http://127.0.0.1:8216/panel.html')
-        assert panel.locator("select").count() == 4
+        names = panel.locator("form select").evaluate_all("items => items.map(item => item.name)")
+        assert sorted(names) == ["api", "code", "days", "platform", "version"], names
+        assert panel.locator("select[name=platform]").input_value() == "android"
         assert panel.locator('.bin').count() == 7
         assert panel.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         # Measure the rendered bars once the initial scale animation has settled.
