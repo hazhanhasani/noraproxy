@@ -8,14 +8,19 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -26,6 +31,9 @@ import java.security.MessageDigest
 
 data class NoraUpdateState(
     val busy: Boolean = false,
+    val installing: Boolean = false,
+    val betaEnabled: Boolean = false,
+    val betaCandidate: Boolean = false,
     val progress: Int = 0,
     val available: Boolean = false,
     val downloaded: Boolean = false,
@@ -39,49 +47,107 @@ data class NoraUpdateState(
 /** Full download stays in NoraProxy. Only the final OS installation requires consent. */
 class NoraUpdater(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val data = MutableStateFlow(NoraUpdateState())
+    private val preferences = context.getSharedPreferences(NoraBetaInstall.PREFERENCES, Context.MODE_PRIVATE)
+    private val data = MutableStateFlow(NoraUpdateState(betaEnabled = preferences.getBoolean(NoraBetaInstall.OPT_IN, false)))
     val state = data.asStateFlow()
-    private data class Release(val version: String, val notes: String, val url: String, val sha: String, val size: Long, val compact: Boolean)
+    private data class Release(val tag: NoraReleasePolicy.ReleaseTag, val notes: String, val url: String,
+                               val sha: String, val size: Long, val compact: Boolean) {
+        val version get() = tag.tag.removePrefix("v")
+    }
+
+    // All selection/ownership changes occur on Main. Stale IO completions cannot publish UI state.
     private var candidate: Release? = null
     private var downloaded: File? = null
+    private var operation: Job? = null
+    private var generation = 0
 
-    fun dispose() = scope.cancel()
+    fun dispose() {
+        scope.cancel()
+        clearCandidate()
+    }
+
+    private fun clearCandidate() {
+        candidate = null
+        downloaded?.delete()
+        downloaded = null
+    }
+
+    fun setBetaEnabled(enabled: Boolean) {
+        if (data.value.installing || data.value.betaEnabled == enabled) return
+        preferences.edit().putBoolean(NoraBetaInstall.OPT_IN, enabled).apply()
+        if (!enabled) NoraBetaInstall.revoke(context)
+        generation++
+        operation?.cancel()
+        clearCandidate()
+        data.value = NoraUpdateState(betaEnabled = enabled)
+        check()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedVersion() = context.packageManager
+        .getPackageInfo(context.packageName, 0).versionName.orEmpty()
+
+    private fun allowed(release: Release, betaEnabled: Boolean) =
+        NoraReleasePolicy.updateTags(listOf(release.tag), installedVersion(), betaEnabled).isNotEmpty()
 
     fun check() {
         if (data.value.busy) return
-        scope.launch {
-            data.value = NoraUpdateState(busy = true, message = "بررسی نسخه جدید...")
+        clearCandidate()
+        val selected = data.value.betaEnabled
+        val attempt = ++generation
+        data.value = NoraUpdateState(busy = true, betaEnabled = selected, message = "بررسی نسخه جدید...")
+        operation = scope.launch {
             try {
-                val remote = withContext(Dispatchers.IO) { fetchRelease() }
-                candidate = if (isNewer(remote.version)) remote else null
-                downloaded = null
+                val remote = withContext(Dispatchers.IO) { fetchRelease(installedVersion(), selected) }
+                if (attempt != generation) return@launch
+                candidate = remote
                 data.value = NoraUpdateState(
-                    available = candidate != null, version = candidate?.version.orEmpty(),
-                    notes = candidate?.notes.orEmpty(),
-                    sizeBytes = candidate?.size ?: 0L,
-                    compact = candidate?.compact == true,
-                    message = if (candidate != null) "نسخه جدید برای دانلود آماده است."
-                    else "NoraProxy به‌روز است."
+                    betaEnabled = selected, betaCandidate = remote?.tag?.prerelease == true,
+                    available = remote != null, version = remote?.version.orEmpty(),
+                    notes = remote?.notes.orEmpty(), sizeBytes = remote?.size ?: 0L,
+                    compact = remote?.compact == true,
+                    message = if (remote != null) "نسخه جدید برای دانلود آماده است."
+                    else "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست."
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                data.value = NoraUpdateState(message = "بررسی ناموفق: " + (e.message ?: "خطا").take(95))
+                if (attempt == generation) data.value = NoraUpdateState(betaEnabled = selected,
+                    message = "بررسی ناموفق: " + (e.message ?: "خطا").take(95))
             }
         }
     }
 
     fun download() {
         val release = candidate ?: return
-        if (data.value.busy) return
-        scope.launch {
-            data.value = data.value.copy(busy = true, progress = 0, message = "در حال دانلود درون برنامه...")
+        if (data.value.busy || !allowed(release, data.value.betaEnabled)) return
+        val attempt = generation
+        data.value = data.value.copy(busy = true, progress = 0, message = "در حال دانلود درون برنامه...")
+        operation = scope.launch {
+            var file: File? = null
             try {
-                downloaded = withContext(Dispatchers.IO) { downloadAndVerify(release) }
+                val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+                val temporary = File.createTempFile("update-", ".apk", directory)
+                file = temporary
+                withContext(Dispatchers.IO) {
+                    downloadAndVerify(release, temporary) { progress ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (generation == attempt) data.value = data.value.copy(progress = progress)
+                        }
+                    }
+                }
+                if (generation != attempt || !allowed(release, data.value.betaEnabled)) return@launch
+                downloaded = temporary
+                file = null // Ownership is transferred only after the current-channel check.
                 data.value = data.value.copy(busy = false, downloaded = true, progress = 100,
                     message = "APK و امضای آن تأیید شد. آماده نصب.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                downloaded = null
-                data.value = data.value.copy(busy = false, downloaded = false,
+                if (attempt == generation) data.value = data.value.copy(busy = false, downloaded = false,
                     message = "دانلود یا اعتبارسنجی ناموفق: " + (e.message ?: "خطا").take(85))
+            } finally {
+                file?.delete()
             }
         }
     }
@@ -89,7 +155,7 @@ class NoraUpdater(private val context: Context) {
     fun install() {
         val file = downloaded?.takeIf { it.isFile } ?: return
         val release = candidate ?: return
-        if (data.value.busy) return
+        if (data.value.busy || !allowed(release, data.value.betaEnabled)) return
         try {
             // Require explicit Android installation permission. The final
             // confirmation UI is always displayed by the operating system.
@@ -109,8 +175,9 @@ class NoraUpdater(private val context: Context) {
             return
         }
 
-        scope.launch {
-            data.value = data.value.copy(busy = true, message = "در حال آماده‌سازی نصب امن...")
+        // The channel cannot change while this explicit hand-off to Android is staged.
+        data.value = data.value.copy(busy = true, installing = true, message = "در حال آماده‌سازی نصب امن...")
+        operation = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     // Revalidate at the time of installation, not only after
@@ -120,6 +187,7 @@ class NoraUpdater(private val context: Context) {
                     file.inputStream().use { input ->
                         val buffer = ByteArray(1024 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             md.update(buffer, 0, count)
@@ -127,16 +195,19 @@ class NoraUpdater(private val context: Context) {
                     }
                     val hash = md.digest().joinToString("") { "%02x".format(it) }
                     require(hash == release.sha) { "فایل نصب تغییر کرده است." }
-                    verifyPackage(file)
-                    stageInstall(file)
+                    verifyPackage(file, release)
+                    currentCoroutineContext().ensureActive()
+                    stageInstall(file, release.tag.prerelease)
                 }
                 data.value = data.value.copy(
-                    busy = false,
+                    busy = false, installing = false,
                     message = "فایل به نصب‌کننده اندروید منتقل شد؛ نصب را تأیید کنید."
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 data.value = data.value.copy(
-                    busy = false, downloaded = true,
+                    busy = false, installing = false, downloaded = file.isFile,
                     message = "خطای آماده‌سازی نصب: " + (e.message ?: "خطا").take(110)
                 )
             }
@@ -148,7 +219,7 @@ class NoraUpdater(private val context: Context) {
      * passing MIUI a FileProvider content URI via ACTION_VIEW. This avoids
      * OEM "There was a problem parsing the package" URI hand-off failures.
      */
-    private fun stageInstall(file: File) {
+    private suspend fun stageInstall(file: File, beta: Boolean) {
         val installer = context.packageManager.packageInstaller
         val parameters = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL
@@ -165,11 +236,19 @@ class NoraUpdater(private val context: Context) {
             installer.openSession(sessionId).use { session ->
                 file.inputStream().use { source ->
                     session.openWrite("base.apk", 0, file.length()).use { target ->
-                        source.copyTo(target, 1024 * 1024)
+                        val buffer = ByteArray(1024 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            target.write(buffer, 0, count)
+                        }
                         session.fsync(target)
                     }
                 }
                 val callback = Intent(context, NoraInstallResultActivity::class.java)
+                    .putExtra(NoraBetaInstall.EXTRA_BETA, beta)
+                    .putExtra(NoraBetaInstall.EXTRA_SESSION, sessionId)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 // Must be mutable so Android can attach install status and
                 // its user-confirmation Intent (Android 12+ requirement).
@@ -179,25 +258,43 @@ class NoraUpdater(private val context: Context) {
                 val sender = PendingIntent.getActivity(
                     context, sessionId, callback, flags
                 ).intentSender
+                currentCoroutineContext().ensureActive()
+                if (beta) NoraBetaInstall.track(context, sessionId)
+                currentCoroutineContext().ensureActive()
                 session.commit(sender)
                 committed = true
             }
         } finally {
             if (!committed) {
+                if (beta) NoraBetaInstall.clear(context, sessionId)
                 runCatching { installer.abandonSession(sessionId) }
             }
         }
     }
 
-    private fun fetchRelease(): Release {
-        val response = JSONObject(readLimited(
-            "https://api.github.com/repos/hazhanhasani/noraproxy/releases/latest", 524288
+    private fun fetchRelease(installed: String, betaEnabled: Boolean): Release? {
+        val releases = JSONArray(readLimited(
+            "https://api.github.com/repos/hazhanhasani/noraproxy/releases?per_page=30", 2_097_152
         ).toString(Charsets.UTF_8))
-        require(!response.optBoolean("draft") && !response.optBoolean("prerelease"))
-        val version = response.getString("tag_name").removePrefix("v")
-        require(version.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) { "نسخه نامعتبر است." }
-        val assets = response.getJSONArray("assets")
-        val tag = response.getString("tag_name")
+        val entries = (0 until releases.length()).mapNotNull { i ->
+            val entry = releases.optJSONObject(i) ?: return@mapNotNull null
+            val draft = entry.opt("draft") as? Boolean ?: return@mapNotNull null
+            val prerelease = entry.opt("prerelease") as? Boolean ?: return@mapNotNull null
+            NoraReleasePolicy.ReleaseTag(entry.optString("tag_name"), prerelease, draft) to entry
+        }.toMap()
+        val choices = NoraReleasePolicy.updateTags(entries.keys.toList(), installed, betaEnabled)
+        for (choice in choices) {
+            val release = candidateAsset(entries.getValue(choice), choice)
+            if (release != null) return release
+        }
+        check(choices.isEmpty()) { "بستهٔ سازگار با امضا و اطلاعات بررسی فایل پیدا نشد." }
+        return null
+    }
+
+    private fun candidateAsset(response: JSONObject, choice: NoraReleasePolicy.ReleaseTag): Release? {
+        val version = choice.tag.removePrefix("v")
+        val assets = response.optJSONArray("assets") ?: return null
+        val tag = choice.tag
         val prefix = "https://github.com/hazhanhasani/noraproxy/releases/download/$tag/"
         val uploaded = (0 until assets.length()).map { assets.getJSONObject(it) }.filter {
             it.optString("state") == "uploaded" &&
@@ -221,76 +318,48 @@ class NoraUpdater(private val context: Context) {
             validateUrl(url)
             val notes = response.optString("body").lineSequence()
                 .filter(TunnelKind.Companion::showReleaseLine).joinToString("\n").trim()
-            return Release(version, notes, url, sha, size, name.startsWith("NoraLite-"))
+            return Release(choice, notes, url, sha, size, name.startsWith("NoraLite-"))
         }
-        error("بستهٔ سازگار با امضا و اطلاعات بررسی فایل پیدا نشد.")
+        return null
     }
 
-    private fun isNewer(remote: String): Boolean {
-        val currentVersion = context.packageManager
-            .getPackageInfo(context.packageName, 0).versionName.orEmpty()
-            .removePrefix("v")
-        fun numeric(version: String): List<Int>? {
-            val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-dev)?$""")
-                .matchEntire(version) ?: return null
-            return (1..3).map { match.groupValues[it].toInt() }
-        }
-        val installed = numeric(currentVersion) ?: return false
-        val candidate = numeric(remote) ?: return false
-        for (index in 0..2) {
-            if (installed[index] != candidate[index]) {
-                return candidate[index] > installed[index]
-            }
-        }
-        // The signed -dev build is one versionCode behind its stable sibling.
-        return currentVersion.endsWith("-dev") && !remote.endsWith("-dev")
-    }
-
-    private fun downloadAndVerify(release: Release): File {
-        val dir = File(context.filesDir, "updates").apply { mkdirs() }
-        val part = File(dir, "nora-upgrade.part.apk")
-        val target = File(dir, "nora-upgrade.apk")
-        part.delete()
-        target.delete()
+    private suspend fun downloadAndVerify(release: Release, file: File, progress: suspend (Int) -> Unit) {
+        val conn = open(release.url)
         try {
-            val conn = open(release.url)
-            try {
-                require(conn.responseCode == 200) { "خطای شبکه" }
-                val length = conn.contentLengthLong
-                require(length < 0 || length <= MAX_APK) { "فایل بیش از حد بزرگ است." }
-                val hash = MessageDigest.getInstance("SHA-256")
-                var total = 0L
-                conn.inputStream.use { input ->
-                    FileOutputStream(part).use { output ->
-                        val buffer = ByteArray(32768)
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n == -1) break
-                            total += n
-                            require(total <= MAX_APK) { "دانلود بیش از حد بزرگ است." }
-                            hash.update(buffer, 0, n)
-                            output.write(buffer, 0, n)
-                            data.value = data.value.copy(progress =
-                                (total * 100 / release.size).toInt().coerceIn(0, 99))
+            require(conn.responseCode == 200) { "خطای شبکه" }
+            val length = conn.contentLengthLong
+            require(length < 0 || length == release.size) { "حجم APK با اطلاعات به‌روزرسانی یکسان نیست." }
+            val hash = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            var shown = 0
+            conn.inputStream.use { input ->
+                FileOutputStream(file).use { output ->
+                    val buffer = ByteArray(32768)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n == -1) break
+                        total += n
+                        require(total <= release.size) { "دانلود بیش از حد بزرگ است." }
+                        hash.update(buffer, 0, n)
+                        output.write(buffer, 0, n)
+                        val percent = (total * 100 / release.size).toInt().coerceIn(0, 99)
+                        if (percent > shown) {
+                            progress(percent)
+                            shown = percent
                         }
-                        output.fd.sync()
                     }
+                    output.fd.sync()
                 }
-                require(total == release.size) { "دانلود ناقص است." }
-                val actual = hash.digest().joinToString("") { "%02x".format(it) }
-                require(actual == release.sha) { "هش فایل یکسان نیست." }
-                verifyPackage(part)
-                require(part.renameTo(target)) { "خطا در ذخیره APK" }
-                return target
-            } finally { conn.disconnect() }
-        } catch (e: Exception) {
-            part.delete()
-            target.delete()
-            throw e
-        }
+            }
+            require(total == release.size) { "دانلود ناقص است." }
+            val actual = hash.digest().joinToString("") { "%02x".format(it) }
+            require(actual == release.sha) { "هش فایل یکسان نیست." }
+            verifyPackage(file, release)
+        } finally { conn.disconnect() }
     }
 
-    private fun verifyPackage(file: File) {
+    private fun verifyPackage(file: File, release: Release) {
         val manager = context.packageManager
         @Suppress("DEPRECATION")
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
@@ -302,6 +371,7 @@ class NoraUpdater(private val context: Context) {
         @Suppress("DEPRECATION")
         val own = manager.getPackageInfo(context.packageName, flags)
         require(apk.packageName == own.packageName) { "پکیج اشتباه است." }
+        require(apk.versionName == release.version) { "شمارهٔ نسخهٔ APK با نسخهٔ انتخاب‌شده یکسان نیست." }
         @Suppress("DEPRECATION")
         val oldCode = if (Build.VERSION.SDK_INT >= 28) own.longVersionCode else own.versionCode.toLong()
         @Suppress("DEPRECATION")

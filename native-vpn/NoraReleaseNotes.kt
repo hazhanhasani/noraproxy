@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -126,14 +127,29 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
 }
 
 @Composable
-internal fun NoraUpdateCard(state: NoraUpdateState, onAction: () -> Unit) {
+internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> Unit, onAction: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = colors.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NoraSectionTitle(R.drawable.ic_check_update_24dp,
                 "نسخهٔ فعلی " + persianNumber(BuildConfig.VERSION_NAME))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("دریافت نسخه‌های آزمایشی (بتا)", color = colors.onSurface,
+                        style = MaterialTheme.typography.titleSmall)
+                    Text("بتا ممکن است ناپایدار باشد. نصب آن همیشه به تأیید شما نیاز دارد.",
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = state.betaEnabled, onCheckedChange = onBetaChange, enabled = !state.installing,
+                    modifier = Modifier.semantics {
+                        contentDescription = "دریافت نسخه‌های آزمایشی (بتا)"
+                    })
+            }
             if (state.available) {
+                if (state.betaCandidate) Text("نسخهٔ آزمایشی (بتا)", color = colors.primary,
+                    style = MaterialTheme.typography.labelLarge)
                 Text("نسخهٔ " + persianNumber(state.version) + " · " +
                     (if (state.compact) "بستهٔ سازگار با دستگاه" else "بستهٔ جامع") + " · " +
                     formatBytes(state.sizeBytes), style = MaterialTheme.typography.bodyMedium)
