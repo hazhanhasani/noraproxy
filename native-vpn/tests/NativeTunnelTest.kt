@@ -158,7 +158,23 @@ class NativeTunnelTest {
         bad(explicitClient.replace("pull\n", ""))
         bad(explicitClient.replace("remote-cert-tls server", "remote-cert-tls client"))
 
-        assertEquals(vpn, TunnelProfiles.parse(vpn).text)
+        val prompted = TunnelProfiles.parse(vpn) as OpenSpec
+        assertEquals(vpn, prompted.text)
+        assertTrue(prompted.promptLogin)
+        assertFalse(prompted.hasCertificate)
+        assertFalse(OpenInput(prompted, "", "test", "").matches(prompted))
+        val answer = OpenInput(prompted, "fixture", "example", "")
+        assertTrue(answer.matches(prompted))
+        assertFalse(answer.matches(TunnelProfiles.parse(vpn.replace("1194", "443")) as OpenSpec))
+        val inline = TunnelProfiles.parse(vpn.replace("auth-user-pass",
+            "<auth-user-pass>\nfixture\nexample-value\n</auth-user-pass>") + "\npersist-tun") as OpenSpec
+        assertFalse(inline.promptLogin)
+        assertEquals("fixture", inline.username)
+        assertEquals("example-value", inline.password)
+        assertFalse(inline.config.contains("example-value"))
+        assertTrue(inline.config.contains("auth-user-pass\n"))
+        assertFalse(inline.config.contains("persist-tun"))
+        assertFalse(inline.toString().contains("example-value"))
         assertTrue(TunnelProfiles.parse(vpn.replace("1194 udp", "443 tcp-client")) is OpenSpec)
         listOf("plugin /tmp/x", "up x", "script-security 2", "remote-random\\\nconfig x",
             "management localhost 9999", "key ../other", "proto bogus", "verb 8", "config more.conf").forEach {

@@ -85,9 +85,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
         val row = rows.firstOrNull { it.id == status.id } ?: return@LaunchedEffect
         val attempt = status.authorization ?: return@LaunchedEffect
         try {
-            val request = if (row.kind == TunnelKind.OPENVPN) {
-                withContext(Dispatchers.IO) { OpenBinding.permission(context.applicationContext) }
-            } else VpnService.prepare(context)
+            val request = VpnService.prepare(context)
             if (NativeSession.state.value.authorization != attempt) return@LaunchedEffect
             if (request == null) NativeSession.launch(context, row.id, attempt)
             else if (status.permissionGrants >= 2) NativeSession.permissionResult(attempt, false)
@@ -138,30 +136,48 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             dismissButton = { TextButton(onClick = { SharedTunnel.attachment.value = null }) { Text("لغو") } })
     }
     controls.confirming?.let { row ->
+        var open by remember(row.id) { mutableStateOf<OpenSpec?>(null) }
+        var username by remember(row.id) { mutableStateOf("") }
+        var password by remember(row.id) { mutableStateOf("") }
+        var keyPassword by remember(row.id) { mutableStateOf("") }
         var info by remember(row.id) { mutableStateOf<String?>(null) }
         LaunchedEffect(row.id) {
             try {
-                info = withContext(Dispatchers.IO) {
-                    when (val spec = TunnelProfiles.parse(TunnelVault.get(context, row.id).body)) {
+                val spec = withContext(Dispatchers.IO) {
+                    TunnelProfiles.parse(TunnelVault.get(context, row.id).body)
+                }
+                open = spec as? OpenSpec
+                info = when (spec) {
                         is WireSpec -> "اتصال پس از تأیید تبادل کلید با همهٔ همتاها نمایش داده می‌شود. در صورت نیاز ترافیک ارسال کنید."
-                        is OpenSpec -> "برای اتصال، کانفیگ و کلیدها به برنامه OpenVPN for Android نصب‌شده از F-Droid فرستاده می‌شود. مدیریت مجوز و اتصال با آن برنامه است. یک نسخه موقت از پروفایل با سیاست ذخیره‌سازی همان برنامه نگهداری می‌شود." +
-                            if (spec.advisory.isEmpty()) "" else "\nگزینه‌های نادیده‌گرفته‌شده توسط آن برنامه\n" + spec.advisory.joinToString()
+                        is OpenSpec -> "اتصال با موتور داخلی نورا انجام می‌شود. پس از برقراری تونل برای تأیید دریافت داده، یک صفحه را باز کنید." +
+                            if (spec.advisory.isEmpty()) "" else "\nگزینه‌های مدیریت‌شده توسط نورا\n" + spec.advisory.joinToString()
                         is SshSpec -> buildString {
                             append("تونل TCP و DNS از طریق SSH. سایر ترافیک UDP عبور نمی‌کند. اثر انگشت را با مدیر سرور بررسی کنید.\n")
                             append("SHA256:" + kotlin.io.encoding.Base64.Default.encode(spec.pin).trimEnd('='))
                             spec.local?.let { append("\nانتقال محلی " + it.listen + " ← " + it.host + " / " + it.target) }
                             spec.remote?.let { append("\nدسترسی سرور از پورت " + it.listen + " به پورت محلی " + it.target) }
                         }
-                    }
                 }
             } catch (_: Exception) { controls.confirming = null; message(Failure.VAULT.messageFa) }
         }
+        val input = open?.let { OpenInput(it, username, password, keyPassword) }
+        val ready = open?.let { input?.matches(it) == true } ?: true
         AlertDialog(onDismissRequest = { controls.confirming = null }, properties = secure,
-            title = { Text("اتصال به " + row.name) }, text = { Text(info ?: "در حال بررسی") },
-            confirmButton = { TextButton(enabled = info != null && !status.active, onClick = {
+            title = { Text("اتصال به " + row.name) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(info ?: "در حال بررسی")
+                if (open?.promptLogin == true) {
+                    OutlinedTextField(username, { username = it.take(1024) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                        label = { Text("نام کاربری") })
+                    OpenSecret(password, "رمز عبور") { password = it }
+                }
+                if (open?.promptKey == true) OpenSecret(keyPassword, "رمز کلید خصوصی") { keyPassword = it }
+            } },
+            confirmButton = { TextButton(enabled = info != null && ready && !status.active, onClick = {
                 controls.confirming = null
                 // Keep the in-flight result bound to its original attempt. Reserving creates a fresh grant budget.
-                NativeSession.reserve(row.id)
+                NativeSession.reserve(row.id, input)
             }) { Text("اتصال") } },
             dismissButton = { TextButton(onClick = { controls.confirming = null }) { Text("لغو") } })
     }
@@ -237,4 +253,12 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             }) { Text("انتخاب محل ذخیره") } },
             dismissButton = { TextButton(onClick = { controls.exporting = null }) { Text("لغو") } })
     }
+}
+
+@Composable
+private fun OpenSecret(value: String, label: String, setValue: (String) -> Unit) {
+    OutlinedTextField(value, { setValue(it.take(1024)) }, singleLine = true,
+        label = { Text(label) },
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
 }

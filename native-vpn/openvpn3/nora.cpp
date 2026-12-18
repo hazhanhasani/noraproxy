@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include <client/ovpncli.hpp>
+#include <openvpn/log/lognull.hpp>
 #include <openvpn/client/dns.hpp>
 
 namespace {
@@ -142,7 +143,7 @@ struct Registration {
 
 extern "C" JNIEXPORT jint JNICALL Java_com_v2ray_ang_ui_main_OpenCore_runNative(
     JNIEnv *env, jobject owner, jlong id, jbyteArray profile, jbyteArray user,
-    jbyteArray password, jboolean certificate) {
+    jbyteArray password, jboolean certificate, jbyteArray keyPassword) {
     try {
         jclass type = env->GetObjectClass(owner);
         if (!type || id <= 0) return Invalid;
@@ -151,7 +152,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_v2ray_ang_ui_main_OpenCore_runNative(
         api::Config cfg;
         api::ProvideCreds creds;
         if (!copyBytes(env, profile, cfg.content) || cfg.content.empty() ||
-            !copyBytes(env, user, creds.username) || !copyBytes(env, password, creds.password)) return Invalid;
+            !copyBytes(env, user, creds.username) || !copyBytes(env, password, creds.password) ||
+            !copyBytes(env, keyPassword, cfg.privateKeyPassword)) return Invalid;
         cfg.connTimeout = 32;
         cfg.clockTickMS = 500;
         cfg.disableClientCert = certificate != JNI_TRUE;
@@ -160,7 +162,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_v2ray_ang_ui_main_OpenCore_runNative(
         cfg.tunPersist = false;
         cfg.enableRouteEmulation = false;
         const auto eval = client.eval_config(cfg);
-        if (eval.error || eval.privateKeyPasswordRequired || !eval.staticChallenge.empty()) return Invalid;
+        if (eval.error || (eval.privateKeyPasswordRequired && cfg.privateKeyPassword.empty()) || !eval.staticChallenge.empty()) return Invalid;
         if (!creds.username.empty() || !eval.autologin) {
             if (creds.username.empty() || creds.password.empty() || client.provide_creds(creds).error) return Auth;
         }

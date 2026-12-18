@@ -232,3 +232,13 @@ extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_verifyLocal(
     __android_log_print(ANDROID_LOG_INFO, "NoraVPNBridge", "LOCAL_OPENVPN_APP_SESSION_STOP_JOIN_PASS");
     return 0;
 }
+
+extern "C" JNIEXPORT jint JNICALL Java_nora_bridgeqa_BridgeProbe_probePayload(
+    JNIEnv *env, jclass, jobject owner, jstring token) {
+    auto nonce = copyText(env, token);
+    if (nonce.size() != 32 || env->ExceptionCheck()) return 11;
+    auto type = env->GetObjectClass(owner);
+    auto bind = env->GetMethodID(type, "bindLocalSocket", "(I)I");
+    if (!bind || env->ExceptionCheck()) return 12;
+    return nonceExchange(env, owner, bind, nonce);
+}

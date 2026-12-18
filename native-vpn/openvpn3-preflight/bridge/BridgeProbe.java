@@ -22,6 +22,7 @@ public final class BridgeProbe extends Activity {
     private static native int verifyBoundary(ProbeService owner, long token, int ownedFd);
     private static final java.util.concurrent.atomic.AtomicLong runs = new java.util.concurrent.atomic.AtomicLong();
     private static native boolean stopLocal(long runId);
+    private static native int probePayload(ProbeService owner, String nonce);
     private static native int verifyLocal(ProbeService owner, String ca, String cert, String key, String nonce, boolean cancelWhileConnecting, long runId);
     private boolean bound;
     private boolean awaitingConsent;
@@ -256,7 +257,20 @@ public final class BridgeProbe extends Activity {
                         return;
                     }
                 }
-                if (!cancelWhileConnecting) Log.i(TAG, "LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS");
+                if (!cancelWhileConnecting) {
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        String challenge = (attempt == 0 ? "CA" : "DA") +
+                            (nonce.charAt(2) == '0' ? "1" : "0") + nonce.substring(3);
+                        int result = fixture.runEmbedded(ca, cert, key, () -> probePayload(this, challenge));
+                        if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
+                        if (result != 0) {
+                            Log.e(TAG, "LOCAL_OPENVPN_FAIL_PRODUCT_" + result);
+                            return;
+                        }
+                        Log.i(TAG, "LOCAL_OPENVPN_EMBEDDED_DATA_AND_TEARDOWN_PASS");
+                    }
+                    Log.i(TAG, "LOCAL_OPENVPN_IN_PROCESS_RECONNECT_PASS");
+                }
             } catch (Exception | LinkageError unexpected) {
                 Log.e(TAG, "LOCAL_OPENVPN_FAIL_" + unexpected.getClass().getSimpleName());
             } finally {
