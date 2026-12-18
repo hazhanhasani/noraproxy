@@ -25,6 +25,27 @@ jobs:
           test "$GITHUB_REPOSITORY" = hazhanhasani/noraproxy
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_REF_PROTECTED" = true
+      - name: Require pre-existing restricted release environment without reading its variables
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.error, urllib.request
+          url = 'https://api.github.com/repos/hazhanhasani/noraproxy/environments/windows-release'
+          try:
+              with urllib.request.urlopen(url, timeout=15) as response:
+                  settings = json.load(response)
+          except urllib.error.HTTPError as error:
+              if error.code == 404:
+                  raise SystemExit('Missing configured GitHub environment: windows-release.')
+              raise SystemExit('Could not verify windows-release protection settings.')
+          except (urllib.error.URLError, ValueError):
+              raise SystemExit('Could not verify windows-release protection settings.')
+          reviewers = any(rule.get('type') == 'required_reviewers' and bool(rule.get('reviewers'))
+                          for rule in settings.get('protection_rules', []))
+          branch_policy = settings.get('deployment_branch_policy') or {}
+          if not reviewers or not (branch_policy.get('protected_branches') or branch_policy.get('custom_branch_policies')):
+              raise SystemExit('windows-release must have a required reviewer and deployment branch restrictions.')
+          PY
   sign-inert-fixtures:
     needs: validate-request
     runs-on: windows-2022
