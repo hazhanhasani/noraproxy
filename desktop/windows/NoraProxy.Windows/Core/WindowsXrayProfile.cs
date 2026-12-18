@@ -46,7 +46,7 @@ internal static partial class WindowsXrayProfile
 
     internal static string BuildTun(string shareLink)
     {
-        if (shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
+        if (string.IsNullOrEmpty(shareLink) || shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
         if (shareLink.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
             return BuildConfig(BuildVMess(shareLink[8..]));
         if (shareLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
@@ -75,14 +75,19 @@ internal static partial class WindowsXrayProfile
         }
         string Option(string key, string fallback = "") => query.Remove(key, out var value) ? value : fallback;
         string security = Option("security", trojan ? "tls" : ""), transport = Option("type", "tcp");
-        if (Option("encryption", "none") != "none" || security is not ("tls" or "reality") ||
-            (trojan && security != "tls") ||
-            transport is not ("tcp" or "raw" or "ws" or "grpc") ||
+        // Exporters commonly spell out verification-on. Accept only its exact safe values:
+        // neither value is passed to the engine, so the strict TLS defaults remain unchanged.
+        if (Option("allowInsecure", "0") is not ("0" or "false"))
+            throw Invalid(ProfileIssue.CertificateVerification);
+        if (security is not ("tls" or "reality") || (trojan && security != "tls"))
+            throw Invalid(ProfileIssue.TransportSecurity);
+        if (transport is not ("tcp" or "raw" or "ws" or "grpc") ||
             ((transport is "ws" or "grpc") && security == "reality"))
-            throw Invalid();
+            throw Invalid(ProfileIssue.Transport);
+        if (Option("encryption", "none") != "none") throw Invalid(ProfileIssue.ExtraOptions);
         bool ws = transport == "ws", grpc = transport == "grpc";
         string flow = Option("flow");
-        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || grpc || trojan)) throw Invalid();
+        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || grpc || trojan)) throw Invalid(ProfileIssue.Transport);
 
         string sni = Option("sni", security == "tls" ? uri.IdnHost : "");
         if (!Host(sni)) throw Invalid();
@@ -136,7 +141,7 @@ internal static partial class WindowsXrayProfile
             if (mode is not ("gun" or "multi")) throw Invalid();
             stream["grpcSettings"] = new JsonObject { ["serviceName"] = service, ["multiMode"] = mode == "multi" };
         }
-        if (query.Count != 0) throw Invalid();
+        if (query.Count != 0) throw Invalid(ProfileIssue.ExtraOptions);
 
         if (trojan)
             return ServerOutbound("trojan", "password", password, uri, stream);
@@ -175,6 +180,33 @@ internal static partial class WindowsXrayProfile
         value.Length is > 0 and <= 253 && !value.Any(char.IsWhiteSpace) &&
         (Uri.CheckHostName(value) == UriHostNameType.Dns || IPAddress.TryParse(value, out _));
 
-    private static ArgumentException Invalid() =>
-        new("کانفیگ Xray یا تنظیمات انتقال آن در موتور ویندوز پشتیبانی نمی‌شود.");
+    private enum ProfileIssue { Invalid, Authentication, CertificateVerification, TransportSecurity, Transport, ExtraOptions, ShadowsocksPlugin }
+
+    // These fixed labels must never contain a host, UUID, password, parameter name or raw profile value.
+    private static string Explain(ProfileIssue issue) => issue switch {
+        ProfileIssue.Authentication => "احراز هویت این کانفیگ قالب معتبری ندارد.",
+        ProfileIssue.CertificateVerification => "این کانفیگ تأیید گواهی را به‌صورت امن مشخص نکرده است.",
+        ProfileIssue.TransportSecurity => "این مسیر به TLS یا حالت پشتیبانی‌شدهٔ Reality نیاز دارد.",
+        ProfileIssue.Transport => "روش انتقال یا ترکیب امنیت و انتقال این مسیر در ویندوز پشتیبانی نمی‌شود.",
+        ProfileIssue.ExtraOptions => "این کانفیگ گزینه‌ها یا فیلدهایی خارج از تنظیمات پشتیبانی‌شده دارد.",
+        ProfileIssue.ShadowsocksPlugin => "پارامتر الحاقی یا افزونهٔ این Shadowsocks در ویندوز پشتیبانی نمی‌شود.",
+        _ => "قالب یا جزئیات این کانفیگ Xray در ویندوز معتبر نیست."
+    };
+
+    private sealed class ProfileValidationException(ProfileIssue issue) : ArgumentException(Explain(issue))
+    {
+        internal ProfileIssue Issue { get; } = issue;
+    }
+
+    private static ArgumentException Invalid(ProfileIssue issue = ProfileIssue.Invalid) =>
+        new ProfileValidationException(issue);
+
+    internal static string? CompatibilityIssue(string shareLink)
+    {
+        try { _ = BuildTun(shareLink); return null; }
+        catch (ProfileValidationException error) { return Explain(error.Issue); }
+        catch (ArgumentException) { return Explain(ProfileIssue.Invalid); }
+        catch (UriFormatException) { return Explain(ProfileIssue.Invalid); }
+        catch (JsonException) { return Explain(ProfileIssue.Invalid); }
+    }
 }

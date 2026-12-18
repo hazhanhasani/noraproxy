@@ -12,17 +12,25 @@ public sealed record SubscriptionEntry(
     internal SubscriptionUsage? Usage { get; init; }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SubscriptionEntry, Eligibility> Checked = new();
-    private sealed record Eligibility(bool Allowed);
+    private sealed record Eligibility(string? Issue);
+    private bool IsXrayKind => Kind is "vless" or "vmess" or "ss" or "trojan";
+    private Eligibility XrayEligibility =>
+        Checked.GetValue(this, static entry => new(WindowsXrayProfile.CompatibilityIssue(entry.Value)));
+
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanUseXray => Kind is "vless" or "vmess" or "ss" or "trojan" && Checked.GetValue(this, static entry =>
+    public bool CanUseXray => IsXrayKind && XrayEligibility.Issue is null;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? CompatibilityIssue => Kind switch
     {
-        try
-        {
-            _ = WindowsXrayProfile.BuildTun(entry.Value);
-            return new Eligibility(true);
-        }
-        catch (Exception) { return new Eligibility(false); }
-    }).Allowed;
+        "vless" or "vmess" or "ss" or "trojan" => XrayEligibility.Issue,
+        "hysteria2" or "hy2" => "موتور Windows هنوز از Hysteria2 پشتیبانی نمی‌کند.",
+        "tuic" => "موتور Windows هنوز از TUIC پشتیبانی نمی‌کند.",
+        "ssh" or "openvpn" or "wireguard" when SourceSubscriptionId is not null =>
+            "برای اتصال، این پروفایل بومی را جدا از اشتراک وارد کنید.",
+        "ssh" or "openvpn" or "wireguard" => CanTunnel ? null : "قالب یا گزینه‌های پروفایل بومی معتبر نیست.",
+        _ => "این نوع مسیر در موتور ویندوز قابل اتصال نیست."
+    };
     [System.Text.Json.Serialization.JsonIgnore]
     public bool CanRefresh => Kind == "subscription";
     public override string ToString() => DisplayName;

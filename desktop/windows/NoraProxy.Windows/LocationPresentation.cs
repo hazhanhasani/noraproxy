@@ -27,7 +27,7 @@ public partial class MainWindow
             get
             {
                 var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel
-                    ? "مسیر ذخیره‌شده" : "تنظیمات این مسیر در ویندوز پشتیبانی نمی‌شود";
+                    ? "مسیر ذخیره‌شده" : Entry.CompatibilityIssue ?? "این مسیر در موتور ویندوز قابل اتصال نیست.";
                 return Country is { } country ? country.Name + " · " + status : status;
             }
         }
