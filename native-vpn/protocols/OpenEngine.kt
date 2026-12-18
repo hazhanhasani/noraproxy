@@ -47,15 +47,23 @@ internal class OpenBinding(private val context: Context) : ServiceConnection, Au
             .setClassName(PACKAGE, PACKAGE + ".api.ExternalOpenVPNService")
         bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
         if (!bound) throw TunnelFailure(Failure.OPENVPN)
-        return withTimeout(6000) { ready.await() }
+        val service = withTimeout(6000) { ready.await() }
+        if (lost) throw TunnelFailure(Failure.OPENVPN)
+        return service
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         if (trusted(context)) ready.complete(IOpenVPNAPIService.Stub.asInterface(binder))
         else ready.completeExceptionally(TunnelFailure(Failure.OPENVPN))
     }
-    override fun onServiceDisconnected(name: ComponentName) { lost = true }
-    override fun onBindingDied(name: ComponentName) { lost = true }
+    private fun bindingLost() {
+        lost = true
+        ready.completeExceptionally(TunnelFailure(Failure.OPENVPN))
+    }
+
+    override fun onNullBinding(name: ComponentName) = bindingLost()
+    override fun onServiceDisconnected(name: ComponentName) = bindingLost()
+    override fun onBindingDied(name: ComponentName) = bindingLost()
     override fun close() {
         if (bound) context.unbindService(this)
         bound = false
