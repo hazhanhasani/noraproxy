@@ -108,7 +108,25 @@ function Get-OwnedAdapter {
     if ($rows.Count -eq 1) { return $rows[0] }
     return $null
 }
-function Start-OpenVpn([string] $Profile, [switch] $ObserveOutput) {
+function Add-OpenVpnCategories($Instance, [string] $Output) {
+    # Only synthetic fixture categories are reported. Never print the native stdout/stderr text.
+    $categories = [ordered]@{
+        'option-validation' = '(?i)options error|unrecognized option|incorrect.*option|unknown option'
+        'driver-or-adapter' = '(?i)cannot open.*(tap|tun|dco)|no (tap|tun|ovpn-dco).*adapter|all (tap|ovpn-dco).*in use|device.*not found|failed to open.*adapter|wintun.*(unavailable|failed)'
+        'adapter-address' = '(?i)(netsh|dhcp|ifconfig).*(error|failed)|failed to assign|ip address.*failed'
+        'route-configuration' = '(?i)route.*(error|failed)|error.*route'
+        'transport-bind' = '(?i)socket bind failed|address already in use|socket.*permission denied'
+        'tls-verification' = '(?i)VERIFY ERROR|certificate verify failed|peer certificate'
+        'tls-handshake' = '(?i)TLS Error|TLS handshake failed|AUTH_FAILED|no shared cipher|failed to negotiate cipher'
+        'stop-signal' = '(?i)SIGTERM|process exiting|service event'
+        'initialized' = '(?m)^Initialization Sequence Completed\s*$'
+        'fatal' = '(?i)Exiting due to fatal error'
+    }
+    foreach ($name in $categories.Keys) {
+        if ($Output -match $categories[$name]) { [void]$Instance.Categories.Add($name) }
+    }
+}
+function Start-OpenVpn([string] $Profile, [ValidateSet('peer','client')][string] $Role, [switch] $ObserveOutput) {
     $name = 'Global\NoraOpenVpnFixture-' + [Guid]::NewGuid().ToString('N')
     $event = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $name)
     $process = $null
@@ -118,7 +136,8 @@ function Start-OpenVpn([string] $Profile, [switch] $ObserveOutput) {
         $stdout = if (!$ObserveOutput) { $process.StandardOutput.ReadToEndAsync() }
         $process.StandardInput.Write($Profile + "`n")
         $process.StandardInput.Close()
-        return @{Process=$process; ExitEvent=$event; ErrorDrain=$stderr; OutputDrain=$stdout}
+        return @{Process=$process; ExitEvent=$event; Role=$Role; ErrorDrain=$stderr; OutputDrain=$stdout
+            PendingLine=$null; Categories=[Collections.Generic.HashSet[string]]::new()}
     } catch {
         if ($process -and !$process.HasExited) { $process.Kill($true) }
         if ($process) { $process.Dispose() }
@@ -128,14 +147,31 @@ function Start-OpenVpn([string] $Profile, [switch] $ObserveOutput) {
 }
 function Stop-OpenVpn($Instance) {
     if (!$Instance) { return }
+    $didForceStop = $false
     try {
         [void]$Instance.ExitEvent.Set()
         if (!$Instance.Process.WaitForExit(12000)) {
+            $didForceStop = $true
             $Instance.Process.Kill($true)
-            [void]$Instance.Process.WaitForExit(5000)
-            throw 'OpenVPN fixture did not stop gracefully.'
+            if (!$Instance.Process.WaitForExit(5000)) {
+                throw "OpenVPN fixture $($Instance.Role) did not stop after terminating its owned process."
+            }
         }
-        if ($Instance.Process.ExitCode -ne 0) { throw 'OpenVPN fixture returned an error on stop.' }
+        if ($Instance.PendingLine -and $Instance.PendingLine.Wait(2500)) {
+            Add-OpenVpnCategories $Instance $Instance.PendingLine.Result
+            $Instance.PendingLine = $null
+        }
+        if (!$Instance.OutputDrain -and !$Instance.PendingLine) {
+            $Instance.OutputDrain = $Instance.Process.StandardOutput.ReadToEndAsync()
+        }
+        foreach ($task in @($Instance.OutputDrain,$Instance.ErrorDrain)) {
+            if ($task -and $task.Wait(2500)) { Add-OpenVpnCategories $Instance $task.Result }
+        }
+        $details = if ($Instance.Categories.Count) { @($Instance.Categories | Sort-Object) -join ',' } else { 'none' }
+        if ($didForceStop -or $Instance.Process.ExitCode -ne 0) {
+            throw "OpenVPN fixture $($Instance.Role) exit $($Instance.Process.ExitCode); forced-stop=$didForceStop; categories=$details."
+        }
+        Write-Host "OpenVPN fixture $($Instance.Role) stopped; categories=$details."
     } finally { $Instance.Process.Dispose(); $Instance.ExitEvent.Dispose() }
 }
 function New-FixtureIdentity($Authority, [string] $CommonName, [string] $Eku) {
@@ -160,10 +196,14 @@ function New-FixtureIdentity($Authority, [string] $CommonName, [string] $Eku) {
 function Wait-OwnedRoute([Guid] $Adapter, $Client) {
     $limit = [DateTime]::UtcNow.AddSeconds(45)
     $initialized = $false
-    while (!$initialized -and !$Client.Process.HasExited -and [DateTime]::UtcNow -lt $limit) {
+    while (!$initialized -and [DateTime]::UtcNow -lt $limit) {
         $line = $Client.Process.StandardOutput.ReadLineAsync()
+        $Client.PendingLine = $line
         $timeLeft = [Math]::Max(1, [int]($limit - [DateTime]::UtcNow).TotalMilliseconds)
-        if (!$line.Wait($timeLeft) -or $null -eq $line.Result) { break }
+        if (!$line.Wait($timeLeft)) { break }
+        $Client.PendingLine = $null
+        if ($null -eq $line.Result) { break }
+        Add-OpenVpnCategories $Client $line.Result
         $initialized = $line.Result -ceq 'Initialization Sequence Completed'
     }
     if (!$initialized) { throw 'OpenVPN did not complete real mutual TLS and initialize the installed adapter.' }
@@ -196,7 +236,8 @@ if ($existingProducts.Count) { throw 'The image already has an OpenVPN product.'
 $defaults = @(Get-DefaultSnapshot)
 $dns = @(Get-UnderlayDns)
 $installer = $null; $product = $null; $installAttempted = $false
-$owned = $null; $adapterAttempted = $false; $peer = $null; $client = $null
+$owned = $null; $adapterAttempted = $false; $peer = $null; $client = $null; $primary = $null
+$cleanupErrors = [Collections.Generic.List[string]]::new()
 try {
     if (!$MsiPath) {
         $MsiPath = Join-Path $fixture 'OpenVPN-2.7.10-I001-amd64.msi'
@@ -262,15 +303,16 @@ try {
         "ifconfig 198.18.216.2 255.255.255.252`nroute-gateway 198.18.216.1`nroute 198.18.217.41 255.255.255.255`n" +
         "tls-client`nremote-cert-tls server`nremote 127.0.0.1 $port`nnobind`n" + $clientId
     if ($Driver -eq 'tap-windows6') { $clientConfig = "disable-dco`n" + $clientConfig }
-    $peer = Start-OpenVpn $serverConfig
+    $peer = Start-OpenVpn $serverConfig -Role peer
     Start-Sleep -Milliseconds 800
-    $client = Start-OpenVpn $clientConfig -ObserveOutput
+    $client = Start-OpenVpn $clientConfig -Role client -ObserveOutput
     Wait-OwnedRoute $owned $client
     Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes during the fixture'
     Assert-Snapshot $dns @(Get-UnderlayDns) 'Underlay DNS during the fixture'
     Write-Host "OpenVPN $Driver initialized with real loopback mutual TLS and its owned IPv4 /32 route."
+} catch {
+    $primary = $_
 } finally {
-    $cleanupErrors = [Collections.Generic.List[string]]::new()
     foreach ($instance in @($client,$peer)) {
         try { Stop-OpenVpn $instance } catch { $cleanupErrors.Add($_.Exception.Message) }
     }
@@ -298,7 +340,11 @@ try {
         Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes after fixture cleanup'
         Assert-Snapshot $dns @(Get-UnderlayDns) 'Underlay DNS after fixture cleanup'
     } catch { $cleanupErrors.Add($_.Exception.Message) }
-    Remove-Item -LiteralPath $fixture -Recurse -Force
-    if ($cleanupErrors.Count) { throw ('Window fixture cleanup was not verified: ' + ($cleanupErrors -join '; ')) }
+    try { Remove-Item -LiteralPath $fixture -Recurse -Force } catch { $cleanupErrors.Add('Could not remove the isolated fixture directory.') }
 }
+if ($primary) {
+    if ($cleanupErrors.Count) { Write-Warning ('Additional fixture cleanup failure: ' + ($cleanupErrors -join '; ')) }
+    throw $primary
+}
+if ($cleanupErrors.Count) { throw ('Windows fixture cleanup was not verified: ' + ($cleanupErrors -join '; ')) }
 Write-Host 'OpenVPN fixture route, adapter and MSI removed; default routes and underlay DNS unchanged.'
