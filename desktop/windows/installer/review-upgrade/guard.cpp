@@ -144,17 +144,24 @@ std::wstring ReadRegistryString(HKEY key, const wchar_t* name) {
 
 void CheckUninstallRegistration(const fs::path& root) {
     CloseKeyScope reg;
+    stage = 120;
     Require(RegOpenKeyExW(HKEY_LOCAL_MACHINE, uninstallKey.data(), REG_OPTION_OPEN_LINK,
         KEY_QUERY_VALUE | READ_CONTROL | KEY_WOW64_64KEY, &reg.value) == ERROR_SUCCESS);
+    stage = 121;
     ProtectedHandle(reg.value, SE_REGISTRY_KEY, regWrite);
     const auto runtime = (root / L"TunnelRuntime").wstring();
     const auto uninstaller = L"\"" + (root / uninstallName).wstring() + L"\"";
+    stage = 122;
     const auto installLocation = nora::Lower(ReadRegistryString(reg.value, L"InstallLocation"));
-    Require((installLocation == nora::Lower(runtime) || installLocation == nora::Lower(runtime + L"\\"))
-        && nora::Lower(ReadRegistryString(reg.value, L"UninstallString")) == nora::Lower(uninstaller)
-        && ReadRegistryString(reg.value, L"Publisher") == L"NoraProxy"
-        && ReadRegistryString(reg.value, L"DisplayVersion") == nora::kPreviousReviewVersion
-        && ReadRegistryString(reg.value, L"DisplayName").starts_with(L"NoraProxy with Xray (Review)"));
+    Require(installLocation == nora::Lower(runtime) || installLocation == nora::Lower(runtime + L"\\"));
+    stage = 123;
+    Require(nora::Lower(ReadRegistryString(reg.value, L"UninstallString")) == nora::Lower(uninstaller));
+    stage = 124;
+    Require(ReadRegistryString(reg.value, L"Publisher") == L"NoraProxy");
+    stage = 125;
+    Require(ReadRegistryString(reg.value, L"DisplayVersion") == nora::kPreviousReviewVersion);
+    stage = 126;
+    Require(ReadRegistryString(reg.value, L"DisplayName").starts_with(L"NoraProxy with Xray (Review)"));
 }
 
 void Walk(const fs::path& current, const fs::path& relative,

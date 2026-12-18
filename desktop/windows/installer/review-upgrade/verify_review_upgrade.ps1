@@ -141,6 +141,21 @@ try {
     Invoke-Setup $priorSetup 'valid-previous-install' $true
     $priorInstalled = $true
     Assert-PriorApp
+    $registered = Get-ItemProperty -LiteralPath $reg
+    $regAcl = Get-Acl -LiteralPath $reg
+    $owner = $regAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    $trustedRegistryOwner = $owner -in @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $expectedCommand = '"' + $uninstaller + '"'
+    $expectedLocation = Join-Path $root 'TunnelRuntime'
+    $commandMatch = $registered.UninstallString -ieq $expectedCommand
+    $locationMatch = $registered.InstallLocation.TrimEnd('') -ieq $expectedLocation
+    Write-Host "Previous registration (redacted): expected owner=$trustedRegistryOwner location=$locationMatch uninstaller=$commandMatch publisher=$($registered.Publisher -ceq 'NoraProxy') display-name=$($registered.DisplayName.StartsWith('NoraProxy with Xray (Review)'))"
+    $ErrorActionPreferenceBeforeGuard = $PSNativeCommandUseErrorActionPreference
+    try {
+        $PSNativeCommandUseErrorActionPreference = $false
+        & $guard $root $oldVersion $nextVersion
+        if ($LASTEXITCODE -ne 0) { throw "Read-only verification of the known previous installation refused at stage $LASTEXITCODE." }
+    } finally { $PSNativeCommandUseErrorActionPreference = $ErrorActionPreferenceBeforeGuard }
     dotnet run --project $testProject -c Release -- --review-upgrade-profile seed
     $profileCreated = $true
     $profileHash = (Get-FileHash -LiteralPath $profileFile).Hash
