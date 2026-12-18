@@ -142,7 +142,21 @@ using var ca = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), Da
 var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
-Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+Assert(!open.CanTunnel && !open.IsVisible && open.Kind == "openvpn" && open.Value == inline.Trim(),
+    "Paused native profile must still parse without being shown or usable.");
+var pausedLink = new SubscriptionEntry(Guid.NewGuid(), "openvpn-link", "stored fixture",
+    "openvpn://example.invalid:1194", DateTimeOffset.UtcNow, parsed[0].Id);
+Assert(!pausedLink.CanTunnel && !pausedLink.IsVisible, "A paused subscription link must also stay hidden.");
+var refreshed = RemoteSubscription.ReplaceGroup([parsed[0], pausedLink], parsed[0].Id, [protocol]);
+Assert(refreshed.Contains(pausedLink) && refreshed.Any(e => e.SourceSubscriptionId == parsed[0].Id && e.CanUseXray),
+    "Refreshing a subscription must keep paused profiles and still accept working Xray entries.");
+try
+{
+    await WindowsTunnel.RunAsync(open, (_, _) => throw new Exception("Paused profile reported connection progress"),
+        CancellationToken.None);
+    throw new Exception("Paused profile connected");
+}
+catch (TunnelError error) when (error.Message == "این پروفایل فعلاً قابل استفاده نیست.") { }
 var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
 Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
     !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&
@@ -217,6 +231,8 @@ try
     Assert(!Encoding.UTF8.GetString(ciphertext).Contains("PRIVATE"), "Subscription token exposed in disk bytes");
     var restored = store.Load();
     Assert(restored.Count == 6 && restored[0].Value.Contains("PRIVATE") && restored[3].Value == wg && restored[4].Value == ssh, "DPAPI roundtrip failed");
+    Assert(restored[5].Id == open.Id && restored[5].Value == open.Value && !restored[5].IsVisible,
+        "An encrypted paused profile must survive a storage roundtrip unchanged.");
     Assert(restored[0].Usage?.Percent == 100 && restored[1].Usage == null, "Per-subscription metadata did not survive DPAPI");
     ciphertext[^1] ^= 0x7f;
     File.WriteAllBytes(path, ciphertext);

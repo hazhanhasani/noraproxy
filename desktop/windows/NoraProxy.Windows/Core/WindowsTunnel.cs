@@ -15,6 +15,7 @@ internal static class WindowsTunnel
 {
     internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token)
     {
+        if (!entry.IsVisible) throw new TunnelError("این پروفایل فعلاً قابل استفاده نیست.", "invalid_configuration");
         if (!entry.CanTunnel) throw new TunnelError("کانفیگ یا روش انتقال پشتیبانی نمی‌شود.", "invalid_configuration");
         if (!entry.CanUseXray) NativeProfile.Validate(entry.Kind, entry.Value);
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy");

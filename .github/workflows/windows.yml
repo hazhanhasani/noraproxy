@@ -135,13 +135,13 @@ jobs:
           if (!(Test-Path 'out/windows/win-x64/NoraProxy.exe')) { throw 'Windows executable not found' }
           @'
           NoraProxy Windows Multi-Protocol Preview 0.2.2
-          Native WPF client with Xray, SSH, OpenVPN and WireGuard connection engines.
+          Native WPF client with Xray, SSH and WireGuard connection engines.
           Supported Xray links require the separate matching NoraProxy Tunnel Runtime
           in Program Files and consent to elevate the broker. Check docs/WINDOWS.md.
           SSH provides a pinned local SOCKS5 TCP proxy only. It does not route UDP
-          or capture all Windows traffic. OpenVPN requires OpenVPN Community.
+          or capture all Windows traffic.
           WireGuard requires the official WireGuard for Windows client.
-          OpenVPN and WireGuard connections require administrator privileges.
+          WireGuard connections require administrator privileges.
           This workflow may build an unsigned CI preview. Check the signature of public installers. See docs/WINDOWS.md.
           '@ | Set-Content -Encoding utf8 'out/windows/win-x64/READ-ME-FIRST.txt'
       - name: Require configured public-trust Windows signer
@@ -325,9 +325,8 @@ jobs:
           Includes the Android-style home, session diagnostics, private report controls and subscription usage.
           Supported Xray profiles require a separately installed and verified x64 tunnel runtime. The per-user installer does not include that runtime.
           SSH provides pinned SOCKS5 TCP forwarding on localhost only. It does not
-          route UDP or capture all Windows traffic. OpenVPN requires OpenVPN
-          Community and WireGuard requires the official WireGuard for Windows
-          client. OpenVPN and WireGuard require administrator privileges.
+          route UDP or capture all Windows traffic. WireGuard requires the official
+          WireGuard for Windows client and administrator privileges.
           The app verifies the installed clients' Authenticode trust and rejects
           unsupported profile directives and arbitrary scripts/file references.
           See docs/WINDOWS.md for exact compatibility and limitations.

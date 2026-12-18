@@ -278,7 +278,7 @@ public partial class MainWindow : Window
         var search = SubscriptionSearch?.Text.Trim() ?? "";
         bool configs = _subscriptionSection == "configs";
         ConfigSources.Visibility = configs ? Visibility.Visible : Visibility.Collapsed;
-        var visible = Entries.Where(entry =>
+        var visible = Entries.Where(entry => entry.IsVisible &&
             (!configs || _configSource == "all" || entry.SourceSubscriptionId.HasValue == (_configSource == "remote")) &&
             (configs ? entry.Kind != "subscription" : entry.Kind == "subscription") &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -296,7 +296,12 @@ public partial class MainWindow : Window
         if (!_storageAvailable) return;
         try
         {
-            var items = SubscriptionImport.Parse(ImportInput.Text);
+            var items = SubscriptionImport.Parse(ImportInput.Text).Where(item => item.IsVisible).ToArray();
+            if (items.Length == 0)
+            {
+                ImportFeedback.Text = "این ورودی فعلاً قابل استفاده نیست.";
+                return;
+            }
             var newItems = items.Where(item => !Entries.Any(existing =>
                 existing.Kind == item.Kind && existing.Value == item.Value)).ToList();
             if (newItems.Count == 0)
@@ -326,7 +331,7 @@ public partial class MainWindow : Window
 
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
-        if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry target }) return;
+        if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry { IsVisible: true } target }) return;
         if (!CanChangeProfile()) return;
         var message = target.CanRefresh ? "این اشتراک و کانفیگ‌هایی که از همین اشتراک دریافت شده‌اند حذف شوند؟" :
             "این ورودی از حافظه امن NoraProxy حذف شود؟";
@@ -493,7 +498,7 @@ public partial class MainWindow : Window
         var search = LocationSearch?.Text.Trim() ?? "";
         var kind = _locationProtocol;
         var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
-        var matches = Entries.Where(entry => entry.Kind != "subscription" &&
+        var matches = Entries.Where(entry => entry.IsVisible && entry.Kind != "subscription" &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind ||
              (kind == "supported" && entry.CanTunnel) ||
              (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess")) &&
@@ -522,18 +527,19 @@ public partial class MainWindow : Window
     private void UpdateCounts()
     {
         RefreshUsageCard();
-        HomeCount.Text = Entries.Count == 0 ? "مشاهده و انتخاب گروه" :
-            PersianCount(Entries.Count(e => e.Kind == "subscription")) + " اشتراک · " +
-            PersianCount(Entries.Count(e => e.Kind != "subscription")) + " کانفیگ";
-        SelectedHeading.Visibility = SelectedCard.Visibility = Entries.Any(e => e.Kind != "subscription")
+        var visible = Entries.Where(entry => entry.IsVisible).ToArray();
+        HomeCount.Text = visible.Length == 0 ? "مشاهده و انتخاب گروه" :
+            PersianCount(visible.Count(e => e.Kind == "subscription")) + " اشتراک · " +
+            PersianCount(visible.Count(e => e.Kind != "subscription")) + " کانفیگ";
+        SelectedHeading.Visibility = SelectedCard.Visibility = visible.Any(e => e.Kind != "subscription")
             ? Visibility.Visible : Visibility.Collapsed;
         if (_session is null && TunnelState.Text is "شروع با نورا" or "انتخاب سرور" or "خاموش")
         {
             HeaderStatus.Text = _selected != null ? "آماده" : "بدون مسیر";
             if (_selected == null)
             {
-                TunnelState.Text = Entries.Count == 0 ? "شروع با نورا" : "انتخاب سرور";
-                TunnelInfo.Text = Entries.Count == 0 ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
+                TunnelState.Text = visible.Length == 0 ? "شروع با نورا" : "انتخاب سرور";
+                TunnelInfo.Text = visible.Length == 0 ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
             }
         }
         RefreshLocations();

@@ -59,7 +59,9 @@ public partial class MainWindow
             foreach (var entry in updated.Where(e => !ids.Contains(e.Id))) Entries.Add(entry);
             SaveLocationPreferences();
             UpdateCounts();
-            SubscriptionFeedback.Text = PersianCount(fresh.Count) + " کانفیگ دریافت شد. در «کانفیگ‌ها» و «لوکیشن‌ها» قابل مشاهده‌اند." +
+            var visibleCount = fresh.Count(entry => entry.IsVisible);
+            SubscriptionFeedback.Text = (visibleCount == 0 ? "کانفیگ قابل نمایش جدیدی دریافت نشد." :
+                PersianCount(visibleCount) + " کانفیگ دریافت شد. در «کانفیگ‌ها» و «لوکیشن‌ها» قابل مشاهده‌اند.") +
                 (fresh.Skipped == 0 ? "" : " " + PersianCount(fresh.Skipped) + " ورودی ناشناخته یا نامعتبر خوانده نشد؛ کانفیگ‌های قبلی حفظ شدند.");
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }

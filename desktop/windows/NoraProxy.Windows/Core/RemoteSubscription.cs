@@ -90,7 +90,7 @@ internal static class RemoteSubscription
         var keys = fresh.Select(e => (e.Kind, e.Value)).ToHashSet();
         bool incomplete = fresh is ParsedSubscription { Skipped: > 0 };
         return current.Where(e => e.SourceSubscriptionId != sourceId ||
-            (incomplete && !keys.Contains((e.Kind, e.Value))))
+            ((incomplete || !e.IsVisible) && !keys.Contains((e.Kind, e.Value))))
             .Select(e => e.Id == sourceId && fresh is ParsedSubscription response
                 ? e with { Usage = response.Usage } : e).Concat(fresh.Select(e =>
             prior.TryGetValue((e.Kind, e.Value), out var priorEntry)

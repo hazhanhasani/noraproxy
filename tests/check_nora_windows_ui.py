@@ -38,13 +38,20 @@ class WindowsThemeTest(unittest.TestCase):
         self.assertEqual(tags, {"system", "light", "dark"})
         ET.parse(BASE / "App.xaml")
 
+    def test_paused_protocol_is_not_advertised(self):
+        for file in ("MainWindow.xaml", "TunnelActions.cs", "HomeSession.cs"):
+            with self.subTest(file=file):
+                source = (BASE / file).read_text(encoding="utf-8").lower()
+                self.assertNotIn("openvpn", source)
+                self.assertNotIn(".ovpn", source)
+
 class WindowsNavigationParityTest(unittest.TestCase):
     def test_location_and_subscription_segments_are_actionable(self):
         ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
         root = ET.parse(BASE / "MainWindow.xaml").getroot()
         for group, expected, handler in [
             ("LocationSection", {"all", "favorites", "recent"}, "LocationSection_Checked"),
-            ("LocationProtocol", {"", "supported", "xray", "ssh", "openvpn", "wireguard"}, "LocationProtocol_Checked"),
+            ("LocationProtocol", {"", "supported", "xray", "ssh", "wireguard"}, "LocationProtocol_Checked"),
             ("ConfigSource", {"all", "local", "remote"}, "ConfigSource_Checked"),
             ("SubscriptionSection", {"subscriptions", "configs"}, "SubscriptionSection_Checked"),
         ]:

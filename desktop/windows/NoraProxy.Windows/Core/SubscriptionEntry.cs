@@ -4,9 +4,14 @@ namespace NoraProxy.Windows.Core;
 public sealed record SubscriptionEntry(
     Guid Id, string Kind, string DisplayName, string Value, DateTimeOffset ImportedAt, Guid? SourceSubscriptionId = null)
 {
+    // A temporary desktop presentation/connection policy, never a storage schema change.
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanTunnel => Kind is "ssh" or "openvpn" or "wireguard"
-        ? SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind : CanUseXray;
+    internal bool IsVisible => !Kind.Equals("openvpn", StringComparison.OrdinalIgnoreCase) &&
+        !Kind.Equals("openvpn-link", StringComparison.OrdinalIgnoreCase);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanTunnel => IsVisible && (Kind is "ssh" or "wireguard"
+        ? SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind : CanUseXray);
 
     [System.Text.Json.Serialization.JsonInclude]
     internal SubscriptionUsage? Usage { get; init; }
