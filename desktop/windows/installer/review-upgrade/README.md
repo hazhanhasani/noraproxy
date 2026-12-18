@@ -48,6 +48,16 @@ exercise the full installer from the original legacy state. This is not a
 claim of transactional application-file rollback after an arbitrary later
 installer failure.
 
+Inno can retry the Program Files parent before the last deferred child removal.
+The opt-in candidate's uninstaller therefore recognizes the protected parent
+before uninstall using this package's exact desktop and broker SHA-256, intended
+machine registration and fixed path. After Inno finishes, it removes only
+that same re-opened volume/file identity with the Windows empty-directory
+handle disposition, when the application registry entry is gone. It never
+traverses the tree or follows a link. A stale/replaced/nonempty parent remains
+untouched, including foreign files. Fixture checks retain the entire DPAPI blob
+through uninstall and prove that an unrelated sentinel remains untouched.
+
 The separate archived proof opts into the exact GitHub Actions artifact
 `17229505957` (workflow `50301456735`, source `3cd4d943ae02b575e14d78b2c78388e9c197463a`).
 It validates the outer archive pin and inner installer SHA-256, installs it
