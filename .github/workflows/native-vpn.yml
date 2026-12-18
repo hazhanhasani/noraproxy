@@ -16,6 +16,8 @@ on:
       - "scripts/nora_geo_asset_tests.py"
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
+      - "scripts/nora_physical_release_gate.py"
+      - "tests/test_nora_physical_release_gate.py"
       - "scripts/post_telegram_release.sh"
       - "release-notes/**"
       - "tests/test_telegram_release.py"
@@ -37,6 +39,8 @@ on:
       - "scripts/nora_ui_smoke.py"
       - "scripts/nora_emulator_tunnels.py"
       - "scripts/telegram_release.py"
+      - "scripts/nora_physical_release_gate.py"
+      - "tests/test_nora_physical_release_gate.py"
       - "scripts/post_telegram_release.sh"
       - "tests/test_telegram_release.py"
       - "tests/test_telegram_delivery.py"
@@ -49,10 +53,24 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'After physical phone acceptance, publish on GitHub and post the signed APK to @noraproxy'
+        description: 'Publish stable after CI and physical OpenVPN status checks (build-only by default)'
         required: false
         default: false
         type: boolean
+      physical_openvpn_status:
+        description: 'On this exact build: import a real profile, connect and verify traffic on a phone'
+        required: true
+        type: choice
+        default: unverified
+        options:
+          - unverified
+          - passed
+          - failed
+      approve_unverified_openvpn:
+        description: 'Owner explicitly authorizes stable with physical OpenVPN unverified; never overrides failed'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -128,6 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tests -p 'test_telegram*.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_physical_release_gate.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
@@ -545,7 +564,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && inputs.publish_release != true
         run: |
           echo "Signed test build only. No public release or Telegram post requested." >> "$GITHUB_STEP_SUMMARY"
-          echo "After phone acceptance, run this workflow on main with publish_release enabled." >> "$GITHUB_STEP_SUMMARY"
+          echo "Only an explicit stable dispatch with an accurate physical OpenVPN status can publish." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete signing keystore from runner
         if: always()
@@ -636,8 +655,8 @@ jobs:
       actions: read
     uses: ./.github/workflows/android-signed-upgrade.yml
 
-  # Dispatch only after phone acceptance. Publish the exact artifact that
-  # passed the in-place signed upgrade in this run.
+  # Publish only the exact artifact that passed the in-place signed upgrade
+  # in this run. A documented physical OpenVPN failure is never overridden.
   publish-release:
     needs: [build-native-vpn, signed-upgrade]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
@@ -661,6 +680,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NORA_VERSION: ${{ needs.build-native-vpn.outputs.version }}
           NORA_TAG: ${{ needs.build-native-vpn.outputs.tag }}
+          PHYSICAL_OPENVPN_STATUS: ${{ inputs.physical_openvpn_status }}
+          APPROVE_UNVERIFIED_OPENVPN: ${{ inputs.approve_unverified_openvpn }}
         shell: bash
         run: |
           set -euo pipefail
@@ -684,19 +705,27 @@ jobs:
 
           NOTES="release-notes/$NORA_TAG.fa.txt"
           test -s "$NOTES"
+          RELEASE_NOTES="$(mktemp)"
+          trap 'rm -f -- "$RELEASE_NOTES"' EXIT
+          python3 scripts/nora_physical_release_gate.py \
+            --status "$PHYSICAL_OPENVPN_STATUS" --acknowledged "$APPROVE_UNVERIFIED_OPENVPN" \
+            --notes "$NOTES" --output "$RELEASE_NOTES"
+          if [[ "$PHYSICAL_OPENVPN_STATUS" == 'unverified' ]]; then
+            echo 'Physical OpenVPN is unverified; stable was explicitly approved with a release-note caveat. Telegram is deferred.' >> "$GITHUB_STEP_SUMMARY"
+          fi
           gh release create "$NORA_TAG" \
             "$APK" "$CHECKSUM" signed/NoraLite-*.apk signed/NoraLite-*.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NoraProxy $NORA_VERSION" \
-            --notes-file "$NOTES" \
+            --notes-file "$RELEASE_NOTES" \
             --latest
           echo "New signed release $NORA_TAG is now available to the Android updater."
           echo "published_tag=$NORA_TAG" >> "$GITHUB_OUTPUT"
 
   telegram:
     needs: publish-release
-    if: needs.publish-release.outputs.published_tag != ''
+    if: needs.publish-release.outputs.published_tag != '' && inputs.physical_openvpn_status == 'passed'
     permissions:
       contents: write
     uses: ./.github/workflows/telegram-release.yml
