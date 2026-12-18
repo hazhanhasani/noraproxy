@@ -37,11 +37,62 @@ internal static class InstalledClient
     [DllImport("wintrust.dll", ExactSpelling = true)]
     private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
 
-    internal static string Require(string relative)
+    internal static string Require(string relative) =>
+        RequireTrustedExecutable(Path.Combine(Programs, relative));
+
+    internal static string ResolveOpenVpn(string programFiles, Func<string, bool> componentExists,
+        Func<string, string> validateOwned, Func<string, string> validateStandalone)
     {
-        var path = Path.Combine(Programs, relative);
-        if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.", "runtime_unavailable");
-        if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+        if (!Path.IsPathFullyQualified(programFiles))
+            throw new IOException("مسیر استاندارد نصب ویندوز قابل تأیید نیست.");
+        var component = Path.Combine(programFiles, "NoraProxy", "TunnelRuntime", "OpenVPN");
+        // A present component must pass its own validation. Never fall back from failed trust.
+        return componentExists(component)
+            ? validateOwned(Path.Combine(component, "bin", "openvpn.exe"))
+            : validateStandalone(Path.Combine(programFiles, "OpenVPN", "bin", "openvpn.exe"));
+    }
+
+    internal static string RequireOpenVpn()
+    {
+        try
+        {
+            return ResolveOpenVpn(Programs, ComponentEntryExists, ValidateOwnedOpenVpn, RequireTrustedExecutable);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw new TunnelError("موتور OpenVPN در بستهٔ امن NoraProxy قابل تأیید نیست. بستهٔ یکپارچهٔ معتبر را نصب کنید.", "runtime_unavailable");
+        }
+    }
+
+    private static bool ComponentEntryExists(string path)
+    {
+        // Directory.Exists suppresses access/IO errors, which would silently allow a fallback.
+        try { _ = File.GetAttributes(path); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
+    internal static string ValidateOwnedOpenVpn(string path)
+    {
+        var trustedPath = WindowsXrayBrokerProtocol.CheckProtectedPath(path, isDirectory: false);
+        // The installer provides a flat bin directory. A substituted library, DLL redirection
+        // directory, reparse point or user-writable sibling must not execute with tunnel privileges.
+        var directory = Path.GetDirectoryName(trustedPath)!;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+        {
+            if (entry.Equals(trustedPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if ((File.GetAttributes(entry) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("ساختار پوشهٔ موتور OpenVPN معتبر نیست.");
+            _ = WindowsXrayBrokerProtocol.CheckProtectedPath(entry, isDirectory: false);
+        }
+        return RequireTrustedExecutable(trustedPath);
+    }
+
+    private static string RequireTrustedExecutable(string path)
+    {
+        if (!File.Exists(path)) throw new TunnelError("موتور OpenVPN یا WireGuard در دسترس نیست. بستهٔ مناسب NoraProxy یا مؤلفهٔ رسمی را نصب کنید.", "runtime_unavailable");
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.", "vpn_permission_denied");
         var file = new TrustFile { Size = (uint)Marshal.SizeOf<TrustFile>(), Path = path };
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
@@ -87,14 +138,19 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     public Task StartAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        return StartProcessAsync(InstalledClient.Require(@"OpenVPN\bin\openvpn.exe"), cancellation);
+        return StartProcessAsync(InstalledClient.RequireOpenVpn(), cancellation);
     }
 
     // OpenVPN 2.6 read_config_file and 2.7 options_parse.c recognize the literal
     // "stdin". Close the anonymous pipe at EOF. Never put keys in argv or on disk.
-    internal static ProcessStartInfo Command(string binary, string name) =>
-        InstalledClient.Command(binary, "--config", "stdin", "--service", name, "0",
+    internal static ProcessStartInfo Command(string binary, string name)
+    {
+        var command = InstalledClient.Command(binary, "--config", "stdin", "--service", name, "0",
             "--verb", "3", "--suppress-timestamps");
+        // Dependent system utilities and DLL searches must not use caller-provided PATH entries.
+        command.Environment["PATH"] = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        return command;
+    }
 
     internal async Task StartProcessAsync(string binary, CancellationToken cancellation)
     {

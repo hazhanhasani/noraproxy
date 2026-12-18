@@ -7,11 +7,9 @@ if ((Test-Path $root) -or (Get-Service 'WireGuard*') -or
     (Get-NetRoute -DestinationPrefix '198.18.92.1/32','198.18.92.2/32','198.18.93.1/32','198.18.93.2/32' -ErrorAction SilentlyContinue)) {
     throw 'Refusing to modify existing services, files or routes.'
 }
-$msi = Join-Path $env:RUNNER_TEMP 'wg-msi.msi'
-Invoke-WebRequest 'https://download.wireguard.com/windows-client/wireguard-amd64-1.1.1.msi' -OutFile $msi
-# Microsoft winget-pkgs WireGuard.WireGuard 1.1.1, x64.
-if ((Get-FileHash $msi).Hash -cne '7BFED60AD61B785C914B38B61555A975488E1D3EC472DBFB2FCDF498FCA75242' -or
-    (Get-AuthenticodeSignature $msi).Status -ne 'Valid') { throw 'Unexpected WireGuard installer.' }
+$stage = Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N'))
+& (Join-Path $PSScriptRoot 'stage_wireguard_windows.ps1') -OutputDirectory $stage
+$msi = Join-Path $stage 'wireguard-amd64-1.1.1.msi'
 $binary = Join-Path $root 'wireguard.exe'
 function Invoke-Manager([string]$Argument) {
     $process = Start-Process $binary -ArgumentList $Argument -PassThru
@@ -74,5 +72,6 @@ try {
     finally {
         $removed = Start-Process msiexec.exe -ArgumentList @('/x', $msi, '/qn', '/norestart') -Wait -PassThru
         if ($removed.ExitCode -ne 0) { throw 'WireGuard removal failed.' }
+        Remove-Item -LiteralPath $stage -Recurse -Force
     }
 }

@@ -47,7 +47,10 @@ if ($CombinedDesktop) {
     if (Test-Path -LiteralPath $desktopSource) { throw 'Desktop staging must be fresh.' }
     dotnet publish desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $desktopSource
     $desktopHash = (Get-FileHash -LiteralPath (Join-Path $desktopSource 'NoraProxy.exe') -Algorithm SHA256).Hash
-    $desktopArgs = @("/DDesktopSource=$desktopSource")
+    $openVpnSource = Join-Path $env:RUNNER_TEMP 'nora-combined-openvpn'
+    & 'desktop/windows/installer/stage_openvpn_runtime.ps1' `
+        -WorkDirectory (Join-Path $env:RUNNER_TEMP 'nora-combined-openvpn-work') -Destination $openVpnSource
+    $desktopArgs = @("/DDesktopSource=$desktopSource", "/DOpenVpnSource=$openVpnSource")
     $setupName = 'NoraProxy-Xray-Combined-Review-win-x64.exe'
 }
 & $iscc @desktopArgs "/DRuntimeSource=$VerifiedRuntime" "/DBrokerSource=$Broker" "/DOutputPath=$OutputPath" 'desktop/windows/installer/NoraTunnelRuntime.iss'
@@ -63,6 +66,20 @@ try {
         if (!(Test-Path -LiteralPath $shortcut)) { throw 'Review Start menu shortcut missing.' }
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
         if ($target -ine $desktopExe) { throw 'Review Start menu shortcut targets the wrong executable.' }
+        $openVpnInstalled = Join-Path $runtime 'OpenVPN'
+        $expected = @(Get-ChildItem (Join-Path $openVpnSource 'bin') -File | Sort-Object Name)
+        $actual = @(Get-ChildItem (Join-Path $openVpnInstalled 'bin') -File | Sort-Object Name)
+        if ($actual.Count -ne $expected.Count) { throw 'Installed OpenVPN runtime file count differs from staged files.' }
+        foreach ($file in $expected) {
+            $installedFile = Join-Path (Join-Path $openVpnInstalled 'bin') $file.Name
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -cne
+                (Get-FileHash -LiteralPath $installedFile -Algorithm SHA256).Hash) { throw 'Installed OpenVPN runtime digest mismatch.' }
+        }
+        $openVpn = Join-Path $openVpnInstalled 'bin/openvpn.exe'
+        if ((Get-AuthenticodeSignature -LiteralPath $openVpn).Status -ne 'Valid') { throw 'Installed OpenVPN signature did not verify.' }
+        if (!(Test-Path -LiteralPath (Join-Path $openVpnInstalled 'notices/Sources.txt'))) { throw 'OpenVPN source notices not installed.' }
+        dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -- --openvpn-owned-loopback
+        if ($LASTEXITCODE -ne 0) { throw 'Installed OpenVPN local TLS verification failed.' }
     }
     $binary = Join-Path $runtime 'NoraProxy.TunnelBroker.exe'
     $checked = Start-Process -FilePath $binary -ArgumentList '--check-installed-runtime' -PassThru -Wait
@@ -71,6 +88,9 @@ try {
     # fails closed without changing the existing payload before exercising the tunnel.
     $ownedNames = @('NoraProxy.TunnelBroker.exe', 'nora-xray-helper.exe', 'wintun.dll')
     $before = @{}
+    if ($CombinedDesktop) {
+        $ownedNames += @(Get-ChildItem (Join-Path $runtime 'OpenVPN/bin') -File | ForEach-Object { Join-Path 'OpenVPN/bin' $_.Name })
+    }
     foreach ($name in $ownedNames) {
         $before[$name] = (Get-FileHash -LiteralPath (Join-Path $runtime $name) -Algorithm SHA256).Hash
     }

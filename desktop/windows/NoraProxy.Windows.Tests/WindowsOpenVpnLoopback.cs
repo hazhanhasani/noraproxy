@@ -48,7 +48,19 @@ internal static class WindowsOpenVpnLoopback
                 (tcp ? "tcp-client" : "udp") + "\n";
             // Validate the corresponding tun profile. Change only device/routing and
             // pull mode for the point-to-point TLS test in this disposable process.
-            NativeProfile.Validate("openvpn", "client\ndev tun\n" + remote + clientId);
+            string profile = "client\ndev tun\n" + remote +
+                "server-poll-timeout 5\nconnect-retry 2 60\n" + clientId;
+            NativeProfile.Validate("openvpn", profile);
+            void Reject(string before, string after)
+            {
+                try { NativeProfile.Validate("openvpn", profile.Replace(before, after, StringComparison.Ordinal)); }
+                catch (ArgumentException) { return; }
+                throw new InvalidOperationException("OpenVPN profile accepted an invalid timeout or retry directive.");
+            }
+            Reject("server-poll-timeout 5", "server-poll-timeout 0");
+            Reject("server-poll-timeout 5", "server-poll-timeout 999999999999");
+            Reject("connect-retry 2 60", "connect-retry 2 -1");
+            Reject("connect-retry 2 60", "connect-retry 1 2 3");
             await using var server = new WindowsOpenVpn(common + $"ifconfig 198.18.11.1 198.18.11.2\ntls-server\ndh none\nlocal 127.0.0.1\nport {port}\nproto " +
                 (tcp ? "tcp-server" : "udp") + "\n" + serverId);
             await using var client = new WindowsOpenVpn(common + "ifconfig 198.18.11.2 198.18.11.1\ntls-client\n" + remote + clientId);
