@@ -138,6 +138,8 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     public Task StartAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (WindowsProtectedLayout.IsStable)
+            NativeProfile.Validate("openvpn", config);
         return StartProcessAsync(InstalledClient.RequireOpenVpn(), cancellation);
     }
 
@@ -147,6 +149,8 @@ internal sealed class WindowsOpenVpn(string config) : IVpnEngine
     {
         var command = InstalledClient.Command(binary, "--config", "stdin", "--service", name, "0",
             "--verb", "3", "--suppress-timestamps");
+        // Stable has verified the TAP route, not DCO. This controls local offload only, not TLS.
+        if (WindowsProtectedLayout.IsStable) command.ArgumentList.Add("--disable-dco");
         // Dependent system utilities and DLL searches must not use caller-provided PATH entries.
         command.Environment["PATH"] = Environment.GetFolderPath(Environment.SpecialFolder.System);
         return command;
