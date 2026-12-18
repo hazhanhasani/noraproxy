@@ -108,7 +108,9 @@ function Assert-Snapshot([string[]] $Before, [string[]] $After, [string] $What) 
 }
 function Get-DriverPackages {
     @(Get-WindowsDriver -Online | Where-Object {
-        [IO.Path]::GetFileName($_.OriginalFileName) -match '^(ovpn[-_]?dco|tap0901|tap[-_]?windows6)\.inf$'
+        $inf = [IO.Path]::GetFileName($_.OriginalFileName)
+        $inf -match '^(ovpn[-_]?dco|tap0901|tap[-_]?windows6)\.inf$' -or
+            ($CheckProvisioningPlan -and $inf -ieq 'OemVista.inf')
     } | ForEach-Object Driver | Sort-Object)
 }
 function New-FixtureProcess([string] $Executable, [string[]] $Arguments) {
@@ -399,14 +401,12 @@ try {
     Write-Host 'Verified exact fixture adapter identity before launching OpenVPN.'
     if ($CheckProvisioningPlan) {
         if ((Get-MsiProductState $installer $product) -ne 5 -or $selected -ne 3) { throw 'Expected verified installed TAP feature.' }
-        $adapters = Invoke-FixtureTool $tapctl @('list','--hwid',$hardware)
-        $deviceCount = @($adapters -split '\r?\n' | Where-Object {
-            $parts = $_ -split [char]9
-            $parts.Count -eq 3 -and $parts[0] -match '^\{?[A-Fa-f0-9-]{36}\}?$'
-        }).Count
+        $driverCount = @(Get-DriverPackages).Count
+        $deviceCount = $visible.Count
+        Write-Host "Observed signed-vendor TAP reuse inputs: driver packages=$driverCount; witnessed adapters=$deviceCount."
         Assert-TapProvisioningPlan 'ReuseWithoutInstallerMutation' @{
             PinnedProductState = 'Local'; TapFeatureState = 'Local'
-            OpenVpnDriverPackageCount = @(Get-DriverPackages).Count; TapDeviceCount = $deviceCount
+            OpenVpnDriverPackageCount = $driverCount; TapDeviceCount = $deviceCount
             VendorPackageAuthenticated = $true; InstalledRuntimeAuthenticated = $true
             OtherOpenVpnProductPresent = $false
         }
