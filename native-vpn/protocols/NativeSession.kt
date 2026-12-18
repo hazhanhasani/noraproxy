@@ -72,7 +72,9 @@ internal object NativeSession {
 
     private var pendingLogin: OpenInput? = null
 
-    @Synchronized fun reserve(id: String, login: OpenInput? = null): Boolean {
+    @Synchronized fun reserve(row: TunnelRow, login: OpenInput? = null): Boolean {
+        if (!row.kind.available) return false
+        val id = row.id
         current.value = current.value.reserveFor(id, UUID.randomUUID().toString()) ?: return false
         pendingLogin = login
         return true
@@ -176,11 +178,16 @@ internal class NoraTunnelService : VpnService() {
             var failure: Failure? = null
             try {
                 currentCoroutineContext().ensureActive()
+                val saved = try { TunnelVault.get(this@NoraTunnelService, id) }
+                    catch (_: Exception) { throw TunnelFailure(Failure.VAULT) }
+                if (!saved.row.kind.available || TunnelProfiles.detect(saved.body)?.available == false) {
+                    throw TunnelFailure(Failure.DISABLED)
+                }
+                val profile = try { TunnelProfiles.parse(saved.body) }
+                    catch (_: Exception) { throw TunnelFailure(Failure.VAULT) }
                 val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
                 cm.registerNetworkCallback(request, callback)
-                val profile = try { TunnelProfiles.parse(TunnelVault.get(this@NoraTunnelService, id).body) }
-                    catch (_: Exception) { throw TunnelFailure(Failure.VAULT) }
                 operate(id, profile, NativeSession.takeLogin(id))
             } catch (_: CancellationException) {
                 // User disconnect and revoke suppress retries.

@@ -2777,7 +2777,7 @@ private fun NoraSubscriptionImportDialog(
                     NoraImportAction(R.drawable.ic_image_24dp, "عکس QR", !busy, Modifier.weight(1f), onImage)
                     NoraImportAction(R.drawable.ic_file_24dp, "فایل", !busy, Modifier.weight(1f), onFile)
                 }
-                Text("لینک HTTPS یا SSH، فایل OpenVPN یا WireGuard، فهرست Base64، Hiddify، sing-box یا Clash را وارد کنید.", color = muted, fontSize = 12.sp)
+                Text("لینک HTTPS یا SSH، فایل WireGuard، فهرست Base64، Hiddify، sing-box یا Clash را وارد کنید.", color = muted, fontSize = 12.sp)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     OutlinedTextField(
                         value = text, onValueChange = onTextChange, isError = error != null,
