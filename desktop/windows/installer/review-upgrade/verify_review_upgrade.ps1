@@ -294,7 +294,13 @@ try {
     if ($priorInstalled -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
         Invoke-Setup $uninstaller 'test-fixture-uninstall' $true
     }
-    if ($profileCreated) { Remove-Item -LiteralPath $profileFile }
+    if ($profileCreated) {
+        try {
+            if ($profileHash -and (Get-FileHash -LiteralPath $profileFile).Hash -cne $profileHash) {
+                throw 'Uninstall changed the Windows user profile ciphertext.'
+            }
+        } finally { Remove-Item -LiteralPath $profileFile }
+    }
 }
 # Inno's launcher can return before the detached cleanup removes its protected executable.
 # Match the bounded wait in the unchanged baseline installer smoke. Never clear the root
@@ -312,3 +318,21 @@ if ($rootLeft -or $registrationLeft) {
     throw "Detached uninstall cleanup still incomplete: root=$rootLeft registration=$registrationLeft files=$leftoverFiles subdirectories=$leftoverDirs."
 }
 Write-Host 'Detached uninstall cleanup removed the prior/candidate shared root and machine registration.'
+
+
+# A second clean candidate deliberately has an unrelated fixture file in its parent.
+# Product uninstall must remove its own app/registration, but never that unrelated file.
+Invoke-Setup $nextSetup 'fresh-candidate-for-nonempty-parent' $true
+$foreignMarker = Join-Path $root 'unrelated-fixture-document.txt'
+'not part of the installed product' | Set-Content -LiteralPath $foreignMarker
+Invoke-Setup $uninstaller 'uninstall-with-foreign-file-present' $true
+for ($i = 0; $i -lt 100 -and ((Test-Path -LiteralPath $desktop) -or
+    (Test-Path -LiteralPath (Join-Path $root 'TunnelRuntime')) -or (Test-Path -LiteralPath $reg)); $i++) {
+    Start-Sleep -Milliseconds 250
+}
+if ((Test-Path -LiteralPath $desktop) -or (Test-Path -LiteralPath (Join-Path $root 'TunnelRuntime')) -or
+    (Test-Path -LiteralPath $reg) -or !(Test-Path -LiteralPath $foreignMarker -PathType Leaf) -or
+    (Get-Content -LiteralPath $foreignMarker -Raw).Trim() -cne 'not part of the installed product') {
+    throw 'The post-uninstall operation deleted unrelated content or retained product components.'
+}
+Write-Host 'Nonempty-parent test removed registered product only; the unrelated file remains intact.'
