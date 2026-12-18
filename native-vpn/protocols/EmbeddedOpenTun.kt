@@ -20,21 +20,30 @@ internal class EmbeddedOpenTun(private val service: VpnService, private val rest
         callbacks.establish(token) { buildTun(plan) }
 
     private fun buildTun(plan: EmbeddedOpenTunPlan): ParcelFileDescriptor {
-        // Do not silently drop exclusions (changes the caller's routing policy).
-        if (Build.VERSION.SDK_INT < 33 && plan.excluded.isNotEmpty()) throw TunnelFailure(Failure.ENGINE)
+        if (Build.VERSION.SDK_INT < 33 && plan.excluded.isNotEmpty()) {
+            throw OpenTunRejected(OpenTunDiagnostic.ROUTE, "OpenVPN route exclusion unavailable")
+        }
         val builder = service.Builder().setSession("Nora OpenVPN")
         if (restrictToOwnApp) builder.addAllowedApplication(service.packageName)
-        plan.mtu?.let { builder.setMtu(it) }
-        for (address in plan.addresses) builder.addAddress(address.address, address.length)
-        for (route in plan.routes) builder.addRoute(route.address, route.length)
-        for (server in plan.dns) builder.addDnsServer(server)
-        for (domain in plan.searchDomains) builder.addSearchDomain(domain)
-        if (Build.VERSION.SDK_INT >= 33) {
-            for (route in plan.excluded) {
-                builder.excludeRoute(IpPrefix(InetAddress.getByName(route.address), route.length))
+        diagnoseOpenTun(OpenTunDiagnostic.ESTABLISH) { plan.mtu?.let { builder.setMtu(it) } }
+        diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+            for (address in plan.addresses) builder.addAddress(address.address, address.length)
+            for (route in plan.routes) builder.addRoute(route.address, route.length)
+        }
+        diagnoseOpenTun(OpenTunDiagnostic.DNS) {
+            for (server in plan.dns) builder.addDnsServer(server)
+            for (domain in plan.searchDomains) builder.addSearchDomain(domain)
+        }
+        diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                for (route in plan.excluded) {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(route.address), route.length))
+                }
             }
         }
-        // The caller retains ownership until successful, explicit transfer to native code.
-        return builder.establish() ?: throw TunnelFailure(Failure.PERMISSION)
+        // Transfer ownership only after successful establishment.
+        return diagnoseOpenTun(OpenTunDiagnostic.ESTABLISH) {
+            builder.establish() ?: throw OpenTunRejected(OpenTunDiagnostic.ESTABLISH, "OpenVPN TUN unavailable")
+        }
     }
 }

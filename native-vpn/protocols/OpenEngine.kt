@@ -16,15 +16,12 @@ internal class OpenEngine(
             spec.password ?: input?.password.orEmpty(), spec.hasCertificate, input?.keyPassword.orEmpty())
     }
 
-    override fun health(): Signal = when (core?.status()) {
-        0, 1 -> Signal.WAITING
+    override fun health(): Signal = when (val status = core?.status()) {
+        0 -> Signal.WAITING
+        1 -> Signal.LINKED
         2 -> Signal.HEALTHY
         -1 -> Signal.DOWN
-        -2 -> throw TunnelFailure(Failure.AUTH)
-        -3 -> throw TunnelFailure(Failure.TLS)
-        -5 -> throw TunnelFailure(Failure.PERMISSION)
-        -6 -> throw TunnelFailure(Failure.TIMEOUT)
-        else -> throw TunnelFailure(Failure.OPENVPN)
+        else -> throw TunnelFailure(openVpnFailure(status))
     }
 
     override suspend fun stop() { core?.stopAndJoin() }

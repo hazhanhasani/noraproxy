@@ -5,7 +5,8 @@ import android.net.VpnService
 // CI-only stand-ins for unrelated app profile helpers. Only fixed synthetic addresses are admitted.
 internal enum class Failure { ENGINE, PERMISSION }
 internal class TunnelFailure(failure: Failure) : IllegalStateException(failure.name)
-internal fun checkProfile(ok: Boolean, message: String) { require(ok) { message } }
+internal open class ProfileError(hint: String) : IllegalArgumentException(hint)
+internal fun checkProfile(ok: Boolean, message: String) { if (!ok) throw ProfileError(message) }
 internal fun isIp(value: String): Boolean = value == "198.18.96.1" || value == "198.18.96.2"
 internal fun validHost(value: String): Boolean = false
 

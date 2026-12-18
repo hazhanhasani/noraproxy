@@ -12,7 +12,7 @@ internal enum class TunnelKind(val label: String, val extension: String) {
 }
 
 // Only these strings may be presented after a parsing error. Never propagate native exceptions.
-internal class ProfileError(val hint: String) : IllegalArgumentException(hint)
+internal open class ProfileError(val hint: String) : IllegalArgumentException(hint)
 internal fun checkProfile(ok: Boolean, hint: String) {
     if (!ok) throw ProfileError(hint)
 }

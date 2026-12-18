@@ -906,7 +906,7 @@ fun MainScreen(
     } else NoraRouteSelector.forConnection(ranked, selectedCountry, pinnedRouteGuid)
     val connectionPhase = if (nativeRow != null) {
         when (tunnel.stage.takeIf { tunnel.id == nativeRow.id }) {
-            Stage.AUTHORIZING, Stage.STARTING -> NoraConnectionPhase.CONNECTING
+            Stage.AUTHORIZING, Stage.STARTING, Stage.VERIFYING -> NoraConnectionPhase.CONNECTING
             Stage.RECOVERING -> NoraConnectionPhase.SWITCHING
             Stage.STOPPING -> NoraConnectionPhase.DISCONNECTING
             Stage.ONLINE -> NoraConnectionPhase.CONNECTED
@@ -927,7 +927,9 @@ fun MainScreen(
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
-    val diagnosticPing = if (appState.isRunning) connectedPing?.latencyMs else completedProbe
+    val reportIssue = if (nativeRow == null) diagnosticCause
+        else NoraConnectionDiagnostics.tunnelIssue(nativeRow, tunnel)
+    val diagnosticPing = if (nativeRow != null) null else if (appState.isRunning) connectedPing?.latencyMs else completedProbe
         ?.takeIf { it.second.isEmpty() || it.second == appState.selectedGroupId }
         ?.third?.get(displayedRoute?.guid)
     val widgetPing = connectedPing?.latencyMs
@@ -1153,10 +1155,10 @@ fun MainScreen(
                 }
                 NoraDiagnosticsDialog(
                     report = NoraConnectionDiagnostics.report(
-                        diagnosticCause, connectionPhase, diagnosticPing,
-                        snapshot, power.unconfirmedTarget
+                        reportIssue, connectionPhase, diagnosticPing,
+                        snapshot, power.unconfirmedTarget.takeIf { nativeRow == null }, nativeRow?.kind
                     ),
-                    guidance = diagnosticCause?.guidance ?: if (appState.isRunning && diagnosticPing == null)
+                    guidance = reportIssue?.guidance ?: if (appState.isRunning && diagnosticPing == null)
                         "سرویس روشن است. برای بررسی پاسخ مسیر، گزینهٔ سنجش را بزنید." else null,
                     active = appState.isRunning,
                     probe = activeProbe,
@@ -1220,7 +1222,7 @@ fun MainScreen(
                         nativeStatus = tunnel,
                         sessionStartedAtMs = if (nativeRow == null) sessionClock.startedAtMs else tunnel.since,
                         phase = connectionPhase,
-                        diagnosticIssue = diagnosticCause.takeIf { nativeRow == null },
+                        diagnosticIssue = reportIssue,
                         onOpenDiagnostics = { showDiagnostics = true },
                         waiting = powerPending || adShowing || groupSwitchBusy || groupBusy,
                         loadingRoutes = nativeRow == null && routesLoading && !appState.isRunning,
@@ -1256,8 +1258,8 @@ fun MainScreen(
                         probeEnabled = probeEnabled,
                         onProbe = probeNow,
                         permissionPending = permissionPending,
-                        rechecking = power.checks > 0,
-                        unconfirmedStop = power.unconfirmedTarget == false,
+                        rechecking = nativeRow == null && power.checks > 0,
+                        unconfirmedStop = nativeRow == null && power.unconfirmedTarget == false,
                         usage = usageByGroup[appState.selectedGroupId].takeIf { nativeRow == null },
                         usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]).takeIf { nativeRow == null },
                         testing = appState.isTesting,
@@ -2256,7 +2258,7 @@ private fun NoraHomeContent(
     val needsRoute = !connected && !canConnect && !waiting && !phase.isBusy && !loadingRoutes
     val needsImport = needsRoute && !hasProfiles
     val needsRepair = needsRoute && hasProfiles && !hasUsableRoutes
-    val noReply = connected && !phase.isBusy && probe.status == NoraProbeStatus.Completed &&
+    val noReply = nativeRow == null && connected && !phase.isBusy && probe.status == NoraProbeStatus.Completed &&
         (probe.latest?.latencyMs ?: 0L) < 0L
     val warning = noReply || unconfirmedStop || phase == NoraConnectionPhase.FAILED
     val accent by animateColorAsState(when {
@@ -2277,6 +2279,8 @@ private fun NoraHomeContent(
     }
     val hint = when {
         nativeRow != null && nativeStatus.id == nativeRow.id && nativeStatus.issue != null -> nativeStatus.issue.messageFa
+        nativeRow != null && nativeStatus.id == nativeRow.id && nativeStatus.stage == Stage.VERIFYING ->
+            "تونل ساخته شد. برای تأیید دریافت داده، صفحه‌ای را از مسیر VPN باز کنید."
         nativeRow != null && nativeStatus.stage == Stage.RECOVERING -> "بازیابی ارتباط"
         permissionPending -> "مجوز VPN را در اندروید بررسی کن"
         rechecking -> "در حال بررسی وضعیت سرویس"

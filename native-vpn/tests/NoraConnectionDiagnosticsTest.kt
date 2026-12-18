@@ -19,6 +19,56 @@ class NoraConnectionDiagnosticsTest {
         )
     }
 
+    @Test fun localOpenVpnReportUsesFixedStageCodes() {
+        val entries = mapOf(
+            NoraConnectionIssue.OPENVPN_PROFILE to "openvpn_profile_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_DNS to "openvpn_tun_dns_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_ROUTE to "openvpn_tun_route_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_ESTABLISH to "openvpn_tun_establish_failed",
+            NoraConnectionIssue.OPENVPN_RUNTIME to "openvpn_failure_unclassified"
+        )
+        for ((category, code) in entries) {
+            val report = NoraConnectionDiagnostics.report(category, NoraConnectionPhase.FAILED, null)
+            assertTrue("کد: $code" in report.lines())
+            assertFalse(report.contains("remote-cert-tls"))
+            assertNull(NoraBugReportPolicy.issueEvent(category))
+        }
+    }
+
+    @Test fun everyNativeFailureHasALocalOnlyCodeAndIgnoresXrayMeasurements() {
+        for (kind in TunnelKind.entries) {
+            val row = TunnelRow("private-id", "private-name", kind)
+            for (reason in Failure.entries) {
+                val failure = TunnelState(row.id, Stage.FAILED, reason, authorization = "private-token")
+                val issue = requireNotNull(NoraConnectionDiagnostics.tunnelIssue(row, failure))
+                val report = NoraConnectionDiagnostics.report(issue, NoraConnectionPhase.FAILED, 98765L,
+                    tunnelKind = row.kind)
+                assertTrue("پروتکل: ${kind.label}" in report.lines())
+                assertTrue("کد: ${issue.code}" in report.lines())
+                assertTrue(issue.guidance.isNotBlank())
+                assertFalse(report.contains("private-") || report.contains("98765") || report.contains("کد: none"))
+                assertNull(NoraBugReportPolicy.issueEvent(issue))
+            }
+        }
+    }
+
+    @Test fun reportsAreBoundToTheCurrentProfileAndAttempt() {
+        val row = TunnelRow("selected", "secret", TunnelKind.OPENVPN)
+        val failure = TunnelState(row.id, Stage.FAILED, Failure.AUTH)
+        fun issue(state: TunnelState) = NoraConnectionDiagnostics.tunnelIssue(row, state)
+        assertEquals("tunnel_auth", issue(failure)?.code)
+        assertEquals("openvpn_tls", issue(failure.copy(issue = Failure.TLS))?.code)
+        assertEquals("tunnel_timeout", issue(failure.copy(issue = Failure.TIMEOUT))?.code)
+        assertEquals("openvpn_no_inbound_data", issue(failure.copy(issue = Failure.OPENVPN_NO_DATA))?.code)
+        assertEquals("tunnel_failure_unclassified", issue(failure.copy(issue = null))?.code)
+        assertEquals("tunnel_network_changed", issue(failure.copy(stage = Stage.RECOVERING, issue = Failure.NETWORK))?.code)
+        assertNull(issue(failure.copy(id = "another")))
+        assertNull(issue(requireNotNull(failure.reserveFor(row.id, "retry"))))
+        for (stage in listOf(Stage.STARTING, Stage.VERIFYING, Stage.ONLINE, Stage.STOPPING, Stage.IDLE)) {
+            assertNull(issue(failure.copy(stage = stage)))
+        }
+    }
+
     @Test fun absentMeasurementIsNotReportedAsFailure() {
         val unmeasured = NoraConnectionDiagnostics.report(null, NoraConnectionPhase.READY, null)
         assertEquals(unmeasured, NoraConnectionDiagnostics.report(null, NoraConnectionPhase.READY, 0))
