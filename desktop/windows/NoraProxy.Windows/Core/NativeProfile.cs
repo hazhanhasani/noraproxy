@@ -8,6 +8,8 @@ namespace NoraProxy.Windows.Core;
 /// Validation occurs at import and again immediately before use. Never reflect a parser exception or input in the UI.
 public static class NativeProfile
 {
+    private sealed class OpenVpnDriverCompatibilityException(int line) : ArgumentException(
+        $"گزینهٔ درایور OpenVPN در خط {line} با نسخهٔ پایدار ویندوز سازگار نیست. فقط TAP-Windows پشتیبانی می‌شود.");
     internal sealed class SshOptions
     {
         public required Uri Server;
@@ -54,6 +56,7 @@ public static class NativeProfile
                 default: Check(false); break;
             }
         }
+        catch (OpenVpnDriverCompatibilityException) { throw; }
         catch (ArgumentException e) when (e.Message.StartsWith("گزینه")) { throw; }
         catch (Exception) { throw new ArgumentException("پروفایل معتبر نیست. کلیدها، اثر انگشت و گزینه‌های اتصال را بررسی کنید."); }
     }
@@ -206,7 +209,7 @@ public static class NativeProfile
                 bool compatible = (option == "windows-driver" && value == "tap-windows6" ||
                     option == "disable-dco" && fields.Length == 1) && seen.Add(option);
                 if (!compatible)
-                    throw new ArgumentException($"گزینهٔ درایور OpenVPN در خط {i + 1} با نسخهٔ پایدار ویندوز سازگار نیست. فقط TAP-Windows پشتیبانی می‌شود.");
+                    throw new OpenVpnDriverCompatibilityException(i + 1);
                 continue;
             }
             Check(seen.Add(option) || option is "route" or "route-ipv6" or "remote" or "dhcp-option", i+1);
