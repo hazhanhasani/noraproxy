@@ -72,7 +72,7 @@ def notes_from_file(version: str) -> list[str]:
         if re.search(rf"\bNoraProxy\s*(?:\|\s*)?v?{re.escape(version)}\b", clean, re.I):
             continue
         if clean not in output:
-            output.append(clean[:200])
+            output.append(clean)
     return output[:6]
 
 def notes_from_git() -> list[str]:
@@ -133,7 +133,7 @@ def compose_caption(version: str, repo: str, changes: list[str]) -> str:
         cleaned = " ".join(entry.split())
         if not cleaned:
             continue
-        note = f"{RTL_MARK}• {html.escape(cleaned[:145], quote=False)}"
+        note = f"{RTL_MARK}• {html.escape(cleaned, quote=False)}"
         possible = included + [note]
         if caption_units(header + "\n\n".join(possible) + footer) > CAPTION_BUDGET:
             continue
@@ -222,11 +222,15 @@ def main() -> None:
     subs = parser.add_subparsers(dest="command", required=True)
     preview = subs.add_parser("caption")
     delivery = subs.add_parser("send")
-    for p in (preview, delivery):
+    verify = subs.add_parser("verify")
+    for p in (preview, verify, delivery):
         p.add_argument("--version", required=True, type=check_version)
         p.add_argument("--repo", required=True, type=check_repo)
     preview.add_argument("--output", type=Path, required=True)
-    for flag in ("apk", "checksum", "caption", "receipt"):
+    for p in (verify, delivery):
+        for flag in ("apk", "checksum"):
+            p.add_argument("--" + flag, required=True, type=Path)
+    for flag in ("caption", "receipt"):
         delivery.add_argument("--" + flag, required=True, type=Path)
     args = parser.parse_args()
     if args.command == "caption":
@@ -234,6 +238,8 @@ def main() -> None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(result + "\n", encoding="utf-8")
         print("Professional Telegram caption prepared for v" + args.version)
+    elif args.command == "verify":
+        print(verified_apk(args.apk, args.checksum, args.version))
     else:
         asyncio.run(send_to_channel(args))
 
