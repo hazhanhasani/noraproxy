@@ -324,6 +324,19 @@ try {
     }
     if ($profileCreated) { Remove-Item -LiteralPath $profileFile }
 }
-if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $reg)) {
-    throw 'The fixture left its installer root or uninstall registration behind.'
+# Inno's launcher can return before the detached cleanup removes its protected executable.
+# Match the bounded wait in the unchanged baseline installer smoke. Never clear the root
+# or uninstall registration by hand; retained payloads remain a real test failure.
+for ($i = 0; $i -lt 100 -and ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $reg)); $i++) {
+    Start-Sleep -Milliseconds 250
 }
+$rootLeft = Test-Path -LiteralPath $root
+$registrationLeft = Test-Path -LiteralPath $reg
+if ($rootLeft -or $registrationLeft) {
+    $leftoverFiles = if ($rootLeft) { @(Get-ChildItem -LiteralPath $root -Recurse -File -Force).Count } else { 0 }
+    $leftoverDirs = if ($rootLeft) { @(Get-ChildItem -LiteralPath $root -Recurse -Directory -Force).Count } else { 0 }
+    $trace = Join-Path $testDir 'test-fixture-uninstall.log'
+    if (Test-Path -LiteralPath $trace) { Get-Content -LiteralPath $trace -Tail 35 | Out-Host }
+    throw "Detached uninstall cleanup still incomplete: root=$rootLeft registration=$registrationLeft files=$leftoverFiles subdirectories=$leftoverDirs."
+}
+Write-Host 'Detached uninstall cleanup removed the prior/candidate shared root and machine registration.'
