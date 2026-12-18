@@ -94,15 +94,34 @@ public sealed class WindowsUpdateService : IDisposable
         return latest;
     }
 
-    public async Task<WindowsUpdate?> CheckAsync(CancellationToken ct = default)
+    public async Task<WindowsUpdate?> CheckAsync(CancellationToken ct = default) =>
+        FindLatest(await ReadReleaseFeedAsync(ct), CurrentVersion);
+
+    public async Task<WindowsReleaseListing?> CheckCanonicalAsync(bool includeBeta, CancellationToken ct = default) =>
+        WindowsReleaseCatalog.FindLatest(await ReadReleaseFeedAsync(ct),
+            WindowsReleaseCatalog.InstalledReleaseVersion, includeBeta);
+
+    private async Task<string> ReadReleaseFeedAsync(CancellationToken ct)
     {
         using var response = await _http.GetAsync(Api, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > 2_000_000)
             throw new InvalidDataException("GitHub releases list is unexpectedly large.");
-        var body = await response.Content.ReadAsStringAsync(ct);
-        if (body.Length > 2_000_000) throw new InvalidDataException("GitHub response too long.");
-        return FindLatest(body, CurrentVersion);
+        const int limit = 2_000_000;
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var body = new MemoryStream();
+        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(), ct)) != 0)
+            {
+                if (body.Length + read > limit) throw new InvalidDataException("GitHub response too long.");
+                body.Write(buffer, 0, read);
+            }
+            return Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     public static string ParseChecksum(string text, string installerName)

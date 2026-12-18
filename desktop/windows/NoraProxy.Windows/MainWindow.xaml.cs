@@ -13,12 +13,17 @@ public partial class MainWindow : Window
     private readonly UserSecretStore _store = new();
 
     private readonly WindowsUpdateService _updates = new();
-    private readonly CancellationTokenSource _updateCancellation = new();
+    private CancellationTokenSource _updateCancellation = new();
+    private readonly CancellationTokenSource _updateLifetime = new();
+    private readonly WindowsBetaUpdatePreference _betaPreference = WindowsBetaUpdatePreference.ForUser();
+    private bool _includeBeta;
+    private bool _updateSettingsReady;
+    private bool _catalogBusy;
+    private Uri? _manualBetaPage;
     private WindowsUpdate? _availableUpdate;
     private string? _verifiedInstaller;
     private bool _updateBusy;
     private bool _automaticUpdatesStarted;
-    private int _automaticDownloadAttempts;
     private bool _storageAvailable = true;
     public ObservableCollection<SubscriptionEntry> Entries { get; } = new();
 
@@ -36,7 +41,11 @@ public partial class MainWindow : Window
         LoadLocationPreferences();
         RefreshReportCenter();
         Closing += OnTunnelClosing;
-        CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
+        CurrentWinVersion.Text = "نسخه نصب‌شده: " +
+            WindowsReleaseCatalog.InstalledReleaseVersion.Split('+', 2)[0];
+        _includeBeta = _betaPreference.Load();
+        IncludeBetaUpdates.IsChecked = _includeBeta;
+        _updateSettingsReady = true;
         RefreshSettingsUpdateSummary();
         ShowPage(HomePage);
         Loaded += (_, _) =>
@@ -44,12 +53,14 @@ public partial class MainWindow : Window
             AnimateHome(TunnelState.Text, force: true);
             if (_automaticUpdatesStarted) return;
             _automaticUpdatesStarted = true;
-            _ = RunAutomaticUpdatesAsync(_updateCancellation.Token);
+            _ = RunAutomaticUpdatesAsync(_updateLifetime.Token);
         };
         Closed += (_, _) =>
         {
             _subscriptionLifetime.Cancel();
             _subscriptionLifetime.Dispose();
+            _updateLifetime.Cancel();
+            _updateLifetime.Dispose();
             _updateCancellation.Cancel();
             _updates.Dispose();
             _updateCancellation.Dispose();
@@ -367,22 +378,107 @@ public partial class MainWindow : Window
             && _verifiedInstaller is not null;
     }
 
+    private async void IncludeBetaUpdates_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_updateSettingsReady) return;
+        var enabled = IncludeBetaUpdates.IsChecked == true;
+        if (enabled == _includeBeta) return;
+        try { _betaPreference.Save(enabled); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _updateSettingsReady = false;
+            IncludeBetaUpdates.IsChecked = _includeBeta;
+            _updateSettingsReady = true;
+            ReleaseCatalogStatus.Text = "ذخیرهٔ تنظیم به‌روزرسانی ممکن نشد؛ انتخاب قبلی حفظ شد.";
+            return;
+        }
+        _includeBeta = enabled;
+        var previous = _updateCancellation;
+        _updateCancellation = new CancellationTokenSource();
+        previous.Cancel();
+        previous.Dispose();
+        _availableUpdate = null;
+        _verifiedInstaller = null;
+        _catalogBusy = false;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+        UpdateStatus.Text = "برای پیش‌نمایش قدیمی دوباره بررسی کنید.";
+        SetUpdateBusy(false);
+        await CheckReleaseCatalogAsync(_updateCancellation.Token);
+    }
+
+    private async void CheckReleaseCatalog_Click(object sender, RoutedEventArgs e) =>
+        await CheckReleaseCatalogAsync(_updateCancellation.Token);
+
+    private async Task CheckReleaseCatalogAsync(CancellationToken ct)
+    {
+        if (_catalogBusy || ct.IsCancellationRequested) return;
+        _catalogBusy = true;
+        _manualBetaPage = null;
+        OpenBetaReleaseButton.Visibility = Visibility.Collapsed;
+        CheckReleaseCatalogButton.IsEnabled = false;
+        ReleaseCatalogStatus.Text = "در حال بررسی نسخه‌های ویندوز…";
+        try
+        {
+            var selected = await _updates.CheckCanonicalAsync(_includeBeta, ct);
+            if (ct.IsCancellationRequested) return;
+            _manualBetaPage = _includeBeta ? selected?.ManualBetaPage : null;
+            OpenBetaReleaseButton.Visibility = _manualBetaPage is null ? Visibility.Collapsed : Visibility.Visible;
+            ReleaseCatalogStatus.Text = selected is null
+                ? "نسخهٔ جدیدی در کانال انتخاب‌شده پیدا نشد."
+                : (selected.IsBeta ? "نسخهٔ آزمایشی " : "نسخهٔ پایدار ") + selected.Version +
+                    " در فهرست انتشارهاست. تا فعال شدن اعتبارسنجی امضای ناشر، دانلود داخل برنامه غیرفعال است.";
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch
+        {
+            if (!ct.IsCancellationRequested)
+                ReleaseCatalogStatus.Text = "بررسی نسخه‌های ویندوز انجام نشد.";
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                _catalogBusy = false;
+                CheckReleaseCatalogButton.IsEnabled = true;
+            }
+        }
+    }
+
+    private void OpenBetaRelease_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_includeBeta || _catalogBusy || _manualBetaPage is not { } page) return;
+        var answer = MessageBox.Show(this,
+            "این دکمه فقط صفحهٔ GitHub را باز می‌کند. فایل بتا ممکن است بدون امضا باشد و امضای ناشر در برنامه تأیید نشده است. " +
+            "SHA-256 فقط مطابقت فایل را بررسی می‌کند. هیچ فایل نصبی خودکار دانلود یا اجرا نمی‌شود.",
+            "باز کردن صفحهٔ نسخهٔ آزمایشی", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK || !_includeBeta || !Equals(page, _manualBetaPage)) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page.AbsoluteUri)
+                { UseShellExecute = true });
+        }
+        catch
+        {
+            ReleaseCatalogStatus.Text = "باز کردن صفحهٔ نسخهٔ آزمایشی در مرورگر ناموفق بود.";
+        }
+    }
+
     private async Task RunAutomaticUpdatesAsync(CancellationToken ct)
     {
         try
         {
-            await CheckAndDownloadAsync(ct, automatic: true);
+            await CheckReleaseCatalogAsync(_updateCancellation.Token);
             using var interval = new PeriodicTimer(TimeSpan.FromHours(2));
             while (await interval.WaitForNextTickAsync(ct))
-                await CheckAndDownloadAsync(ct, automatic: true);
+                await CheckReleaseCatalogAsync(_updateCancellation.Token);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
-        await CheckAndDownloadAsync(_updateCancellation.Token);
+        await CheckLegacyPreviewAsync(_updateCancellation.Token);
 
-    private async Task CheckAndDownloadAsync(CancellationToken ct, bool automatic = false)
+    private async Task CheckLegacyPreviewAsync(CancellationToken ct)
     {
         if (_updateBusy || ct.IsCancellationRequested) return;
         UpdateStatus.Text = "در حال بررسی آخرین نسخه رسمی ویندوز…";
@@ -392,24 +488,12 @@ public partial class MainWindow : Window
         {
             var selected = await _updates.CheckAsync(ct);
             if (ct.IsCancellationRequested) return;
-            if (_availableUpdate != selected)
-            {
-                _verifiedInstaller = null;
-                _automaticDownloadAttempts = 0;
-            }
+            if (_availableUpdate != selected) _verifiedInstaller = null;
             _availableUpdate = selected;
             if (selected is null)
                 UpdateStatus.Text = "نسخه ویندوز شما به‌روز است.";
             else if (_verifiedInstaller is null)
-            {
-                if (automatic && _automaticDownloadAttempts >= 3)
-                {
-                    UpdateStatus.Text = "دانلود خودکار کامل نشد؛ دانلود دستی در دسترس است.";
-                    return;
-                }
-                if (automatic) _automaticDownloadAttempts++;
-                await DownloadUpdateAsync(selected, ct);
-            }
+                UpdateStatus.Text = "پیش‌نمایش جدید در دسترس است؛ برای دریافت، دانلود را بزنید.";
             else
                 UpdateStatus.Text = "فایل نصب آماده است؛ نصب نیاز به تأیید شما دارد.";
         }
@@ -444,16 +528,19 @@ public partial class MainWindow : Window
                 UpdateProgress.Value = value;
                 UpdateStatus.Text = "در حال دانلود و بررسی فایل نصب: " + value + "٪";
             });
-            _verifiedInstaller = await _updates.DownloadVerifiedAsync(selected, progress, ct);
-            if (!ct.IsCancellationRequested)
-                UpdateStatus.Text = "دانلود کامل شد و SHA-256 مطابقت دارد. نصب نیاز به تأیید شما دارد.";
+            var downloaded = await _updates.DownloadVerifiedAsync(selected, progress, ct);
+            if (ct.IsCancellationRequested) return;
+            _verifiedInstaller = downloaded;
+            UpdateStatus.Text = "دانلود کامل شد و SHA-256 مطابقت دارد. نصب نیاز به تأیید شما دارد.";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch
         {
-            _verifiedInstaller = null;
             if (!ct.IsCancellationRequested)
+            {
+                _verifiedInstaller = null;
                 UpdateStatus.Text = "دانلود یا بررسی فایل ناموفق بود؛ نصب غیرفعال است.";
+            }
         }
     }
 

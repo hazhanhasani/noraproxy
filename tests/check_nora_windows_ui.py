@@ -38,6 +38,21 @@ class WindowsThemeTest(unittest.TestCase):
         self.assertEqual(tags, {"system", "light", "dark"})
         ET.parse(BASE / "App.xaml")
 
+    def test_beta_update_is_opt_in_and_separate_from_preview_install(self):
+        ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+        name = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        root = ET.parse(BASE / "MainWindow.xaml").getroot()
+        panel = next(el for el in root.iter() if el.get(name) == "SettingsUpdatePanel")
+        beta = next(el for el in panel.iter(ns + "CheckBox") if el.get(name) == "IncludeBetaUpdates")
+        self.assertNotEqual(beta.get("IsChecked"), "True")
+        self.assertEqual(beta.get("Checked"), "IncludeBetaUpdates_Changed")
+        self.assertEqual(beta.get("Unchecked"), "IncludeBetaUpdates_Changed")
+        preview = next(el for el in panel.iter(ns + "Expander") if el.get(name) == "LegacyPreviewUpdates")
+        self.assertFalse(any(el.get(name) == "IncludeBetaUpdates" for el in preview.iter()))
+        self.assertEqual({el.get("Click") for el in preview.iter(ns + "Button")},
+            {"CheckUpdate_Click", "DownloadUpdate_Click", "InstallUpdate_Click"})
+        self.assertIn("CheckReleaseCatalog_Click", {el.get("Click") for el in panel.iter(ns + "Button")})
+
     def test_paused_protocol_is_not_advertised(self):
         for file in ("MainWindow.xaml", "TunnelActions.cs", "HomeSession.cs"):
             with self.subTest(file=file):
