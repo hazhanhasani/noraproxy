@@ -1,0 +1,20 @@
+name: Stable TAP provisioning ownership fixture
+on:
+  push:
+    branches: [test/windows-stable-tap-provision-plan]
+permissions:
+  contents: read
+jobs:
+  scoped-driver-ownership:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise fail-closed TAP provisioning policy
+        shell: pwsh
+        run: ./desktop/windows/installer/Test-NoraStableTapProvisioningPlan.ps1
+      - name: Check clean, signed vendor installation, reuse and rollback states
+        shell: pwsh
+        run: ./scripts/test_windows_openvpn_routed.ps1 -DisposableGitHubRunner -Driver tap-windows6 -CheckProvisioningPlan

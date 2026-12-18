@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][switch] $DisposableGitHubRunner,
     [ValidateSet('tap-windows6', 'ovpn-dco')][string] $Driver = 'tap-windows6',
     [string] $MsiPath,
-    [switch] $UsePackagedStableRuntime
+    [switch] $UsePackagedStableRuntime,
+    [switch] $CheckProvisioningPlan
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,17 @@ try {
         [Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Runner is not elevated.' }
 } finally { $identity.Dispose() }
 
+if ($CheckProvisioningPlan) {
+    if ($Driver -ne 'tap-windows6') { throw 'The stable provisioning plan is for TAP only.' }
+    Import-Module (Join-Path $PSScriptRoot '../desktop/windows/installer/NoraStableTapProvisioningPlan.psm1') -Force
+}
+function Assert-TapProvisioningPlan([string]$Expected, [hashtable]$Observed) {
+    $plan = Resolve-NoraStableTapProvisioningPlan @Observed
+    if ($plan.Action -cne $Expected -or $plan.MayRemoveExistingProductOrDriver -or
+        $plan.RequiresOwnedRollbackJournal -ne ($Expected -eq 'ProvisionOnCleanHostOnly')) {
+        throw "Observed TAP ownership state did not match $Expected (policy: $($plan.Reason))."
+    }
+}
 $feature = if ($Driver -eq 'ovpn-dco') { 'Drivers.OvpnDco' } else { 'Drivers.TAPWindows6' }
 $hardware = if ($Driver -eq 'ovpn-dco') { 'ovpn-dco' } else { 'root\tap0901' }
 $testRoute = '198.18.217.41/32'
@@ -96,7 +108,9 @@ function Assert-Snapshot([string[]] $Before, [string[]] $After, [string] $What) 
 }
 function Get-DriverPackages {
     @(Get-WindowsDriver -Online | Where-Object {
-        [IO.Path]::GetFileName($_.OriginalFileName) -match '^(ovpn[-_]?dco|tap0901|tap[-_]?windows6)\.inf$'
+        $inf = [IO.Path]::GetFileName($_.OriginalFileName)
+        $inf -match '^(ovpn[-_]?dco|tap0901|tap[-_]?windows6)\.inf$' -or
+            ($CheckProvisioningPlan -and $inf -ieq 'OemVista.inf')
     } | ForEach-Object Driver | Sort-Object)
 }
 function New-FixtureProcess([string] $Executable, [string[]] $Arguments) {
@@ -321,6 +335,15 @@ try {
     if ((Get-MsiProductState $installer $product) -ne -1) {
         throw 'Pinned vendor product code is already known on this runner.'
     }
+    if ($CheckProvisioningPlan) {
+        $cleanProof = @{
+            PinnedProductState = 'Absent'; TapFeatureState = 'Absent'
+            OpenVpnDriverPackageCount = @(Get-DriverPackages).Count; TapDeviceCount = 0
+            VendorPackageAuthenticated = $true; InstalledRuntimeAuthenticated = $false
+            OtherOpenVpnProductPresent = $false
+        }
+        Assert-TapProvisioningPlan 'ProvisionOnCleanHostOnly' $cleanProof
+    }
     $installAttempted = $true
     [void](Invoke-FixtureTool $msiexec @('/i',$MsiPath,'/qn','/norestart',"ADDLOCAL=OpenVPN,Drivers,$feature") 240000)
     foreach ($exe in @($openvpn,$tapctl)) {
@@ -376,6 +399,19 @@ try {
         throw 'TAP control and Windows did not agree on the unique fixture adapter name and GUID.'
     }
     Write-Host 'Verified exact fixture adapter identity before launching OpenVPN.'
+    if ($CheckProvisioningPlan) {
+        if ((Get-MsiProductState $installer $product) -ne 5 -or $selected -ne 3) { throw 'Expected verified installed TAP feature.' }
+        $driverCount = @(Get-DriverPackages).Count
+        $deviceCount = $visible.Count
+        Write-Host "Observed signed-vendor TAP reuse inputs: driver packages=$driverCount; witnessed adapters=$deviceCount."
+        Assert-TapProvisioningPlan 'ReuseWithoutInstallerMutation' @{
+            PinnedProductState = 'Local'; TapFeatureState = 'Local'
+            OpenVpnDriverPackageCount = $driverCount; TapDeviceCount = $deviceCount
+            VendorPackageAuthenticated = $true; InstalledRuntimeAuthenticated = $true
+            OtherOpenVpnProductPresent = $false
+        }
+        Write-Host 'Verified observed TAP reuse does not authorize changes to an existing driver or product.'
+    }
 
     $rsa = [Security.Cryptography.RSA]::Create(2048)
     $ca = $null
@@ -438,6 +474,15 @@ try {
         if (Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix $testRoute -ErrorAction SilentlyContinue) { throw 'Owned /32 route remains after fixture shutdown.' }
         if (Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -ceq $adapterName }) { throw 'Owned adapter remains after fixture shutdown.' }
         if (Get-DriverPackages) { throw 'An OpenVPN driver package remains staged after MSI uninstall.' }
+        if ($CheckProvisioningPlan -and $installAttempted -and !$cleanupErrors.Count) {
+            Assert-TapProvisioningPlan 'ProvisionOnCleanHostOnly' @{
+                PinnedProductState = 'Absent'; TapFeatureState = 'Absent'
+                OpenVpnDriverPackageCount = @(Get-DriverPackages).Count; TapDeviceCount = 0
+                VendorPackageAuthenticated = $true; InstalledRuntimeAuthenticated = $false
+                OtherOpenVpnProductPresent = $false
+            }
+            Write-Host 'Verified clean TAP ownership state after the witnessed vendor fixture rollback.'
+        }
         Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes after fixture cleanup'
         Assert-UnderlayDns $dns @(Get-UnderlayDns $underlay) 'after fixture cleanup'
     } catch { $cleanupErrors.Add($_.Exception.Message) }
