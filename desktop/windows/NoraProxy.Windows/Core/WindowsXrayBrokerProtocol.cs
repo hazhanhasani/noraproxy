@@ -13,7 +13,7 @@ namespace NoraProxy.Windows.Core;
 /// <summary>Single-use, local, user-bound transport for the narrowly-scoped TUN broker.</summary>
 internal static class WindowsXrayBrokerProtocol
 {
-    private const string Prefix = "NoraProxy-Tun-";
+    private const string Prefix = WindowsProtectedLayout.PipePrefix;
     internal const string BrokerExe = "NoraProxy.TunnelBroker.exe";
     internal const byte Stop = 1;
     internal const int MaxShare = 8192;
@@ -25,8 +25,8 @@ internal static class WindowsXrayBrokerProtocol
         name.StartsWith(Prefix, StringComparison.Ordinal) && name.Length == Prefix.Length + 48 &&
         name.AsSpan(Prefix.Length).IndexOfAnyExcept("0123456789ABCDEF") < 0;
 
-    internal static string RuntimeDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NoraProxy", "TunnelRuntime");
+    internal static string RuntimeDirectory => WindowsProtectedLayout.RuntimeDirectory(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
 
     internal static string CheckedBrokerPath() =>
         CheckProtectedPath(Path.Combine(RuntimeDirectory, BrokerExe), isDirectory: false);

@@ -5,7 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <Import Project="../NoraProtectedLayout.props" />
   <ItemGroup>
+    <Compile Include="../NoraProxy.Windows/Core/WindowsProtectedLayout.cs" Link="Core/WindowsProtectedLayout.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayProfile.cs" Link="Core/WindowsXrayProfile.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayOutbound.cs" Link="Core/WindowsXrayOutbound.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayRuntime.cs" Link="Core/WindowsXrayRuntime.cs" />
