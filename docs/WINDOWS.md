@@ -67,3 +67,27 @@ The CI workflow additionally compiles the Inno Setup per-user installer and smok
 Treat imported subscription URLs, SSH credentials, OpenVPN inline secrets and WireGuard private keys as bearer credentials. DPAPI protects saved Windows profiles for the current user. OpenVPN is started with `--config stdin` and without a log file. WireGuard writes a short-lived plaintext file under the official manager's protected configuration directory for DPAPI conversion. An interrupted or crashed session may require manual service cleanup. Do not publish profile contents, passwords, private keys, host addresses or screenshots containing them.
 
 A passing CI build proves compilation and the tests listed above. It does not prove a connection to an arbitrary third-party VPN server or system-wide leak protection.
+
+### Stable and Beta update preference
+
+In Settings → Updates, enabling Beta adds Beta to the existing Stable search.
+The default is off. Changing the setting restarts discovery and clears the old
+pending download/installer selection. The app does not install automatically.
+
+Canonical Windows releases use `windows-vX.Y.Z` (non-prerelease) or
+`windows-vX.Y.Z-beta.N` (GitHub prerelease), with the exact x64 setup filename
+`NoraProxy-Setup-<version>-win-x64.msi` and sibling `.sha256` release asset.
+The installed informational version determines precedence; Beta numbering is
+numeric, and Stable for the same base version takes precedence over Beta.
+A canonical Beta may alternatively publish a matching x64 `.exe` plus checksum;
+when selected, a separate confirmation opens only the exact GitHub release page
+in the browser. The app does not download the Beta, execute it, or attest to its
+publisher. Historical `windows-preview-v*` EXE packages remain only in the separate
+manual Preview action; Android tags and those historical tags never enter
+Stable/Beta discovery.
+
+The canonical catalog is metadata-only. Its entries do not give the app a
+download or installer execution path until runtime publisher/timestamp checks,
+package validation and a public-trust signer are configured. Successful
+metadata discovery or release checksum availability alone does not establish a
+trusted, installable public Windows release.

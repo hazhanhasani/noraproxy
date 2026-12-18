@@ -477,21 +477,37 @@
             <StackPanel>
               <TextBlock x:Name="CurrentWinVersion" Text="Windows Preview"
                          Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,7,0,10"/>
-              <TextBlock x:Name="UpdateStatus" Text="بررسی انتشارهای رسمی ویندوز در GitHub"
-                         Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap"
-                         Margin="0,0,0,10"/>
-              <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100"
-                           Foreground="{DynamicResource AccentBrush}" Height="6" Margin="0,0,0,10"/>
-              <Button x:Name="CheckUpdateButton" Content="بررسی به‌روزرسانی"
-                      Click="CheckUpdate_Click" Margin="0,0,0,9"/>
-              <Button x:Name="DownloadUpdateButton" Content="دانلود نسخه جدید"
-                      Click="DownloadUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
-              <Button x:Name="InstallUpdateButton" Content="نصب نسخه دانلودشده"
-                      Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
-              <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
-                         Style="{StaticResource MutedStyle}" FontSize="11"/>
-              <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
-                         Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
+              <CheckBox x:Name="IncludeBetaUpdates" AutomationProperties.AutomationId="IncludeBetaUpdates"
+                        Content="دریافت نسخه‌های آزمایشی (بتا)" Foreground="{DynamicResource TextBrush}"
+                        Checked="IncludeBetaUpdates_Changed" Unchecked="IncludeBetaUpdates_Changed" Margin="0,0,0,9"/>
+              <TextBlock Text="پیش‌فرض خاموش است. با روشن کردن، نسخه‌های پایدار و بتا بررسی می‌شوند؛ نصب خودکار نیست."
+                         Style="{StaticResource MutedStyle}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,9"/>
+              <TextBlock x:Name="ReleaseCatalogStatus" Text="نسخه‌های پایدار ویندوز بررسی می‌شوند."
+                         Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,9"/>
+              <Button x:Name="CheckReleaseCatalogButton" Content="بررسی به‌روزرسانی"
+                      Click="CheckReleaseCatalog_Click" Margin="0,0,0,9"/>
+              <Button x:Name="OpenBetaReleaseButton" Content="صفحهٔ نسخهٔ بتا در GitHub"
+                      Click="OpenBetaRelease_Click" Visibility="Collapsed" Margin="0,0,0,9"/>
+              <Expander x:Name="LegacyPreviewUpdates" Header="به‌روزرسانی دستی نسخه‌های پیش‌نمایش قدیمی"
+                        Foreground="{DynamicResource TextBrush}" Margin="0,5,0,0">
+                <StackPanel Margin="0,8,0,0">
+                  <TextBlock x:Name="UpdateStatus" Text="این مسیر جداگانه است و نسخهٔ بتا ارائه نمی‌دهد."
+                             Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap"
+                             Margin="0,0,0,10"/>
+                  <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100"
+                               Foreground="{DynamicResource AccentBrush}" Height="6" Margin="0,0,0,10"/>
+                  <Button x:Name="CheckUpdateButton" Content="بررسی پیش‌نمایش قدیمی"
+                          Click="CheckUpdate_Click" Margin="0,0,0,9"/>
+                  <Button x:Name="DownloadUpdateButton" Content="دانلود نسخه جدید"
+                          Click="DownloadUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
+                  <Button x:Name="InstallUpdateButton" Content="نصب نسخه دانلودشده"
+                          Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
+                  <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
+                             Style="{StaticResource MutedStyle}" FontSize="11"/>
+                  <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
+                             Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
           </StackPanel>
