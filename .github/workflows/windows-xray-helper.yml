@@ -2,7 +2,7 @@ name: Validate Nora Windows Xray helper
 
 on:
   push:
-    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package, feat/windows-bundled-openvpn]
+    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package, feat/windows-bundled-openvpn, feat/windows-stable-real-msi]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/**'
@@ -12,6 +12,7 @@ on:
       - 'desktop/windows/installer/NoraRuntimeCiOnly.iss'
       - 'desktop/windows/installer/NoraTunnelRuntime.iss'
       - 'desktop/windows/installer/stage_openvpn_runtime.ps1'
+      - 'desktop/windows/installer/build_stable_msi_dry_run.ps1'
       - '.github/workflows/windows-xray-helper.yml'
   pull_request:
     paths:
@@ -181,6 +182,11 @@ jobs:
           path: ${{ runner.temp }}/nora-runtime-review/NoraProxy-Xray-Combined-Review-win-x64.exe*
           if-no-files-found: error
           retention-days: 7
+      - name: Build and inspect the blocked real Stable WPF and broker MSI
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/windows-stable-real-msi'
+        shell: pwsh
+        run: |
+          ./desktop/windows/installer/build_stable_msi_dry_run.ps1 -DisposableDryRun -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray')
       - name: Save reviewed runtime build manifest
         uses: actions/upload-artifact@v4
         with:
