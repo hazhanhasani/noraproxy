@@ -40,6 +40,7 @@ public partial class MainWindow
 
     private void SelectProfile(SubscriptionEntry? profile)
     {
+        if (profile is { IsVisible: false }) profile = null;
         _selected = profile;
         RefreshLocations();
         SelectedTitle.Text = profile?.DisplayName ?? "بدون لوکیشن";
@@ -50,7 +51,6 @@ public partial class MainWindow
         Present("خاموش", profile?.Kind switch {
             "ssh" => "VPN با SSH · نیازمند بستهٔ ترکیبی نورا و مجوز ویندوز",
             "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
-            "openvpn" => "نیازمند OpenVPN Community ویندوز و دسترسی مدیر",
             _ when profile?.CanUseXray == true => "Xray · تونل ویندوز با تأیید مسیر و ترافیک",
             _ => "پروفایل انتخاب کنید."
         });
@@ -66,12 +66,13 @@ public partial class MainWindow
 
     private void RefreshHomeAction()
     {
+        var visible = Entries.Where(entry => entry.IsVisible).ToArray();
         ConnectButton.Content = _session is not null ? TunnelState.Text switch {
             "در حال اتصال" or "بازیابی اتصال" => "لغو اتصال",
             "در حال قطع" => "در حال قطع",
             _ => "قطع اتصال"
         } : _selected is not null ? "اتصال" :
-            Entries.Count == 0 ? "افزودن اشتراک" : Entries.All(e => e.Kind == "subscription") ?
+            visible.Length == 0 ? "افزودن اشتراک" : visible.All(e => e.Kind == "subscription") ?
             "دریافت کانفیگ‌های اشتراک" : "انتخاب لوکیشن";
         System.Windows.Automation.AutomationProperties.SetName(ConnectButton, ConnectButton.Content.ToString()!);
     }
@@ -79,8 +80,9 @@ public partial class MainWindow
     private void HomeAction_Click(object sender, RoutedEventArgs e)
     {
         if (_session is not null || _selected is not null) { Toggle_Click(sender, e); return; }
-        if (Entries.Count == 0) OpenImportDialog();
-        else ShowPage(Entries.All(e => e.Kind == "subscription") ? SubscriptionsPage : LocationsPage);
+        var visible = Entries.Where(entry => entry.IsVisible).ToArray();
+        if (visible.Length == 0) OpenImportDialog();
+        else ShowPage(visible.All(e => e.Kind == "subscription") ? SubscriptionsPage : LocationsPage);
     }
 
     private void StopTunnel()
@@ -98,7 +100,6 @@ public partial class MainWindow
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
             "wireguard" => "یک سرویس موقت WireGuard نصب می‌شود و مسیرها و DNS سیستم ممکن است تغییر کنند.",
-            "openvpn" => "تنظیمات به OpenVPN نصب‌شده ارسال می‌شود. مسیرها و DNS سیستم ممکن است تغییر کنند.",
             _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
         if (warning == null || MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
@@ -140,7 +141,7 @@ public partial class MainWindow
 
     private async void File_Click(object sender, RoutedEventArgs args)
     {
-        var dialog = new OpenFileDialog { Filter = "VPN|*.ovpn;*.conf;*.txt|All|*.*" };
+        var dialog = new OpenFileDialog { Filter = "VPN|*.conf;*.txt|All|*.*" };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -159,10 +160,10 @@ public partial class MainWindow
 
     private async void Export_Click(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: SubscriptionEntry entry }) return;
+        if (sender is not Button { Tag: SubscriptionEntry { IsVisible: true } entry }) return;
         if (MessageBox.Show(this, "فایل خروجی شامل کلید و رمز عبور خوانا است. فقط در محل امن ذخیره کنید.",
             "خروجی محرمانه", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
-        var extension = entry.Kind switch { "openvpn" => ".ovpn", "wireguard" => ".conf", _ => ".txt" };
+        var extension = entry.Kind == "wireguard" ? ".conf" : ".txt";
         var dialog = new SaveFileDialog { FileName = "Nora" + extension, DefaultExt = extension };
         if (dialog.ShowDialog(this) != true) return;
         try { await File.WriteAllTextAsync(dialog.FileName, entry.Value, new UTF8Encoding(false)); }
@@ -171,7 +172,7 @@ public partial class MainWindow
 
     private void Edit_Click(object sender, RoutedEventArgs args)
     {
-        if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry entry } || !CanChangeProfile()) return;
+        if (!_storageAvailable || sender is not Button { Tag: SubscriptionEntry { IsVisible: true } entry } || !CanChangeProfile()) return;
         var title = new TextBox { Text = entry.DisplayName, MaxLength = 60, Margin = new Thickness(8) };
         var input = new TextBox { Text = entry.Value, IsUndoEnabled = false, AcceptsReturn = true, Height = 210,
             TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

@@ -19,7 +19,7 @@ internal sealed class WindowsReportBatch
         ["runtime_unavailable"] = "موتور نصب یا تأیید نشد",
         ["tunnel_stop_failed"] = "توقف تأیید نشد",
         ["ssh_host_key_mismatch"] = "اثر انگشت SSH ناسازگار بود",
-        ["openvpn_tls_failed"] = "تأیید نشدن گواهی OpenVPN",
+        ["openvpn_tls_failed"] = "تأیید نشدن گواهی سرور",
         ["wireguard_unconfirmed"] = "تأیید نشدن تبادل کلید WireGuard"
     };
     private readonly Dictionary<string,int> _counts = new();
