@@ -4,7 +4,9 @@ using System.Text;
 if (args is ["--protected-layout-smoke", string expectedChannel, string brokerAssembly])
 {
     Assert(expectedChannel is "review" or "stable", "Unknown expected install channel.");
-    RunProtectedLayoutSmoke(expectedChannel == "stable", brokerAssembly);
+    var stable = expectedChannel == "stable";
+    RunProtectedLayoutSmoke(stable, brokerAssembly);
+    await WindowsUpdateChannelTests.RunAsync(stable);
     return;
 }
 
@@ -325,6 +327,8 @@ string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool
         new { tag_name = tag, draft = false, prerelease = true, assets }
     });
 }
+await WindowsUpdateChannelTests.RunAsync(WindowsProtectedLayout.IsStable);
+if (!WindowsUpdateService.PreviewUpdatesEnabled) return;
 var installed = WindowsUpdateService.CurrentVersion;
 var assemblyVersion = typeof(WindowsUpdateService).Assembly.GetName().Version!;
 Assert(installed == new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build),
