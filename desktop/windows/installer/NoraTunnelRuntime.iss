@@ -9,6 +9,9 @@
   #error OutputPath is required
 #endif
 #ifdef DesktopSource
+  #ifndef OpenVpnSource
+    #error OpenVpnSource is required for the combined package
+  #endif
   #define ReviewName "NoraProxy with Xray (Review)"
   #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
 #else
@@ -44,6 +47,7 @@ Source: "{#RuntimeSource}\nora-xray-helper.exe"; DestDir: "{app}"; Flags: ignore
 Source: "{#RuntimeSource}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RuntimeSource}\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion
 #ifdef DesktopSource
+Source: "{#OpenVpnSource}\*"; DestDir: "{app}\OpenVPN"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#DesktopSource}\*"; DestDir: "{commonpf64}\NoraProxy\Desktop"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{commonprograms}\NoraProxy with Xray (Review)"; Filename: "{commonpf64}\NoraProxy\Desktop\NoraProxy.exe"; WorkingDir: "{commonpf64}\NoraProxy\Desktop"

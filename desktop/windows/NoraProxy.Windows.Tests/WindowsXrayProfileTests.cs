@@ -15,6 +15,30 @@ internal static class WindowsXrayProfileTests
         Assert((string?)conf["inbounds"]![0]!["settings"]!["autoSystemRoutingTable"]![1] == "::/0");
         Assert((string?)conf["outbounds"]![0]!["streamSettings"]!["wsSettings"]!["path"] == "/nora");
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
+        var baseTls = $"vless://{id}@{host}:443?type=tcp&security=tls";
+        var strict = WindowsXrayProfile.BuildTun(baseTls);
+        foreach (var verified in new[] { "0", "false" })
+        {
+            var explicitVerification = baseTls + "&allowInsecure=" + verified;
+            Assert(WindowsXrayProfile.BuildTun(explicitVerification) == strict);
+            Assert(SubscriptionImport.Parse(explicitVerification).Single().CompatibilityIssue is null);
+        }
+        foreach (var (link, diagnostic) in new[] {
+            (baseTls.Replace("type=tcp", "type=xhttp"), "انتقال"),
+            (baseTls + "&allowInsecure=1", "گواهی"),
+            (baseTls + "&allowInsecure=unexpected-sensitive-value", "گواهی"),
+            (baseTls + "&unexpected=unexpected-sensitive-value", "گزینه"),
+            (baseTls.Replace("security=tls", "security=none"), "TLS"),
+            (baseTls.Replace(id, "unexpected-sensitive-value"), "احراز هویت"),
+            ("hysteria2://fixture@" + host + ":443", "Hysteria2"),
+            ("tuic://" + id + ":fixture@" + host + ":443", "TUIC")
+        })
+        {
+            var entry = SubscriptionImport.Parse(link).Single();
+            Assert(!entry.CanTunnel && entry.CompatibilityIssue is { } detail &&
+                detail.Contains(diagnostic) && !detail.Contains(host) && !detail.Contains(id) &&
+                !detail.Contains("unexpected-sensitive-value") && !detail.Contains("fixture"));
+        }
         var ssh = JsonNode.Parse(WindowsXrayProfile.BrokerConfig("nora-ssh-tun:50701/192.0.2.53"))!;
         var server = ssh["outbounds"]![0]!["settings"]!["servers"]![0]!;
         Assert((string?)server["address"] == "127.0.0.1" && (int?)server["port"] == 50701);

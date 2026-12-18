@@ -16,7 +16,17 @@ if (args is ["--openvpn-loopback", string binary])
     await WindowsOpenVpnLoopback.RunAsync(binary);
     return;
 }
+if (args is ["--openvpn-owned-loopback"])
+{
+    var expected = Path.Combine(WindowsXrayBrokerProtocol.RuntimeDirectory, "OpenVPN", "bin", "openvpn.exe");
+    var ownedBinary = InstalledClient.RequireOpenVpn();
+    if (!string.Equals(Path.GetFullPath(expected), ownedBinary, StringComparison.OrdinalIgnoreCase))
+        throw new IOException("The protected bundled OpenVPN runtime was not selected.");
+    await WindowsOpenVpnLoopback.RunAsync(ownedBinary);
+    return;
+}
 WindowsXrayProfileTests.Run();
+await WindowsSmartLocationTests.RunAsync();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
 
@@ -143,10 +153,31 @@ var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls serv
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
 Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+var runtimeFixtureRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "nora-openvpn-resolver-fixture"));
+var bundledDirectory = Path.Combine(runtimeFixtureRoot, "NoraProxy", "TunnelRuntime", "OpenVPN");
+var bundled = Path.Combine(bundledDirectory, "bin", "openvpn.exe");
+var standalone = Path.Combine(runtimeFixtureRoot, "OpenVPN", "bin", "openvpn.exe");
+Assert(InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, path => path == bundledDirectory,
+    path => path, _ => throw new InvalidOperationException("Prefer the bundled runtime.")) == bundled,
+    "OpenVPN must first use the fixed protected NoraProxy path");
+Assert(InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, _ => false,
+    _ => throw new InvalidOperationException("No bundled component present."), path => path) == standalone,
+    "Desktop-only installations keep the existing fixed official fallback");
+var rejectedBundled = false;
+try
+{
+    _ = InstalledClient.ResolveOpenVpn(runtimeFixtureRoot, _ => true,
+        _ => throw new IOException("Bundled component rejected."), path => path);
+}
+catch (IOException) { rejectedBundled = true; }
+Assert(rejectedBundled, "A rejected bundled OpenVPN must not fall back to another executable");
 var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
 Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
     !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&
     command.RedirectStandardError && !command.UseShellExecute, "OpenVPN must consume anonymous pipes");
+Assert(command.Environment["PATH"] == Environment.GetFolderPath(Environment.SpecialFolder.System),
+    "OpenVPN must not inherit executable or DLL search directories from PATH");
+
 await using (var state = new WindowsOpenVpn(inline))
 {
     state.ObserveLine("PUSH: Received control message: Initialization Sequence Completed");

@@ -7,10 +7,10 @@ namespace NoraProxy.Windows.Core;
 internal static partial class WindowsXrayProfile
 {
     private static Guid UserId(string value) =>
-        Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty ? id : throw Invalid();
+        Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty ? id : throw Invalid(ProfileIssue.Authentication);
 
     private static string Secret(string value) =>
-        value.Length is > 0 and <= 512 && !value.Any(char.IsControl) ? value : throw Invalid();
+        value.Length is > 0 and <= 512 && !value.Any(char.IsControl) ? value : throw Invalid(ProfileIssue.Authentication);
 
     private static string DecodeBase64(string value)
     {
@@ -51,9 +51,11 @@ internal static partial class WindowsXrayProfile
             _ = Take("ps"); // Display data does not enter the core config.
             if (version != "2" || !Host(host) || !int.TryParse(Take("port"), out var port) ||
                 port is < 1 or > 65535 || Take("aid", "0") != "0" || Take("type", "none") is not ("none" or "") ||
-                cipher is not ("auto" or "aes-128-gcm" or "chacha20-poly1305") ||
-                transport is not ("tcp" or "raw" or "ws") || tls != "tls" || fields.Count != 0)
+                cipher is not ("auto" or "aes-128-gcm" or "chacha20-poly1305"))
                 throw Invalid();
+            if (transport is not ("tcp" or "raw" or "ws")) throw Invalid(ProfileIssue.Transport);
+            if (tls != "tls") throw Invalid(ProfileIssue.TransportSecurity);
+            if (fields.Count != 0) throw Invalid(ProfileIssue.ExtraOptions);
             if (sni.Length == 0) sni = host;
             if (!Host(sni) || (fp.Length != 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge")))
                 throw Invalid();
@@ -90,7 +92,7 @@ internal static partial class WindowsXrayProfile
     private static JsonObject BuildShadowsocks(string raw)
     {
         raw = raw.Split('#', 2)[0];
-        if (raw.Contains('?')) throw Invalid(); // SIP002 plugins not executable here.
+        if (raw.Contains('?')) throw Invalid(ProfileIssue.ShadowsocksPlugin); // SIP002 plugins not executable here.
         int at = raw.LastIndexOf('@');
         string userInfo;
         string endpoint;

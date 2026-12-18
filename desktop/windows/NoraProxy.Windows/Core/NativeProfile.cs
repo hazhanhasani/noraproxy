@@ -212,6 +212,9 @@ public static class NativeProfile
                 "tls-version-min" or "tls-version-max" => value is "1.2" or "1.3",
                 "key-direction" => value is "0" or "1",
                 "resolv-retry" => value == "infinite" || uint.TryParse(value, out _),
+                "server-poll-timeout" => int.TryParse(value, out var pollSeconds) && pollSeconds > 0,
+                "connect-retry" => fields.Length is 2 or 3 &&
+                    fields.Skip(1).All(x => int.TryParse(x, out var seconds) && seconds > 0),
                 "verb" => value is "0" or "1" or "2" or "3" or "4",
                 "auth" or "cipher" or "data-ciphers" or "data-ciphers-fallback" or "tls-cipher" or "tls-ciphersuites" =>
                     value.Length > 0 && !value.Contains("none", StringComparison.OrdinalIgnoreCase),
