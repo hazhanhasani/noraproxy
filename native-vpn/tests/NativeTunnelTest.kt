@@ -319,6 +319,27 @@ class NativeTunnelTest {
         assertArrayEquals(byteArrayOf(0, 1, 0, 1), packet.copyOfRange(25, 29))
     }
 
+    @Test fun linkedOpenVpnGetsOneBoundedDataWindowWithoutReportingSuccess() {
+        val window = ConfirmationWindow(0)
+        assertNull(window.observe(Signal.WAITING, 31_000, false))
+        assertNull(window.observe(Signal.LINKED, 32_000, false))
+        assertNull(window.observe(Signal.LINKED, 76_999, false))
+        assertEquals(Failure.OPENVPN_NO_DATA, window.observe(Signal.LINKED, 77_000, false))
+        assertEquals(Failure.LOST, window.observe(Signal.DOWN, 77_000, false))
+        assertEquals(Failure.TIMEOUT, ConfirmationWindow(0).observe(Signal.WAITING, 45_000, false))
+        assertEquals(Failure.PEER, ConfirmationWindow(0).observe(Signal.WAITING, 45_000, true))
+
+        val started = TunnelState("profile", Stage.STARTING)
+        val verifying = started.advance(TunnelState("profile", Stage.VERIFYING))
+        assertEquals(Stage.VERIFYING, verifying.stage)
+        assertTrue(verifying.active)
+        assertFalse(verifying.online)
+        assertTrue(verifying.advance(TunnelState("profile", Stage.ONLINE)).online)
+        val stopped = verifying.advance(TunnelState("profile", Stage.STOPPING))
+        assertEquals(stopped, stopped.advance(verifying))
+        assertFalse(stopped.advance(TunnelState("profile", Stage.ONLINE)).online)
+    }
+
     @Test fun noFalsePositiveAndBoundedRecovery() {
         assertFalse(TunnelState("id", Stage.STARTING).online)
         assertFalse(TunnelState("id", Stage.RECOVERING).online)

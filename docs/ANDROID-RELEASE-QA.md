@@ -12,3 +12,18 @@ A CI build is a build check, not a connection or touch test. Test the candidate 
 | Open the Persian UI on a small phone | Check right-to-left labels, bottom navigation, system insets, TalkBack and larger text. Status is distinguishable without relying only on color. |
 
 Use a disposable test account. Do not copy subscription URLs, access tokens, or provider credentials into GitHub, screenshots, or build logs. Record Android version, network type and steps to reproduce when reporting failures.
+
+## Native connection diagnostics
+
+- With a controlled OpenVPN server, delay the handshake, then wait for the first
+  inbound packet. The UI stays cancellable and asks for traffic after the TUN
+  is installed. Only authenticated data may change the status to connected.
+  Allow up to 45 seconds from the first linked signal for this packet. Repeated
+  linked signals must not reset this deadline.
+- Withhold traffic through the verification window. Check for
+  `openvpn_no_inbound_data` during recovery or after retries. Compare with
+  `tunnel_timeout` before the link and `tunnel_auth` for rejected credentials.
+- Copy the local report after an OpenVPN, WireGuard or SSH failure. Check the
+  protocol, failure code and guidance. Verify that no previous Xray latency,
+  profile name, server, login or key appears. Switch profiles and retry to
+  verify that the previous failure clears. Check cancellation during verification.

@@ -209,6 +209,7 @@ internal class NoraTunnelService : VpnService() {
         val now = SystemClock.elapsedRealtime().takeIf { stage == Stage.ONLINE }
         NativeSession.publish(TunnelState(id, stage, issue, now))
         val label = when (stage) {
+            Stage.VERIFYING -> "در انتظار دریافت داده از تونل"
             Stage.ONLINE -> "متصل"
             Stage.RECOVERING -> "در حال بازیابی ارتباط"
             else -> "در حال اتصال"
@@ -229,7 +230,7 @@ internal class NoraTunnelService : VpnService() {
                 val baseline = withTimeout(40_000) {
                     startWithPhysicalSnapshot({ physical.toSet() }) { engine.start() }
                 }
-                var waiting = SystemClock.elapsedRealtime()
+                val confirmation = ConfirmationWindow(SystemClock.elapsedRealtime())
                 var connectedSince = 0L
                 while (true) {
                     currentCoroutineContext().ensureActive()
@@ -240,19 +241,17 @@ internal class NoraTunnelService : VpnService() {
                         throw TunnelFailure(Failure.NETWORK)
                     }
                     val health = if (networks.isEmpty()) Signal.RECONNECTING else engine.health()
+                    confirmation.observe(health, now, spec is WireSpec)?.let { throw TunnelFailure(it) }
                     when (health) {
                         Signal.HEALTHY -> {
                             if (connectedSince == 0L) connectedSince = now
                             if (now - connectedSince > 60_000) attempts = 0
                             show(id, spec, Stage.ONLINE)
-                            waiting = now
                         }
-                        Signal.DOWN -> throw TunnelFailure(Failure.LOST)
                         else -> {
                             connectedSince = 0
                             if (health == Signal.RECONNECTING) show(id, spec, Stage.RECOVERING)
-                            if (now - waiting >= 45_000) throw TunnelFailure(
-                                if (spec is WireSpec) Failure.PEER else Failure.TIMEOUT)
+                            if (health == Signal.LINKED) show(id, spec, Stage.VERIFYING)
                         }
                     }
                     delay(if (health == Signal.HEALTHY) 3000 else 600)

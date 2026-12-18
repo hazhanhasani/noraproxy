@@ -17,7 +17,8 @@ internal class OpenEngine(
     }
 
     override fun health(): Signal = when (val status = core?.status()) {
-        0, 1 -> Signal.WAITING
+        0 -> Signal.WAITING
+        1 -> Signal.LINKED
         2 -> Signal.HEALTHY
         -1 -> Signal.DOWN
         else -> throw TunnelFailure(openVpnFailure(status))
