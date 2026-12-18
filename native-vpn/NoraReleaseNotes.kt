@@ -38,7 +38,9 @@ private fun loadLibrary(context: Context): Library {
     val versions = raw.keys().asSequence().toList()
     val all = NoraReleasePolicy.changes(versions, "0.0.0", current).map { version ->
         Notes(version, raw.getString(version).lineSequence()
-            .map { it.trim().removePrefix("•").trim() }.filter { it.isNotBlank() }.toList())
+            .map { it.trim().removePrefix("•").trim() }
+            .filter { it.isNotBlank() }
+            .filter(TunnelKind.Companion::showReleaseLine).toList())
     }
     val show = NoraReleasePolicy.shouldShow(previous, current, info.firstInstallTime, info.lastUpdateTime)
     if (!show && previous == null) prefs.edit().putString(SEEN, current).apply()

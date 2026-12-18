@@ -107,7 +107,7 @@ internal enum class NoraConnectionIssue(val code: String, val title: String, val
 internal object NoraConnectionDiagnostics {
     // Match by profile in memory only. A retry replaces the previous observation.
     fun tunnelIssue(row: TunnelRow, state: TunnelState): NoraConnectionIssue? {
-        if (state.id != row.id || (state.stage != Stage.FAILED && state.stage != Stage.RECOVERING)) return null
+        if (!row.kind.available || state.id != row.id || (state.stage != Stage.FAILED && state.stage != Stage.RECOVERING)) return null
         return when (state.issue) {
             null -> if (state.stage == Stage.FAILED) NoraConnectionIssue.TUNNEL_UNKNOWN else null
             Failure.OPENVPN -> NoraConnectionIssue.OPENVPN_RUNTIME
@@ -119,6 +119,7 @@ internal object NoraConnectionDiagnostics {
                 else NoraConnectionIssue.TUNNEL_ENGINE
             Failure.PERMISSION -> NoraConnectionIssue.TUNNEL_PERMISSION
             Failure.BUSY -> NoraConnectionIssue.TUNNEL_BUSY
+            Failure.DISABLED -> NoraConnectionIssue.TUNNEL_ENGINE
             Failure.VAULT -> NoraConnectionIssue.TUNNEL_VAULT
             Failure.AUTH -> NoraConnectionIssue.TUNNEL_AUTH
             Failure.HOST -> NoraConnectionIssue.TUNNEL_HOST

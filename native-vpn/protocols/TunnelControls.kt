@@ -37,6 +37,7 @@ internal class TunnelControls {
 @Composable
 internal fun NativeProfileCard(row: TunnelRow, controls: TunnelControls, status: TunnelState,
                                canStart: Boolean, onSelect: () -> Unit) {
+    if (!row.kind.available) return
     val mine = status.id == row.id
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -106,7 +107,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
     val attachment by SharedTunnel.attachment.collectAsStateWithLifecycle()
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val reference = SharedTunnel.attachment.value
-        if (uri == null) SharedTunnel.attachment.value = null
+        if (uri == null || !TunnelKind.OPENVPN.available) SharedTunnel.attachment.value = null
         else if (reference != null) scope.launch {
             try {
                 val value = SharedTunnel.read(context, uri) ?: throw ProfileError("فایل پیوست معتبر نیست")
@@ -127,7 +128,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             }
         }
     }
-    attachment?.let { ref ->
+    attachment?.takeIf { TunnelKind.OPENVPN.available }?.let { ref ->
         AlertDialog(onDismissRequest = { SharedTunnel.attachment.value = null }, properties = secure,
             title = { Text("پیوست OpenVPN") },
             text = { Text("فقط برای پروفایل مورد اعتماد، فایل " + ref.fileName + " از نوع " + ref.kind +
@@ -135,7 +136,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             confirmButton = { TextButton(onClick = { openDocument.launch(arrayOf("*/*")) }) { Text("انتخاب فایل") } },
             dismissButton = { TextButton(onClick = { SharedTunnel.attachment.value = null }) { Text("لغو") } })
     }
-    controls.confirming?.let { row ->
+    controls.confirming?.takeIf { it.kind.available }?.let { row ->
         var open by remember(row.id) { mutableStateOf<OpenSpec?>(null) }
         var username by remember(row.id) { mutableStateOf("") }
         var password by remember(row.id) { mutableStateOf("") }
@@ -177,11 +178,11 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             confirmButton = { TextButton(enabled = info != null && ready && !status.active, onClick = {
                 controls.confirming = null
                 // Keep the in-flight result bound to its original attempt. Reserving creates a fresh grant budget.
-                NativeSession.reserve(row.id, input)
+                NativeSession.reserve(row, input)
             }) { Text("اتصال") } },
             dismissButton = { TextButton(onClick = { controls.confirming = null }) { Text("لغو") } })
     }
-    controls.editing?.let { row ->
+    controls.editing?.takeIf { it.kind.available }?.let { row ->
         var name by remember(row.id) { mutableStateOf(row.name) }
         var body by remember(row.id) { mutableStateOf<String?>(null) }
         var error by remember(row.id) { mutableStateOf<String?>(null) }
@@ -214,7 +215,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             }) { Text("ذخیره") } },
             dismissButton = { TextButton(onClick = { controls.editing = null }) { Text("لغو") } })
     }
-    controls.deleting?.let { row ->
+    controls.deleting?.takeIf { it.kind.available }?.let { row ->
         AlertDialog(onDismissRequest = { controls.deleting = null }, title = { Text("حذف پروفایل") },
             text = { Text(row.name + " از این دستگاه حذف شود؟") },
             confirmButton = { TextButton(onClick = {
@@ -235,7 +236,9 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
         if (uri != null && id != null) scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val data = TunnelVault.get(context, id).body.encodeToByteArray()
+                    val saved = TunnelVault.get(context, id)
+                    checkProfile(saved.row.kind.available, NATIVE_PROFILE_UNAVAILABLE)
+                    val data = saved.body.encodeToByteArray()
                     try { requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) } }
                     finally { data.fill(0) }
                 }
@@ -243,7 +246,7 @@ internal fun TunnelDialogs(controls: TunnelControls, status: TunnelState, rows: 
             } catch (_: Exception) { message("ذخیره فایل انجام نشد") }
         }
     }
-    controls.exporting?.let { row ->
+    controls.exporting?.takeIf { it.kind.available }?.let { row ->
         AlertDialog(onDismissRequest = { controls.exporting = null }, title = { Text("خروجی محرمانه") },
             text = { Text("رمز عبور و کلیدها بدون رمزگذاری در فایل ذخیره خواهند شد. فقط در محل امن نگه دارید.") },
             confirmButton = { TextButton(onClick = {

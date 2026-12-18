@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.main
 internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     PERMISSION("مجوز اتصال صادر نشد"),
     BUSY("ابتدا اتصال قبلی را قطع کنید"),
+    DISABLED(NATIVE_PROFILE_UNAVAILABLE),
     VAULT("خواندن پروفایل رمزگذاری‌شده ممکن نیست"),
     AUTH("نام کاربری، رمز عبور یا کلید پذیرفته نشد"),
     HOST("اثر انگشت SSH با سرور مطابقت ندارد"),

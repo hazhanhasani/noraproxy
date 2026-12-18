@@ -8,6 +8,7 @@ internal class OpenEngine(
     private var core: OpenCore? = null
 
     override suspend fun start() {
+        if (!spec.kind.available) throw TunnelFailure(Failure.DISABLED)
         if (input != null && !input.matches(spec)) throw TunnelFailure(Failure.AUTH)
         if ((spec.promptLogin || spec.promptKey) && input == null) throw TunnelFailure(Failure.AUTH)
         val client = OpenCore(session)

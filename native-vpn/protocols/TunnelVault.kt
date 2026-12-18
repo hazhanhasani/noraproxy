@@ -67,16 +67,17 @@ internal object TunnelVault {
             throw e
         }
         check(target.readFully().contentEquals(encrypted))
-        index.value = data.map { it.row }
+        index.value = data.map { it.row }.filter { it.kind.available }
     }
 
     @Synchronized fun refresh(context: Context) {
-        index.value = read(context).map { it.row }
+        index.value = read(context).map { it.row }.filter { it.kind.available }
     }
 
     @Synchronized fun get(context: Context, id: String) = read(context).single { it.row.id == id }
 
     @Synchronized fun save(context: Context, text: String, id: String? = null, name: String? = null): TunnelRow {
+        checkProfile(TunnelProfiles.detect(text)?.available != false, NATIVE_PROFILE_UNAVAILABLE)
         val spec = TunnelProfiles.parse(text)
         if (spec is WireSpec) {
             try { Config.parse(spec.text.byteInputStream()) }
@@ -91,7 +92,7 @@ internal object TunnelVault {
         }
         val data = read(context)
         if (id != null) {
-            checkProfile(NativeSession.state.value.let { !it.active || it.id != id } && data.any { it.row.id == id }, "ابتدا اتصال را قطع کنید")
+            checkProfile(NativeSession.state.value.let { !it.active || it.id != id } && data.any { it.row.id == id && it.row.kind.available }, "ابتدا اتصال را قطع کنید")
         }
         val uid = id ?: UUID.randomUUID().toString()
         val title = name?.trim() ?: (spec.kind.label + " · " + uid.take(6))
@@ -104,6 +105,8 @@ internal object TunnelVault {
 
     @Synchronized fun delete(context: Context, id: String) {
         checkProfile(NativeSession.state.value.let { !it.active || it.id != id }, "ابتدا اتصال را قطع کنید")
-        commit(context, read(context).filterNot { it.row.id == id })
+        val data = read(context)
+        checkProfile(data.any { it.row.id == id && it.row.kind.available }, NATIVE_PROFILE_UNAVAILABLE)
+        commit(context, data.filterNot { it.row.id == id })
     }
 }

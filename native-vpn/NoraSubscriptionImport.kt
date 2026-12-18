@@ -43,7 +43,10 @@ internal object NoraImportRouter {
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
-        if (TunnelProfiles.detect(text) != null) return NoraImportPayload.Native(text)
+        TunnelProfiles.detect(text)?.let { kind ->
+            if (!kind.available) return NoraImportPayload.Invalid(NATIVE_PROFILE_UNAVAILABLE)
+            return NoraImportPayload.Native(text)
+        }
         val expanded = NoraProfileFormats.decodeList(text) ?: text
         if (expanded.startsWith("{") || expanded.startsWith("proxies:")) {
             val converted = NoraProfileFormats.convert(expanded)

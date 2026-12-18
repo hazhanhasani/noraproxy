@@ -225,7 +225,7 @@ def native_documents_check():
               f"<ca>\n{ca}</ca>\n<auth-user-pass>\nexample\n{password}\n</auth-user-pass>")
     def vault():
         return adb("exec-out", "run-as", APP, "cat", "no_backup/nora-tunnels.v1", binary=True)
-    for profile, accepted in [(wire, True), (client, True), (client + "\nscript-security 2", False)]:
+    for profile, accepted in [(wire, True), (client, False), (client + "\nscript-security 2", False)]:
         before = vault()
         adb("shell", "am", "force-stop", APP)
         adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
@@ -233,7 +233,11 @@ def native_documents_check():
             "android.intent.extra.TEXT", shlex.quote(profile))
         find("وارد کردن", tap=True)
         time.sleep(2)
-        find("انتخاب لوکیشن")
+        if accepted:
+            find("انتخاب لوکیشن")
+        else:
+            labels = find("این نوع کانفیگ فعلاً در دسترس نیست")
+            assert not any("OpenVPN" in label for label, _ in labels), "Disabled transport was advertised"
         after = vault()
         assert (after != before) == accepted, "Unexpected vault change after native document validation"
         assert private.encode() not in after and password.encode() not in after
@@ -241,10 +245,11 @@ def native_documents_check():
     launch()
     find("انتخاب لوکیشن", tap=True)
     nodes = find("WireGuard · ")
-    for kind in ("WireGuard", "OpenVPN", "SSH"):
+    assert not any("OpenVPN" in label for label, _ in nodes), "Disabled transport visible in profile list"
+    for kind in ("WireGuard", "SSH"):
         assert sum(bool(re.fullmatch(kind + r" · [0-9a-f]{6}", label)) for label, _ in nodes) == 1, \
             "Expected one persistent " + kind + " profile"
-    print("Dual-stack WireGuard, OpenVPN, script rejection and three-profile recovery passed.")
+    print("Dual-stack WireGuard and SSH persisted; disabled imports leave the encrypted vault unchanged.")
 
 
 def run():
