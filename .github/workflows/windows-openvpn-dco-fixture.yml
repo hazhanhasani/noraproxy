@@ -1,0 +1,17 @@
+name: OpenVPN DCO scoped driver fixture
+on:
+  push:
+    branches: [test/windows-openvpn-dco-owner]
+permissions:
+  contents: read
+jobs:
+  dco:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise pinned vendor DCO driver, owned TLS route, and cleanup
+        shell: pwsh
+        run: ./scripts/test_windows_openvpn_routed.ps1 -DisposableGitHubRunner -Driver ovpn-dco
