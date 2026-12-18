@@ -16,6 +16,26 @@ if (args is ["--openvpn-loopback", string binary])
     await WindowsOpenVpnLoopback.RunAsync(binary);
     return;
 }
+if (args is ["--review-upgrade-profile", string phase])
+{
+    if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        throw new PlatformNotSupportedException("The profile fixture requires a disposable hosted Windows runner.");
+    var fixtureStore = new UserSecretStore();
+    if (phase == "seed")
+    {
+        if (fixtureStore.Load().Count != 0) throw new InvalidOperationException("Fixture refuses existing profiles.");
+        fixtureStore.Save(SubscriptionImport.Parse("vless://11111111-2222-4333-8444-555555555555@127.0.0.1:23456#ReviewUpgradeFixture"));
+    }
+    else if (phase == "verify")
+    {
+        if (fixtureStore.Load() is not [var fixture] || fixture.DisplayName != "ReviewUpgradeFixture")
+            throw new InvalidOperationException("Previous encrypted profile was not readable after upgrade.");
+    }
+    else throw new ArgumentException("Unknown profile fixture phase.");
+    Console.WriteLine("Disposable upgrade fixture: same-user DPAPI profile check passed.");
+    return;
+}
 WindowsXrayProfileTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
