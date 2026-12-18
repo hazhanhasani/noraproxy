@@ -236,15 +236,12 @@ public final class BridgeProbe extends Activity {
                 sessionToken = 41;
                 String ca = fixture("ca.crt"), cert = fixture("client.crt");
                 String key = fixture("client.key"), nonce = fixture("nonce");
+                ProductionTunFixture fixture = new ProductionTunFixture(this);
+                productionTun = fixture;
                 for (int attempt = 0; attempt < (cancelWhileConnecting ? 1 : 2); attempt++) {
                     String roundNonce = attempt == 0 ? nonce :
                         (nonce.startsWith("A") ? "B" : "A") + nonce.substring(1);
-                    int result;
-                    try (ProductionTunFixture fixture = new ProductionTunFixture(this)) {
-                        productionTun = fixture;
-                        result = fixture.run(() -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting));
-                    }
-                    productionTun = null;
+                    int result = fixture.run(() -> verifyLocal(this, ca, cert, key, roundNonce, cancelWhileConnecting));
                     if (result == 0 && !awaitFixtureRouteRemoval()) result = 36;
                     if (result == 0) {
                         Log.i(TAG, "LOCAL_OPENVPN_ANDROID_ROUTE_REMOVED_PASS");
