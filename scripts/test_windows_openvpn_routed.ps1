@@ -112,7 +112,9 @@ function Add-OpenVpnCategories($Instance, [string] $Output) {
     # Only synthetic fixture categories are reported. Never print the native stdout/stderr text.
     $categories = [ordered]@{
         'option-validation' = '(?i)options error|unrecognized option|incorrect.*option|unknown option'
-        'driver-or-adapter' = '(?i)cannot open.*(tap|tun|dco)|no (tap|tun|ovpn-dco).*adapter|all (tap|ovpn-dco).*in use|device.*not found|failed to open.*adapter|wintun.*(unavailable|failed)'
+        'adapter-lookup' = "(?i)Adapter '[^']*' not found|There are no TAP-Windows or ovpn-dco adapters"
+        'adapter-driver-mismatch' = "(?i)Adapter '[^']*' is using .* driver, .* expected"
+        'driver-or-adapter' = '(?i)cannot open.*(tap|tun|dco)|no (tap|tun|ovpn-dco).*adapter|all (tap|ovpn-dco).*in use|device.*not found|driver rejected.*DeviceIoControl|failed to open.*adapter|wintun.*(unavailable|failed)'
         'adapter-address' = '(?i)(netsh|dhcp|ifconfig).*(error|failed)|failed to assign|ip address.*failed'
         'route-configuration' = '(?i)route.*(error|failed)|error.*route'
         'transport-bind' = '(?i)socket bind failed|address already in use|socket.*permission denied'
@@ -278,6 +280,16 @@ try {
     [void](Invoke-FixtureTool $tapctl @('create','--name',$adapterName,'--hwid',$hardware))
     $owned = Get-OwnedAdapter
     if (!$owned) { throw 'The created adapter could not be attributed to this fixture.' }
+    $visible = @()
+    $adapterDeadline = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        $visible = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -ceq $adapterName })
+        if (!$visible.Count) { Start-Sleep -Milliseconds 200 }
+    } while (!$visible.Count -and [DateTime]::UtcNow -lt $adapterDeadline)
+    if ($visible.Count -ne 1 -or [Guid]$visible[0].InterfaceGuid -ne $owned) {
+        throw 'TAP control and Windows did not agree on the unique fixture adapter name and GUID.'
+    }
+    Write-Host 'Verified exact fixture adapter identity before launching OpenVPN.'
 
     $rsa = [Security.Cryptography.RSA]::Create(2048)
     $ca = $null
@@ -299,7 +311,10 @@ try {
     $common = "dev-type tun`ntopology subnet`nproto udp4`ndata-ciphers AES-256-GCM`ndata-ciphers-fallback AES-256-GCM`n"
     $serverConfig = $common + "dev null`ndisable-dco`nifconfig-noexec`nroute-noexec`nifconfig 198.18.216.1 255.255.255.252`n" +
         "tls-server`ndh none`nremote-cert-tls client`nlocal 127.0.0.1`nport $port`n" + $serverId
-    $clientConfig = $common + "dev tun`nwindows-driver $Driver`ndev-node $($owned.ToString('B'))`n" +
+    # OpenVPN 2.7 compares an explicit registry GUID using case-sensitive strcmp.
+    # Use the exact checked friendly name rather than reformatting that GUID; the
+    # GUID remains the sole identity for routing assertions and adapter deletion.
+    $clientConfig = $common + "dev tun`ndev-node $adapterName`n" +
         "ifconfig 198.18.216.2 255.255.255.252`nroute-gateway 198.18.216.1`nroute 198.18.217.41 255.255.255.255`n" +
         "tls-client`nremote-cert-tls server`nremote 127.0.0.1 $port`nnobind`n" + $clientId
     if ($Driver -eq 'tap-windows6') { $clientConfig = "disable-dco`n" + $clientConfig }
