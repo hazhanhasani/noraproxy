@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            _smartLocationCancellation?.Cancel();
             _subscriptionLifetime.Cancel();
             _subscriptionLifetime.Dispose();
             _updateCancellation.Cancel();
@@ -507,6 +508,10 @@ public partial class MainWindow : Window
         var cards = matches.Select(entry => new LocationCard(entry,
             _selected?.Id == entry.Id, _favoriteLocations.Contains(entry.Id))).ToArray();
         LocationEntries.ItemsSource = cards;
+        if (SmartLocationCard is not null)
+            SmartLocationCard.Visibility = search.Length == 0 && string.IsNullOrEmpty(kind) &&
+                _locationSection == "all" && cards.Any(card => card.Entry.CanUseXray)
+                    ? Visibility.Visible : Visibility.Collapsed;
         LocationCounter.Text = PersianCount(cards.Length) + " لوکیشن";
         LocationEmpty.Text = (search.Length > 0 || !string.IsNullOrEmpty(kind)) ? "با این فیلترها مسیری پیدا نشد." :
             _locationSection switch {

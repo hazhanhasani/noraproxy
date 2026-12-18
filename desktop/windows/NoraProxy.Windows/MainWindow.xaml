@@ -230,6 +230,13 @@
                     Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
             <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
           </DockPanel>
+          <StackPanel x:Name="SmartLocationCard" Visibility="Collapsed" Margin="0,0,0,8">
+            <Button x:Name="SmartLocationButton" Content="انتخاب هوشمند لوکیشن" Click="SmartLocation_Click"
+                    Style="{StaticResource CardButtonStyle}" AutomationProperties.Name="انتخاب هوشمند لوکیشن"/>
+            <TextBlock x:Name="SmartLocationStatus" Text="سرورهای سازگار Xray را با تأخیر TCP مقایسه می‌کند. تونل را وصل نمی‌کند."
+                       Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="5,2,5,4"
+                       AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
                      Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">

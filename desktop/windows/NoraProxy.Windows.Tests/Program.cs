@@ -26,6 +26,7 @@ if (args is ["--openvpn-owned-loopback"])
     return;
 }
 WindowsXrayProfileTests.Run();
+await WindowsSmartLocationTests.RunAsync();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
 
