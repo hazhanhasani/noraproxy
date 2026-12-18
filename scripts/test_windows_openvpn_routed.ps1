@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][switch] $DisposableGitHubRunner,
     [ValidateSet('tap-windows6', 'ovpn-dco')][string] $Driver = 'tap-windows6',
-    [string] $MsiPath
+    [string] $MsiPath,
+    [switch] $UsePackagedStableRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,8 @@ $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
 $program = Join-Path $programs 'OpenVPN'
 $msiexec = Join-Path $system 'msiexec.exe'
 $tapctl = Join-Path $program 'bin/tapctl.exe'
-$openvpn = Join-Path $program 'bin/openvpn.exe'
+$vendorOpenVpn = Join-Path $program 'bin/openvpn.exe'
+$openvpn = $vendorOpenVpn
 $fixture = Join-Path $env:RUNNER_TEMP ('nora-openvpn-routed-' + [Guid]::NewGuid().ToString('N'))
 
 function Get-DefaultSnapshot {
@@ -332,6 +334,32 @@ try {
         if ($excluded -cin $features -and $installer.GetType().InvokeMember('FeatureState', 'GetProperty', $null, $installer, @($product,$excluded)) -eq 3) {
             throw 'The MSI installed a fixture component that was not requested.'
         }
+    }
+    if ($UsePackagedStableRuntime) {
+        $packaged = Join-Path $programs 'NoraProxy Stable/TunnelRuntime/OpenVPN'
+        $bin = Join-Path $packaged 'bin'
+        $manifest = Join-Path $packaged 'runtime.sha256'
+        $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($line in Get-Content -LiteralPath $manifest) {
+            if ($line -cnotmatch '\A([a-f0-9]{64})  (bin/(?:openvpn\.exe|[A-Za-z0-9_.-]+\.dll))\z') {
+                throw 'Unexpected packaged OpenVPN manifest row.'
+            }
+            $digest = $Matches[1]; $name = $Matches[2]
+            $file = Get-Item -LiteralPath (Join-Path $packaged $name) -Force
+            if (!$expected.Add($name) -or $file -isnot [IO.FileInfo] -or
+                ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $digest) {
+                throw 'Packaged OpenVPN file does not match its manifest.'
+            }
+        }
+        $openvpn = Join-Path $bin 'openvpn.exe'
+        if (!$expected.Contains('bin/openvpn.exe') -or @(Get-ChildItem -LiteralPath $bin -Force).Count -ne $expected.Count -or
+            (Get-AuthenticodeSignature -LiteralPath $openvpn).Status -ne 'Valid' -or
+            (Get-FileHash -LiteralPath $openvpn -Algorithm SHA256).Hash -cne
+            (Get-FileHash -LiteralPath $vendorOpenVpn -Algorithm SHA256).Hash) {
+            throw 'Packaged OpenVPN is not the authenticated client from the pinned vendor MSI.'
+        }
+        Write-Host 'Routed fixture will use the authenticated engine extracted from the stable candidate cabinet.'
     }
     if (Get-OwnedAdapter) { throw 'Unexpected pre-existing adapter with newly generated fixture name.' }
     $adapterAttempted = $true
