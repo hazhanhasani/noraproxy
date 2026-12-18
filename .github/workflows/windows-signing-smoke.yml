@@ -1,0 +1,130 @@
+name: Protected Windows signing smoke (no publication)
+on:
+  workflow_dispatch:
+    inputs:
+      sign_inert_fixtures:
+        description: Sign two inert CI fixtures without uploading, installing or publishing
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate-request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      OPT_IN: ${{ inputs.sign_inert_fixtures }}
+    steps:
+      - name: Require protected main and explicit manual choice
+        shell: bash
+        run: |
+          test "$OPT_IN" = true
+          test "$GITHUB_REPOSITORY" = hazhanhasani/noraproxy
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+  sign-inert-fixtures:
+    needs: validate-request
+    runs-on: windows-2022
+    timeout-minutes: 15
+    environment: windows-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Diagnose missing protected signing settings without exposing values
+        shell: pwsh
+        env:
+          NORA_SIGN_ENDPOINT_VAR_PRESENT: ${{ vars.NORA_SIGN_ENDPOINT != '' }}
+          NORA_SIGN_ENDPOINT_SECRET_PRESENT: ${{ secrets.NORA_SIGN_ENDPOINT != '' }}
+          NORA_SIGN_ENDPOINT_MATCHES: ${{ vars.NORA_SIGN_ENDPOINT == secrets.NORA_SIGN_ENDPOINT }}
+          NORA_SIGN_ACCOUNT_VAR_PRESENT: ${{ vars.NORA_SIGN_ACCOUNT != '' }}
+          NORA_SIGN_ACCOUNT_SECRET_PRESENT: ${{ secrets.NORA_SIGN_ACCOUNT != '' }}
+          NORA_SIGN_ACCOUNT_MATCHES: ${{ vars.NORA_SIGN_ACCOUNT == secrets.NORA_SIGN_ACCOUNT }}
+          NORA_SIGN_CERTIFICATE_PROFILE_VAR_PRESENT: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE != '' }}
+          NORA_SIGN_CERTIFICATE_PROFILE_SECRET_PRESENT: ${{ secrets.NORA_SIGN_CERTIFICATE_PROFILE != '' }}
+          NORA_SIGN_CERTIFICATE_PROFILE_MATCHES: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE == secrets.NORA_SIGN_CERTIFICATE_PROFILE }}
+          NORA_SIGN_PUBLISHER_SUBJECT_VAR_PRESENT: ${{ vars.NORA_SIGN_PUBLISHER_SUBJECT != '' }}
+          NORA_SIGN_PUBLISHER_SUBJECT_SECRET_PRESENT: ${{ secrets.NORA_SIGN_PUBLISHER_SUBJECT != '' }}
+          NORA_SIGN_PUBLISHER_SUBJECT_MATCHES: ${{ vars.NORA_SIGN_PUBLISHER_SUBJECT == secrets.NORA_SIGN_PUBLISHER_SUBJECT }}
+          NORA_AZURE_CLIENT_ID_VAR_PRESENT: ${{ vars.NORA_AZURE_CLIENT_ID != '' }}
+          NORA_AZURE_CLIENT_ID_SECRET_PRESENT: ${{ secrets.NORA_AZURE_CLIENT_ID != '' }}
+          NORA_AZURE_CLIENT_ID_MATCHES: ${{ vars.NORA_AZURE_CLIENT_ID == secrets.NORA_AZURE_CLIENT_ID }}
+          NORA_AZURE_TENANT_ID_VAR_PRESENT: ${{ vars.NORA_AZURE_TENANT_ID != '' }}
+          NORA_AZURE_TENANT_ID_SECRET_PRESENT: ${{ secrets.NORA_AZURE_TENANT_ID != '' }}
+          NORA_AZURE_TENANT_ID_MATCHES: ${{ vars.NORA_AZURE_TENANT_ID == secrets.NORA_AZURE_TENANT_ID }}
+          NORA_AZURE_SUBSCRIPTION_ID_VAR_PRESENT: ${{ vars.NORA_AZURE_SUBSCRIPTION_ID != '' }}
+          NORA_AZURE_SUBSCRIPTION_ID_SECRET_PRESENT: ${{ secrets.NORA_AZURE_SUBSCRIPTION_ID != '' }}
+          NORA_AZURE_SUBSCRIPTION_ID_MATCHES: ${{ vars.NORA_AZURE_SUBSCRIPTION_ID == secrets.NORA_AZURE_SUBSCRIPTION_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failed = $false
+          foreach ($name in @('NORA_SIGN_ENDPOINT','NORA_SIGN_ACCOUNT','NORA_SIGN_CERTIFICATE_PROFILE','NORA_SIGN_PUBLISHER_SUBJECT','NORA_AZURE_CLIENT_ID','NORA_AZURE_TENANT_ID','NORA_AZURE_SUBSCRIPTION_ID')) {
+            if ([Environment]::GetEnvironmentVariable("${name}_VAR_PRESENT") -ne 'true') {
+              Write-Host "Missing config variable: $name"; $failed = $true
+            }
+            elseif ([Environment]::GetEnvironmentVariable("${name}_SECRET_PRESENT") -ne 'true') {
+              Write-Host "Missing protected secret mirror: $name"; $failed = $true
+            }
+            elseif ([Environment]::GetEnvironmentVariable("${name}_MATCHES") -ne 'true') {
+              Write-Host "Protected setting mismatch: $name"; $failed = $true
+            }
+          }
+          if ($failed) { throw 'Protected Windows signer is not configured for the smoke.' }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate masked signing inputs and Azure endpoint before requesting a token
+        shell: pwsh
+        env:
+          NORA_SIGN_ENDPOINT: ${{ secrets.NORA_SIGN_ENDPOINT }}
+          NORA_SIGN_ACCOUNT: ${{ secrets.NORA_SIGN_ACCOUNT }}
+          NORA_SIGN_CERTIFICATE_PROFILE: ${{ secrets.NORA_SIGN_CERTIFICATE_PROFILE }}
+          NORA_SIGN_PUBLISHER_SUBJECT: ${{ secrets.NORA_SIGN_PUBLISHER_SUBJECT }}
+          NORA_AZURE_CLIENT_ID: ${{ secrets.NORA_AZURE_CLIENT_ID }}
+          NORA_AZURE_TENANT_ID: ${{ secrets.NORA_AZURE_TENANT_ID }}
+          NORA_AZURE_SUBSCRIPTION_ID: ${{ secrets.NORA_AZURE_SUBSCRIPTION_ID }}
+        run: ./scripts/windows_signing_smoke.ps1 -Mode Validate
+      - name: Build inert CI-only EXE and MSI
+        shell: pwsh
+        run: ./scripts/windows_signing_smoke.ps1 -Mode Build
+      - name: Authenticate through the protected Azure OIDC identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ secrets.NORA_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.NORA_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.NORA_AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the inert EXE only
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
+        with:
+          endpoint: ${{ secrets.NORA_SIGN_ENDPOINT }}
+          signing-account-name: ${{ secrets.NORA_SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.NORA_SIGN_CERTIFICATE_PROFILE }}
+          files: ${{ runner.temp }}\nora-signing-smoke\sign\NoraSigningSmoke.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign the inert MSI only
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
+        with:
+          endpoint: ${{ secrets.NORA_SIGN_ENDPOINT }}
+          signing-account-name: ${{ secrets.NORA_SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.NORA_SIGN_CERTIFICATE_PROFILE }}
+          files: ${{ runner.temp }}\nora-signing-smoke\sign\NoraSigningSmoke.msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify expected Authenticode publisher, timestamps and post-sign hashes
+        shell: pwsh
+        env:
+          NORA_SIGN_PUBLISHER_SUBJECT: ${{ secrets.NORA_SIGN_PUBLISHER_SUBJECT }}
+        run: ./scripts/windows_signing_smoke.ps1 -Mode Verify
+      - name: Remove inert fixtures and local checksums
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath './scripts/windows_signing_smoke.ps1' -PathType Leaf) {
+            ./scripts/windows_signing_smoke.ps1 -Mode Clean
+          }
