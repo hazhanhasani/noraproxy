@@ -1,0 +1,38 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Synthetic CI package: separate product family and Program Files directory.
+       Never built from actual NoraProxy binaries and never emitted as a release asset. -->
+  <Package Name="NoraProxy MSI rollback fixture (CI only)"
+           Manufacturer="NoraProxy CI" Version="$(FixtureVersion)"
+           ProductCode="$(FixtureProductCode)" UpgradeCode="C8074405-2D68-4CAB-9D98-F3274ABFFABA"
+           Scope="perMachine" InstallerVersion="500">
+    <MediaTemplate EmbedCab="yes" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="no"
+                  DowngradeErrorMessage="A newer NoraProxy CI fixture is installed." />
+    <Property Id="NORAFIXTURECI" Secure="yes" />
+    <Launch Condition="Installed OR NORAFIXTURECI = 1" Message="Disposable NoraProxy CI fixture only." />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="FixtureRoot" Name="NoraProxy-Leased-CI-MSI-Fixture">
+        <Directory Id="FixtureDesktop" Name="Desktop">
+          <Component Id="FixtureApp" Guid="*" Bitness="always64">
+            <File Source="$(FixturePayload)\Desktop\NoraProxy.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+        <Directory Id="FixtureRuntime" Name="TunnelRuntime">
+          <Component Id="FixtureBroker" Guid="*" Bitness="always64">
+            <File Source="$(FixturePayload)\TunnelRuntime\NoraProxy.TunnelBroker.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Fixture" Title="Synthetic fixture files" Level="1">
+      <ComponentRef Id="FixtureApp" />
+      <ComponentRef Id="FixtureBroker" />
+    </Feature>
+    <?if $(FixtureForceRollback) = "1" ?>
+      <CustomAction Id="FixtureAbortUpgrade" Error="NORA-CI-EXPECTED-ROLLBACK-MARKER" />
+      <InstallExecuteSequence>
+        <Custom Action="FixtureAbortUpgrade" After="InstallFiles" Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
+      </InstallExecuteSequence>
+    <?endif?>
+  </Package>
+</Wix>
