@@ -30,6 +30,7 @@ class NativeAvailabilityContract(unittest.TestCase):
     def test_historical_copy_is_filtered_before_search_and_display(self):
         notes = self.read("NoraReleaseNotes.kt")
         self.assertIn(".filter(TunnelKind.Companion::showReleaseLine)", notes)
+        self.assertIn(".filter(TunnelKind.Companion::showReleaseLine)", self.read("NoraUpdater.kt"))
         self.assertIn("!it.available && line.contains(it.label, ignoreCase = true)", self.read("protocols/TunnelProfiles.kt"))
         self.assertNotIn("application/x-openvpn-profile", (ROOT.parent / "scripts/nora_protocols.py").read_text())
 

@@ -219,7 +219,9 @@ class NoraUpdater(private val context: Context) {
             if (!sha.matches(digest)) continue
             val url = asset.getString("browser_download_url")
             validateUrl(url)
-            return Release(version, response.optString("body"), url, sha, size, name.startsWith("NoraLite-"))
+            val notes = response.optString("body").lineSequence()
+                .filter(TunnelKind.Companion::showReleaseLine).joinToString("\n").trim()
+            return Release(version, notes, url, sha, size, name.startsWith("NoraLite-"))
         }
         error("بستهٔ سازگار با امضا و اطلاعات بررسی فایل پیدا نشد.")
     }
