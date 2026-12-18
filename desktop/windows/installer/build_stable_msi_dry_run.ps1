@@ -249,7 +249,9 @@ if ($ExercisePackagedOpenVpn) {
             [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
             [IO.File]::Copy($source, $dest, $false)
         }
-        foreach ($file in @((Get-Item -LiteralPath $stableRoot), (Get-ChildItem -LiteralPath $stableRoot -Force -Recurse))) {
+        $ownedEntries = @(Get-Item -LiteralPath $stableRoot) + @(Get-ChildItem -LiteralPath $stableRoot -Force -Recurse)
+        foreach ($file in $ownedEntries) {
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked fixture entry.' }
             $acl = Get-Acl -LiteralPath $file.FullName
             $acl.SetOwner($admins)
             Set-Acl -LiteralPath $file.FullName -AclObject $acl
