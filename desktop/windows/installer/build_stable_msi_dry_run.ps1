@@ -164,26 +164,64 @@ $msi = Join-Path $base 'NoraProxy-BLOCKED-DRY-RUN-win-x64.msi'
 & $wix build -arch x64 -o $msi $wxs
 
 # Read-only inspection: do not use msiexec or execute any packaged code.
-$installer = New-Object -ComObject WindowsInstaller.Installer
-$db = $installer.OpenDatabase($msi, 0)
-function Read-Cell([string]$Sql) {
-    $view = $db.OpenView($Sql)
-    try {
-        $view.Execute()
-        $record = $view.Fetch()
-        if ($null -eq $record) { throw 'Expected MSI database record missing.' }
-        return $record.StringData(1)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class NoraCandidateMsiReader
+{
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint MsiOpenDatabaseW(string file, IntPtr persistence, out uint handle);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint MsiDatabaseOpenViewW(uint database, string sql, out uint view);
+    [DllImport("msi.dll", ExactSpelling = true)]
+    private static extern uint MsiViewExecute(uint view, uint parameters);
+    [DllImport("msi.dll", ExactSpelling = true)]
+    private static extern uint MsiViewFetch(uint view, out uint record);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint MsiRecordGetStringW(uint record, uint field, StringBuilder value, ref uint size);
+    [DllImport("msi.dll", ExactSpelling = true)]
+    private static extern uint MsiCloseHandle(uint handle);
+
+    private static void Ensure(uint code)
+    {
+        if (code != 0) throw new InvalidOperationException("MSI read-only query error " + code + ".");
     }
-    finally { $view.Close() }
+
+    public static string Read(string package, string sql)
+    {
+        uint database = 0, view = 0, record = 0;
+        try
+        {
+            Ensure(MsiOpenDatabaseW(package, IntPtr.Zero, out database));
+            Ensure(MsiDatabaseOpenViewW(database, sql, out view));
+            Ensure(MsiViewExecute(view, 0));
+            Ensure(MsiViewFetch(view, out record));
+            var value = new StringBuilder(2048);
+            uint size = (uint)value.Capacity;
+            Ensure(MsiRecordGetStringW(record, 1, value, ref size));
+            return value.ToString();
+        }
+        finally
+        {
+            if (record != 0) MsiCloseHandle(record);
+            if (view != 0) MsiCloseHandle(view);
+            if (database != 0) MsiCloseHandle(database);
+        }
+    }
 }
+'@
+function Read-Cell([string]$Sql) { return [NoraCandidateMsiReader]::Read($msi, $Sql) }
 if ((Read-Cell 'SELECT `Condition` FROM `LaunchCondition` WHERE `Condition`=''0''') -cne '0') { throw 'Dry-run launch refusal absent.' }
 if ((Read-Cell 'SELECT `Value` FROM `Property` WHERE `Property`=''UpgradeCode''').Trim('{}') -ine $manifest.UpgradeCode) {
     throw 'Stable package upgrade identity mismatch.'
 }
+$launch = [int](Read-Cell 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`=''LaunchConditions''')
 $begin = [int](Read-Cell 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`=''InstallInitialize''')
 $remove = [int](Read-Cell 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`=''RemoveExistingProducts''')
 $end = [int](Read-Cell 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`=''InstallFinalize''')
-if ($begin -ge $remove -or $remove -ge $end) { throw 'Upgrade removal is not within the MSI transaction.' }
+if ($launch -ge $begin -or $begin -ge $remove -or $remove -ge $end) { throw 'Upgrade removal is not within the MSI transaction.' }
 
 $export = Join-Path $base 'cabinet-readonly'
 & $wix msi decompile -x $export -o (Join-Path $base 'candidate-decompiled.wxs') $msi
