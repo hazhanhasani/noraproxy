@@ -1,0 +1,22 @@
+name: Windows MSI transaction fixture
+on:
+  push:
+    branches: [test/windows-stable-msi-transaction]
+    paths:
+      - '.github/workflows/windows-msi-fixture.yml'
+      - 'desktop/windows/installer/*Stable*'
+permissions:
+  contents: read
+jobs:
+  transaction-fixture:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check canonical payload policy and exercise MSI transaction
+        shell: pwsh
+        run: |
+          ./desktop/windows/installer/Test-NoraWindowsStablePayloadManifest.ps1
+          ./desktop/windows/installer/Test-NoraStableCandidateMsi.ps1 -DisposableGitHubRunner
