@@ -1,0 +1,63 @@
+name: Offline Android OpenVPN import
+on:
+  pull_request:
+    paths:
+      - 'tools/openvpn-import/**'
+      - '.github/workflows/android-profile-import.yml'
+      - 'native-vpn/protocols/Open*.kt'
+      - 'native-vpn/protocols/TunnelProfiles.kt'
+permissions:
+  contents: read
+jobs:
+  profile-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenVPN/openvpn3
+          ref: 10c6a56cb17fd015a2d24953c3c42145bbcdea58
+          path: openvpn3-upstream
+          persist-credentials: false
+      - name: Build a local-only QA evaluator with the production Kotlin parser
+        run: |
+          set -euo pipefail
+          mkdir out
+          kotlinc -version
+          kotlinc -opt-in=kotlin.io.encoding.ExperimentalEncodingApi -jvm-target 17 -include-runtime -d out/check.jar \
+            native-vpn/protocols/{TunnelProfiles,OpenSpec,OpenAttachment}.kt tools/openvpn-import/Check.kt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasio-dev libssl-dev
+          c++ -std=c++17 -O1 -DASIO_STANDALONE -DUSE_ASIO -DUSE_OPENSSL \
+            -Iopenvpn3-upstream openvpn3-upstream/client/ovpncli.cpp \
+            tools/openvpn-import/evaluate.cpp -pthread -lssl -lcrypto -o out/evaluate
+          (cd out && sha256sum check.jar evaluate > SHA256SUMS)
+      - name: Validate a temporary synthetic profile and refuse script options
+        run: |
+          set -euo pipefail
+          ca="$RUNNER_TEMP/ca.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Offline \
+            -keyout "$RUNNER_TEMP/ca.key" -out "$ca" 2>/dev/null
+          printf '\357\273\277client\r\ndev tun\r\nremote 192.0.2.1 1194 udp\r\nremote 198.51.100.1 443 tcp-client\r\nserver-poll-timeout 5\r\nconnect-retry 2 60\r\nremote-cert-tls server\r\nauth-user-pass\r\n<ca>\r\n' > "$RUNNER_TEMP/test.ovpn"
+          cat "$ca" >> "$RUNNER_TEMP/test.ovpn"
+          echo '</ca>' >> "$RUNNER_TEMP/test.ovpn"
+          timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn"
+          for invalid in 'server-poll-timeout 0' 'server-poll-timeout 999999999999' 'connect-retry 2 -1' 'connect-retry 1 2 3'; do
+            awk -v entry="$invalid" 'BEGIN { split(entry, fields, " ") } $1 == fields[1] { print entry; next } { print }'               "$RUNNER_TEMP/test.ovpn" > "$RUNNER_TEMP/invalid.ovpn"
+            rc=0
+            timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/invalid.ovpn" || rc=$?
+            test "$rc" = 2
+          done
+          echo 'up disabled' >> "$RUNNER_TEMP/test.ovpn"
+          rc=0
+          timeout 15 java -jar out/check.jar < "$RUNNER_TEMP/test.ovpn" || rc=$?
+          test "$rc" = 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-openvpn-profile-check
+          path: out/
+          retention-days: 3
+          if-no-files-found: error

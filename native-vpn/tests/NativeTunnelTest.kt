@@ -162,6 +162,19 @@ class NativeTunnelTest {
         val vpn = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
             "dhcp-option DNS 10.0.0.1\nroute 10.0.0.0 255.0.0.0\nroute-ipv6 fd00::/8\n" +
             "auth-user-pass\n<ca>\n-----BEGIN CERTIFICATE-----\n$block\n-----END CERTIFICATE-----\n</ca>"
+        val retry = vpn.replaceFirst("remote example.org 1194 udp\n",
+            "remote example.org 1194 udp\nremote example.net 443 tcp-client\n") +
+            "\nserver-poll-timeout 5\nconnect-retry 2 60"
+        val withRetry = TunnelProfiles.parse("\uFEFF" + retry.replace("\n", "\r\n")) as OpenSpec
+        assertTrue(withRetry.engineText.lines().contains("server-poll-timeout 5"))
+        assertEquals(2, withRetry.engineText.lines().count { it.startsWith("remote ") })
+        assertTrue("connect-retry 2 60" in withRetry.text)
+        assertTrue("connect-retry" in withRetry.advisory)
+        assertFalse(withRetry.engineText.lines().any { it.startsWith("connect-retry ") })
+        listOf("server-poll-timeout 0", "server-poll-timeout 999999999999",
+            "server-poll-timeout 5 6", "connect-retry 2 -1", "connect-retry 2 3 4").forEach {
+            bad(vpn + "\n" + it)
+        }
         val explicitClient = vpn.replaceFirst("client\n", "pull\ntls-client\n")
         assertEquals(TunnelKind.OPENVPN, TunnelProfiles.parse(explicitClient).kind)
         bad(explicitClient.replace("tls-client\n", ""))
