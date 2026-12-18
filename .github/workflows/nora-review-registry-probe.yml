@@ -1,0 +1,40 @@
+name: Diagnose Windows default Review registration ACL
+on:
+  push:
+    branches: [feat/windows-review-inplace-upgrade]
+    paths: ['.github/workflows/nora-review-registry-probe.yml']
+permissions: {}
+jobs:
+  registry:
+    runs-on: windows-latest
+    steps:
+      - name: Read inherited grants on synthetic disposable fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or ![Environment]::Is64BitProcess) { throw 'Refusing non-disposable fixture.' }
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NoraProxyUpgradeAclProbe-$env:GITHUB_RUN_ID"
+          if (Test-Path -LiteralPath $key) { throw 'Probe key must be fresh.' }
+          $null = New-Item -Path $key
+          try {
+            $acl = Get-Acl -LiteralPath $key
+            $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
+            $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+            $builtin = @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+            function Get-PrincipalClass([System.Security.Principal.SecurityIdentifier] $sid) {
+              if ($sid.Value -match '^S-1-(1|3|5|15)-[0-9]{1,2}(-[0-9]{1,4}){0,3}$') { return $sid.Value }
+              if ($sid -eq $identity.User) { return 'same-runner-account' }
+              if ($sid -eq $owner) { return 'same-as-key-owner' }
+              if ($sid.Value -in $builtin) { return 'trusted-system' }
+              if ($sid.Value.StartsWith('S-1-5-80-')) { return 'service-sid' }
+              return 'other-nonbuilt-in'
+            }
+            Write-Host "Owner class: $(Get-PrincipalClass $owner)"
+            $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+            foreach ($rule in $rules) {
+              $rights = '{0:x8}' -f ([int]$rule.RegistryRights)
+              Write-Host "Principal class=$(Get-PrincipalClass $rule.IdentityReference) rights=$rights type=$($rule.AccessControlType) inheritance=$($rule.InheritanceFlags) propagation=$($rule.PropagationFlags) inherited=$($rule.IsInherited)"
+            }
+          } finally {
+            Remove-Item -LiteralPath $key
+          }

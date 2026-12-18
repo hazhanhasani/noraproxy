@@ -28,6 +28,26 @@ installer is uploaded or published by the fixture. The guard does not
 replace ordinary admin consent and does not attest production signing,
 complete transactional rollback, or upgrade on an owner's device.
 
+Historical Windows machines may inherit a Terminal Server User ACE on the
+exact machine-wide uninstall registration (the standard inherited effective
+`0x0003001f` and inherited propagation `0xc0010000`). The launcher never
+accepts this as trusted authority. It verifies the complete protected previous
+product first, then, only in installer preflight mode, protects that one
+authenticated leaf from inheritance and removes only those known inherited
+Terminal Server entries. Explicit effective writes, unknown mutable grants,
+subkeys, redirects, foreign content and altered payloads remain unsupported.
+The parent key, vendor executables and profile data are not changed by
+preflight, and it never runs the previous uninstaller.
+
+Preflight intentionally does not restore a legacy write grant if setup is
+interrupted. The old registration and existing app must remain usable with
+the hardened leaf. A disposable fault fixture stops after preflight and
+examines old registration, uninstall and profile SHA-256, broker verification
+and unchanged parent ACL; its own replay of the captured ACL is solely to
+exercise the full installer from the original legacy state. This is not a
+claim of transactional application-file rollback after an arbitrary later
+installer failure.
+
 The separate archived proof opts into the exact GitHub Actions artifact
 `17229505957` (workflow `50301456735`, source `3cd4d943ae02b575e14d78b2c78388e9c197463a`).
 It validates the outer archive pin and inner installer SHA-256, installs it

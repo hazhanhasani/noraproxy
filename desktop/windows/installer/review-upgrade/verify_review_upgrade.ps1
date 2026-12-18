@@ -171,6 +171,9 @@ try {
     Assert-PriorApp
     $registered = Get-ItemProperty -LiteralPath $reg
     $regAcl = Get-Acl -LiteralPath $reg
+    $access = [System.Security.AccessControl.AccessControlSections]::Access
+    $priorDacl = $regAcl.GetSecurityDescriptorSddlForm($access)
+    $parentDacl = (Get-Acl -LiteralPath (Split-Path -Parent $reg)).GetSecurityDescriptorSddlForm($access)
     $owner = $regAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
     $trustedRegistryOwner = $owner -in @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
     $writeMask = 0xD0026
@@ -187,9 +190,12 @@ try {
     $ErrorActionPreferenceBeforeGuard = $PSNativeCommandUseErrorActionPreference
     try {
         $PSNativeCommandUseErrorActionPreference = $false
-        & $guard $root $oldVersion $nextVersion
+        & $guard $root $oldVersion $nextVersion verify
         if ($LASTEXITCODE -ne 0) { throw "Read-only verification of the known previous installation refused at stage $LASTEXITCODE." }
     } finally { $PSNativeCommandUseErrorActionPreference = $ErrorActionPreferenceBeforeGuard }
+    if ((Get-Acl -LiteralPath $reg).GetSecurityDescriptorSddlForm($access) -cne $priorDacl) {
+        throw 'Read-only prior verification modified registry permissions.'
+    }
     dotnet run --project $testProject -c Release -- --review-upgrade-profile seed
     $profileCreated = $true
     $profileHash = (Get-FileHash -LiteralPath $profileFile).Hash
@@ -223,6 +229,45 @@ try {
     finally { Set-Acl -LiteralPath $brokerExe -AclObject $oldAcl }
     Assert-PriorApp
 
+    # Explicit same-principal write is NOT the inherited Windows default and must stay refused.
+    $explicitAcl = Get-Acl -LiteralPath $reg
+    $terminalSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-13')
+    $terminalWrite = [System.Security.AccessControl.RegistryAccessRule]::new(
+        $terminalSid, [System.Security.AccessControl.RegistryRights]::SetValue,
+        [System.Security.AccessControl.AccessControlType]::Allow)
+    $explicitAcl.AddAccessRule($terminalWrite)
+    Set-Acl -LiteralPath $reg -AclObject $explicitAcl
+    try { Invoke-Setup $nextSetup 'explicit-terminal-registry-write-refused' $false }
+    finally { Set-Acl -LiteralPath $reg -AclObject $regAcl }
+    Assert-PriorApp
+
+    if ((Get-Acl -LiteralPath $reg).GetSecurityDescriptorSddlForm($access) -cne $priorDacl) {
+        throw 'Rejected upgrade or fixture restoration changed old registration permissions.'
+    }
+    # Interrupt the process after the actual guarded preflight, without launching setup.
+    # Prove the old registered product still works if only hardening had time to complete.
+    $priorUninstallerHash = (Get-FileHash -LiteralPath $uninstaller).Hash
+    try {
+        & $guard $root $oldVersion $nextVersion prepare
+        $now = Get-Acl -LiteralPath $reg
+        if (!$now.AreAccessRulesProtected -or $now.GetSecurityDescriptorSddlForm($access) -ceq $priorDacl -or
+            (Get-Acl -LiteralPath (Split-Path -Parent $reg)).GetSecurityDescriptorSddlForm($access) -cne $parentDacl -or
+            (Get-FileHash -LiteralPath $uninstaller).Hash -cne $priorUninstallerHash -or
+            (Get-FileHash -LiteralPath $profileFile).Hash -cne $profileHash) {
+            throw 'Interrupted prepared upgrade changed anything outside the verified app-specific ACL, or left the legacy grant intact.'
+        }
+        Assert-PriorApp
+        $priorBroker = Start-Process -FilePath $brokerExe -ArgumentList '--check-installed-runtime' -PassThru -Wait
+        if ($priorBroker.ExitCode -ne 0) { throw 'Interrupted migration made previous broker unusable.' }
+        Write-Host 'Interrupted-preflight fixture retained old registration, installer bytes, runtime and profiles.'
+    } finally {
+        # Disposable fixture only: replay the historical ACL for the full installer upgrade below.
+        # The product deliberately never restores the old mutable grant.
+        Set-Acl -LiteralPath $reg -AclObject $regAcl
+    }
+    if ((Get-Acl -LiteralPath $reg).GetSecurityDescriptorSddlForm($access) -cne $priorDacl) {
+        throw 'The subsequent end-to-end upgrade would not begin with the historical ACL.'
+    }
     Invoke-Setup $nextSetup 'in-place-upgrade-no-uninstall' $true
     if ((Get-ItemPropertyValue -Path $reg -Name DisplayVersion) -cne $nextVersion -or
         (Get-FileHash -LiteralPath $desktop).Hash -cne $nextAppHash -or
