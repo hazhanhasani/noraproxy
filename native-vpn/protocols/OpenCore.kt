@@ -36,7 +36,11 @@ internal class OpenCore(private val session: EmbeddedOpenVpnSession) {
         if (stopping) return -1
         val builder = options ?: return -1
         options = null
-        return callbacks?.establish(builder.plan())?.use { it.detachFd() } ?: -1
+        return try {
+            callbacks?.establish(builder.plan())?.use { it.detachFd() } ?: OpenTunDiagnostic.ESTABLISH.nativeCode
+        } catch (e: OpenTunRejected) {
+            e.diagnostic.nativeCode
+        }
     }
 
     fun start(config: String, user: String, password: String, certificate: Boolean, keyPassword: String) {

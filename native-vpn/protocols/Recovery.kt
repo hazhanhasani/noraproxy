@@ -12,6 +12,10 @@ internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     SSH_CRYPTO("الگوریتم‌های امن SSH در دستگاه و سرور سازگار نیستند"),
     FORWARD("انتقال پورت در دسترس نیست"),
     OPENVPN("راه‌اندازی OpenVPN داخلی ممکن نشد. تنظیمات مسیر، DNS و گواهی را بررسی کنید"),
+    OPENVPN_PROFILE("موتور OpenVPN تنظیمات پروفایل را پیش از اتصال نپذیرفت"),
+    OPENVPN_TUN_DNS("تنظیمات DNS تونل OpenVPN پذیرفته نشد"),
+    OPENVPN_TUN_ROUTE("تنظیمات آدرس یا مسیر تونل OpenVPN پذیرفته نشد"),
+    OPENVPN_TUN_ESTABLISH("اندروید نتوانست رابط VPN را ایجاد کند"),
     TLS("گواهی یا تنظیمات TLS پذیرفته نشد"),
     NETWORK("ارتباط شبکه قطع شد", true),
     DNS("پاسخی از DNS دریافت نشد", true),
@@ -20,6 +24,18 @@ internal enum class Failure(val messageFa: String, val retry: Boolean = false) {
     ENGINE("راه‌اندازی تونل انجام نشد"),
     LOST("ارتباط تونل قطع شد", true),
     STOP("قطع اتصال تأیید نشد. وضعیت VPN را در اندروید بررسی کنید")
+}
+// Private JNI status codes, kept in sync with native-vpn/openvpn3/nora.cpp.
+internal fun openVpnFailure(status: Int?): Failure = when (status) {
+    -2 -> Failure.AUTH
+    -3 -> Failure.TLS
+    -5 -> Failure.PERMISSION
+    -6 -> Failure.TIMEOUT
+    -7 -> Failure.OPENVPN_PROFILE
+    -8 -> Failure.OPENVPN_TUN_DNS
+    -9 -> Failure.OPENVPN_TUN_ROUTE
+    -10 -> Failure.OPENVPN_TUN_ESTABLISH
+    else -> Failure.OPENVPN
 }
 internal class TunnelFailure(val issue: Failure) : Exception(issue.name)
 internal enum class Signal { WAITING, HEALTHY, RECONNECTING, DOWN }

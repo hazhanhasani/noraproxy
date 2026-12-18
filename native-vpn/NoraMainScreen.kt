@@ -1151,12 +1151,22 @@ fun MainScreen(
                 LaunchedEffect(networkRevision, appState.isRunning, connectedPing?.requestId) {
                     snapshot = withContext(Dispatchers.IO) { NoraNetworkDiagnostics.capture(context) }
                 }
+                val nativeDiagnostic = if (nativeRow != null && nativeRow.kind == TunnelKind.OPENVPN &&
+                    tunnel.id == nativeRow.id && tunnel.stage == Stage.FAILED) when (tunnel.issue) {
+                    Failure.OPENVPN_PROFILE -> NoraConnectionIssue.OPENVPN_PROFILE
+                    Failure.OPENVPN_TUN_DNS -> NoraConnectionIssue.OPENVPN_TUN_DNS
+                    Failure.OPENVPN_TUN_ROUTE -> NoraConnectionIssue.OPENVPN_TUN_ROUTE
+                    Failure.OPENVPN_TUN_ESTABLISH -> NoraConnectionIssue.OPENVPN_TUN_ESTABLISH
+                    Failure.OPENVPN, Failure.ENGINE -> NoraConnectionIssue.OPENVPN_RUNTIME
+                    else -> null
+                } else null
+                val reportIssue = if (nativeRow == null) diagnosticCause else nativeDiagnostic
                 NoraDiagnosticsDialog(
                     report = NoraConnectionDiagnostics.report(
-                        diagnosticCause, connectionPhase, diagnosticPing,
+                        reportIssue, connectionPhase, diagnosticPing,
                         snapshot, power.unconfirmedTarget
                     ),
-                    guidance = diagnosticCause?.guidance ?: if (appState.isRunning && diagnosticPing == null)
+                    guidance = reportIssue?.guidance ?: if (appState.isRunning && diagnosticPing == null)
                         "سرویس روشن است. برای بررسی پاسخ مسیر، گزینهٔ سنجش را بزنید." else null,
                     active = appState.isRunning,
                     probe = activeProbe,

@@ -2,6 +2,17 @@ package com.v2ray.ang.ui.main
 
 import java.net.InetAddress
 
+/** Diagnostic categories cross JNI as numbers, never as logs or profile strings. */
+internal enum class OpenTunDiagnostic(val nativeCode: Int) { DNS(-8), ROUTE(-9), ESTABLISH(-10) }
+internal class OpenTunRejected(val diagnostic: OpenTunDiagnostic, hint: String) : ProfileError(hint)
+internal inline fun <T> diagnoseOpenTun(stage: OpenTunDiagnostic, build: () -> T): T = try {
+    build()
+} catch (e: OpenTunRejected) {
+    throw e
+} catch (_: IllegalArgumentException) {
+    throw OpenTunRejected(stage, "OpenVPN tunnel options rejected")
+}
+
 /** Validated snapshot of the layer-3 tunnel configuration supplied by the core. */
 internal class EmbeddedOpenTunPlan private constructor(
     val addresses: List<Prefix>, val routes: List<Prefix>, val excluded: List<Prefix>,
@@ -34,21 +45,33 @@ internal class EmbeddedOpenTunPlan private constructor(
             addresses: List<Prefix>, routes: List<Prefix>, excluded: List<Prefix>,
             dns: List<String>, searchDomains: List<String>, mtu: Int?
         ): EmbeddedOpenTunPlan {
-            checkProfile(addresses.size in 1..32 && routes.size <= 256 && excluded.size <= 256 &&
-                dns.size <= 16 && searchDomains.size <= 16, "تعداد تنظیمات تونل OpenVPN معتبر نیست")
-            checkProfile(mtu == null || mtu in 576..65535, "MTU تونل OpenVPN معتبر نیست")
-            val includes = routes.map { prefix(it, network = true) }.distinct()
-            val exclusions = excluded.map { prefix(it, network = true) }.distinct()
-            checkProfile(includes.none { it in exclusions }, "مسیرهای OpenVPN با هم تداخل دارند")
-            return EmbeddedOpenTunPlan(
-                addresses.map { prefix(it, network = false) }.distinct(), includes, exclusions,
-                dns.map { address(it).hostAddress!! }.distinct(),
+            val includes = diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+                checkProfile(addresses.size in 1..32 && routes.size <= 256 && excluded.size <= 256,
+                    "تعداد تنظیمات تونل OpenVPN معتبر نیست")
+                routes.map { prefix(it, network = true) }.distinct()
+            }
+            val exclusions = diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+                excluded.map { prefix(it, network = true) }.distinct().also { result ->
+                    checkProfile(includes.none { it in result }, "مسیرهای OpenVPN با هم تداخل دارند")
+                }
+            }
+            val interfaces = diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+                addresses.map { prefix(it, network = false) }.distinct()
+            }
+            val servers = diagnoseOpenTun(OpenTunDiagnostic.DNS) {
+                checkProfile(dns.size <= 16 && searchDomains.size <= 16, "تعداد تنظیمات DNS معتبر نیست")
+                dns.map { address(it).hostAddress!! }.distinct()
+            }
+            val domains = diagnoseOpenTun(OpenTunDiagnostic.DNS) {
                 searchDomains.map {
                     checkProfile(!isIp(it) && validHost(it), "دامنهٔ جست‌وجوی DNS معتبر نیست")
                     it.lowercase(java.util.Locale.ROOT).removeSuffix(".")
-                }.distinct(),
-                mtu
-            )
+                }.distinct()
+            }
+            diagnoseOpenTun(OpenTunDiagnostic.ESTABLISH) {
+                checkProfile(mtu == null || mtu in 576..65535, "MTU تونل OpenVPN معتبر نیست")
+            }
+            return EmbeddedOpenTunPlan(interfaces, includes, exclusions, servers, domains, mtu)
         }
     }
 }
@@ -114,9 +137,13 @@ internal class OpenTunOptions {
     }
 
     fun plan(): EmbeddedOpenTunPlan {
-        checkProfile(valid && routes.isNotEmpty(), "مسیر معتبر برای تونل OpenVPN دریافت نشد")
-        checkProfile(routes.none { it.length == 0 } || dns.isNotEmpty(),
-            "برای تونل کامل OpenVPN سرور DNS تعیین کنید")
+        diagnoseOpenTun(OpenTunDiagnostic.ROUTE) {
+            checkProfile(valid && routes.isNotEmpty(), "مسیر معتبر برای تونل OpenVPN دریافت نشد")
+        }
+        diagnoseOpenTun(OpenTunDiagnostic.DNS) {
+            checkProfile(routes.none { it.length == 0 } || dns.isNotEmpty(),
+                "برای تونل کامل OpenVPN سرور DNS تعیین کنید")
+        }
         return EmbeddedOpenTunPlan.validate(addresses, routes, excluded, dns, domains, mtu)
     }
 }

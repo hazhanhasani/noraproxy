@@ -326,6 +326,14 @@ class NativeTunnelTest {
         assertEquals(Signal.WAITING, Recovery.wireSignal(listOf(490000), 2, 500000))
         assertEquals(Signal.RECONNECTING, Recovery.wireSignal(listOf(1), 1, 500000))
         assertEquals(Signal.HEALTHY, Recovery.wireSignal(listOf(480000, 490000), 2, 500000))
+        for ((status, expected) in listOf(
+            -2 to Failure.AUTH, -3 to Failure.TLS, -4 to Failure.OPENVPN,
+            -5 to Failure.PERMISSION, -6 to Failure.TIMEOUT,
+            -7 to Failure.OPENVPN_PROFILE, -8 to Failure.OPENVPN_TUN_DNS,
+            -9 to Failure.OPENVPN_TUN_ROUTE, -10 to Failure.OPENVPN_TUN_ESTABLISH
+        )) assertEquals(expected, openVpnFailure(status))
+        assertEquals(Failure.OPENVPN, openVpnFailure(-999))
+        assertNull(Recovery.delayMs(Failure.OPENVPN_TUN_DNS, 0, false))
         assertNull(Recovery.delayMs(Failure.PROTECT, 0, false))
         assertNull(Recovery.delayMs(Failure.SSH_CRYPTO, 0, false))
         assertNull(Recovery.delayMs(Failure.HOST, 0, false))

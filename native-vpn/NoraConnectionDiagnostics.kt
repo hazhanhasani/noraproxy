@@ -27,6 +27,16 @@ internal enum class NoraConnectionIssue(val code: String, val title: String, val
         "سرویس VPN شروع نشد",
         "دلیل دقیق تأیید نشده است. دوباره تلاش کنید یا گزارش را برای پشتیبانی بفرستید."
     ),
+    OPENVPN_PROFILE("openvpn_profile_rejected", "پروفایل در موتور OpenVPN پذیرفته نشد",
+        "سازگاری گزینه‌های پروفایل با OpenVPN داخلی را بررسی کنید، بدون تضعیف بررسی گواهی."),
+    OPENVPN_TUN_DNS("openvpn_tun_dns_rejected", "تنظیم DNS تونل OpenVPN پذیرفته نشد",
+        "تنظیم DNS معتبر برای تونل را از ارائه‌دهنده بخواهید."),
+    OPENVPN_TUN_ROUTE("openvpn_tun_route_rejected", "تنظیم مسیر یا آدرس تونل OpenVPN پذیرفته نشد",
+        "سازگاری سیاست مسیرها با نسخهٔ اندروید را بررسی کنید."),
+    OPENVPN_TUN_ESTABLISH("openvpn_tun_establish_failed", "ایجاد رابط VPN در اندروید تأیید نشد",
+        "وضعیت مجوز VPN و تونل فعال دیگر را در تنظیمات اندروید بررسی کنید."),
+    OPENVPN_RUNTIME("openvpn_failure_unclassified", "علت دقیق توقف OpenVPN تأیید نشد",
+        "این گزارش ثابت نمی‌کند مشکل از گواهی، DNS یا سرور است."),
     PREPARATION_FAILED(
         "preparation_failed",
         "آماده‌سازی اتصال انجام نشد",

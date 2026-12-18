@@ -19,6 +19,22 @@ class NoraConnectionDiagnosticsTest {
         )
     }
 
+    @Test fun localOpenVpnReportUsesFixedStageCodes() {
+        val entries = mapOf(
+            NoraConnectionIssue.OPENVPN_PROFILE to "openvpn_profile_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_DNS to "openvpn_tun_dns_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_ROUTE to "openvpn_tun_route_rejected",
+            NoraConnectionIssue.OPENVPN_TUN_ESTABLISH to "openvpn_tun_establish_failed",
+            NoraConnectionIssue.OPENVPN_RUNTIME to "openvpn_failure_unclassified"
+        )
+        for ((category, code) in entries) {
+            val report = NoraConnectionDiagnostics.report(category, NoraConnectionPhase.FAILED, null)
+            assertTrue("کد: $code" in report.lines())
+            assertFalse(report.contains("remote-cert-tls"))
+            assertNull(NoraBugReportPolicy.issueEvent(category))
+        }
+    }
+
     @Test fun absentMeasurementIsNotReportedAsFailure() {
         val unmeasured = NoraConnectionDiagnostics.report(null, NoraConnectionPhase.READY, null)
         assertEquals(unmeasured, NoraConnectionDiagnostics.report(null, NoraConnectionPhase.READY, 0))

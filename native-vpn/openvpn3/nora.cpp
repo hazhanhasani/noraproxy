@@ -11,7 +11,8 @@
 namespace {
 namespace api = openvpn::ClientAPI;
 enum State : jint { Waiting = 0, Linked = 1, Receiving = 2, Lost = -1,
-                    Auth = -2, Tls = -3, Invalid = -4, Permission = -5, Timeout = -6 };
+                    Auth = -2, Tls = -3, Invalid = -4, Permission = -5, Timeout = -6,
+                    Profile = -7, TunDns = -8, TunRoute = -9, TunEstablish = -10 };
 
 bool copyBytes(JNIEnv *env, jbyteArray input, std::string &out) {
     if (!input) return false;
@@ -27,6 +28,12 @@ class Client final : public api::OpenVPNClient {
     jobject owner;
     jmethodID protect, option, establish;
     bool ownsTun = false;
+    std::atomic<int> tunDiagnostic{Waiting};
+    static State category(int kind) {
+        if (kind >= 1 && kind <= 3) return TunRoute;
+        if (kind == 4 || kind == 5 || kind == 7) return TunDns;
+        return TunEstablish;
+    }
     bool allowed() {
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
@@ -36,13 +43,19 @@ class Client final : public api::OpenVPNClient {
         return !cancelled && state >= Waiting;
     }
     bool add(int kind, const std::string &value = {}, int bits = 0) {
-        if (!allowed() || value.size() > 254 || value.find_first_not_of(
-            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-.:") != std::string::npos) return false;
+        if (!allowed()) return false;
+        if (value.size() > 254 || value.find_first_not_of(
+            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-.:") != std::string::npos) {
+            tunDiagnostic = category(kind);
+            return false;
+        }
         jstring text = env->NewStringUTF(value.c_str());
         if (!text) return false;
         auto ok = env->CallBooleanMethod(owner, option, kind, text, bits);
         env->DeleteLocalRef(text);
-        return allowed() && ok == JNI_TRUE;
+        if (!allowed()) return false;
+        if (ok != JNI_TRUE) tunDiagnostic = category(kind);
+        return ok == JNI_TRUE;
     }
 public:
     std::atomic<int> state{Waiting};
@@ -54,6 +67,10 @@ public:
         establish = option ? env->GetMethodID(type, "establishTun", "()I") : nullptr;
     }
     bool valid() const { return establish != nullptr; }
+    int terminalError() const {
+        const int diagnostic = tunDiagnostic.load();
+        return diagnostic < Waiting ? diagnostic : Invalid;
+    }
     void log(const api::LogInfo &) override {}
     void acc_event(const api::AppCustomControlMessageEvent &) override {}
     void external_pki_cert_request(api::ExternalPKICertRequest &r) override { r.error = true; }
@@ -67,7 +84,10 @@ public:
         else if (e.name == "CONNECTION_TIMEOUT") state = Timeout;
         else if (e.name == "CONNECTED" && ownsTun) state = Linked;
         else if (e.name == "RECONNECTING" && ownsTun) state = Lost;
-        else if (e.fatal || e.name == "DISCONNECTED") state = Lost;
+        else if (e.fatal || e.name == "DISCONNECTED") {
+            const int diagnostic = tunDiagnostic.load();
+            state = diagnostic < Waiting ? diagnostic : Lost;
+        }
     }
     // A stop between eval_config and connect_setup can precede the core's
     // thread-safe stop window. Observe it again after setup and on each tick.
@@ -84,8 +104,16 @@ public:
         if (!allowed() || ok != JNI_TRUE) { state = Permission; return false; }
         return true;
     }
-    bool tun_builder_new() override { return !ownsTun && add(0); }
-    bool tun_builder_set_layer(int layer) override { return layer == 3; }
+    bool tun_builder_new() override {
+        if (ownsTun) return false;
+        tunDiagnostic = Waiting;
+        return add(0);
+    }
+    bool tun_builder_set_layer(int layer) override {
+        if (layer == 3) return true;
+        tunDiagnostic = TunRoute;
+        return false;
+    }
     bool tun_builder_set_remote_address(const std::string &, bool) override { return true; }
     bool tun_builder_set_session_name(const std::string &) override { return true; }
     bool tun_builder_add_address(const std::string &ip, int bits, const std::string &, bool, bool) override {
@@ -106,9 +134,14 @@ public:
         for (const auto &entry : dns.servers) {
             const auto &s = entry.second;
             if (!s.domains.empty() || !s.sni.empty() || s.dnssec == Server::Security::Yes ||
-                (s.transport != Server::Transport::Unset && s.transport != Server::Transport::Plain)) return false;
-            for (const auto &ip : s.addresses)
-                if ((ip.port && ip.port != 53) || !add(4, ip.address.to_string())) return false;
+                (s.transport != Server::Transport::Unset && s.transport != Server::Transport::Plain)) {
+                tunDiagnostic = TunDns;
+                return false;
+            }
+            for (const auto &ip : s.addresses) {
+                if (ip.port && ip.port != 53) { tunDiagnostic = TunDns; return false; }
+                if (!add(4, ip.address.to_string())) return false;
+            }
         }
         for (const auto &d : dns.search_domains) if (!add(5, d.domain)) return false;
         return true;
@@ -118,10 +151,17 @@ public:
         if (ownsTun || !allowed()) return -1;
         const int fd = env->CallIntMethod(owner, establish);
         if (env->ExceptionCheck() || fd < 0) {
-            if (env->ExceptionCheck()) env->ExceptionClear();
-            state = Invalid;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                state = TunEstablish;
+            } else if (fd == TunDns || fd == TunRoute || fd == TunEstablish) {
+                state = fd;
+            } else {
+                state = TunEstablish;
+            }
             return -1;
         }
+        tunDiagnostic = Waiting;
         ownsTun = true;
         return fd; // The OpenVPN core now owns this descriptor, including on cancellation.
     }
@@ -162,7 +202,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_v2ray_ang_ui_main_OpenCore_runNative(
         cfg.tunPersist = false;
         cfg.enableRouteEmulation = false;
         const auto eval = client.eval_config(cfg);
-        if (eval.error || (eval.privateKeyPasswordRequired && cfg.privateKeyPassword.empty()) || !eval.staticChallenge.empty()) return Invalid;
+        if (eval.error || (eval.privateKeyPasswordRequired && cfg.privateKeyPassword.empty()) || !eval.staticChallenge.empty()) return Profile;
         if (!creds.username.empty() || !eval.autologin) {
             if (creds.username.empty() || creds.password.empty() || client.provide_creds(creds).error) return Auth;
         }
@@ -176,7 +216,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_v2ray_ang_ui_main_OpenCore_runNative(
         const auto result = client.connect();
         if (client.cancelled) return 0;
         const int finalState = client.state;
-        return finalState < 0 ? finalState : (result.error ? Invalid : Lost);
+        return finalState < 0 ? finalState : (result.error ? client.terminalError() : Lost);
     } catch (...) { return Invalid; }
 }
 
