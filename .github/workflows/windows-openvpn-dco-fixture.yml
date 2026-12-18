@@ -14,4 +14,4 @@ jobs:
           persist-credentials: false
       - name: Exercise pinned vendor DCO driver, owned TLS route, and cleanup
         shell: pwsh
-        run: ./scripts/test_windows_openvpn_routed.ps1 -DisposableGitHubRunner -Driver ovpn-dco
+        run: ./scripts/test_windows_openvpn_routed.ps1 -DisposableGitHubRunner -Driver ovpn-dco -UseLegacyPeerDriver

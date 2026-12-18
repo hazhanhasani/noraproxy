@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][switch] $DisposableGitHubRunner,
     [ValidateSet('tap-windows6', 'ovpn-dco')][string] $Driver = 'tap-windows6',
     [string] $MsiPath,
-    [switch] $UsePackagedStableRuntime
+    [switch] $UsePackagedStableRuntime,
+    [switch] $UseLegacyPeerDriver
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,9 @@ try {
         [Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Runner is not elevated.' }
 } finally { $identity.Dispose() }
 
+if ($UseLegacyPeerDriver -and $Driver -ne 'ovpn-dco') { throw 'Legacy peer mode applies only to the DCO client fixture.' }
+$peerAdapterName = 'NoraOpenVpnCIPeer-' + [Guid]::NewGuid().ToString('N')
+$legacyHardware = 'root\tap0901'
 $feature = if ($Driver -eq 'ovpn-dco') { 'Drivers.OvpnDco' } else { 'Drivers.TAPWindows6' }
 $hardware = if ($Driver -eq 'ovpn-dco') { 'ovpn-dco' } else { 'root\tap0901' }
 $testRoute = '198.18.217.41/32'
@@ -144,12 +148,12 @@ function Read-MsiRows($Installer, [string] $Path, [string] $Sql) {
 function Get-MsiProductState($Installer, [string] $Product) {
     return $Installer.GetType().InvokeMember('ProductState', 'GetProperty', $null, $Installer, @($Product))
 }
-function Get-OwnedAdapter {
-    $all = Invoke-FixtureTool $tapctl @('list', '--hwid', $hardware)
+function Get-OwnedAdapter([string]$Name = $adapterName, [string]$HardwareId = $hardware) {
+    $all = Invoke-FixtureTool $tapctl @('list', '--hwid', $HardwareId)
     $rows = @($all -split '\r?\n' | ForEach-Object {
         $cols = $_ -split "`t"
-        if ($cols.Count -eq 3 -and $cols[1] -ceq $adapterName -and
-            ($cols[2] -ieq $hardware -or ($Driver -eq 'tap-windows6' -and $cols[2] -ieq 'tap0901'))) {
+        if ($cols.Count -eq 3 -and $cols[1] -ceq $Name -and
+            ($cols[2] -ieq $HardwareId -or ($HardwareId -ieq $legacyHardware -and $cols[2] -ieq 'tap0901'))) {
             [Guid]$cols[0]
         }
     })
@@ -298,7 +302,7 @@ $underlay = @(Get-UnderlayAnchors)
 $dns = @(Get-UnderlayDns $underlay)
 Write-Host "Anchored $($underlay.Count) underlay adapter(s) by GUID before MSI installation."
 $installer = $null; $product = $null; $installAttempted = $false
-$owned = $null; $adapterAttempted = $false; $peer = $null; $client = $null; $primary = $null
+$owned = $null; $adapterAttempted = $false; $legacyOwned = $null; $legacyAttempted = $false; $peer = $null; $client = $null; $primary = $null
 $cleanupErrors = [Collections.Generic.List[string]]::new()
 try {
     if (!$MsiPath) {
@@ -322,7 +326,9 @@ try {
         throw 'Pinned vendor product code is already known on this runner.'
     }
     $installAttempted = $true
-    [void](Invoke-FixtureTool $msiexec @('/i',$MsiPath,'/qn','/norestart',"ADDLOCAL=OpenVPN,Drivers,$feature") 240000)
+    $requested = @('OpenVPN','Drivers',$feature)
+    if ($UseLegacyPeerDriver) { $requested += 'Drivers.TAPWindows6' }
+    [void](Invoke-FixtureTool $msiexec @('/i',$MsiPath,'/qn','/norestart',('ADDLOCAL=' + ($requested -join ','))) 240000)
     foreach ($exe in @($openvpn,$tapctl)) {
         if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or (Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'Valid') {
             throw 'Expected a signed vendor executable under Program Files.'
@@ -330,7 +336,13 @@ try {
     }
     $selected = $installer.GetType().InvokeMember('FeatureState', 'GetProperty', $null, $installer, @($product,$feature))
     if ($selected -ne 3) { throw 'The requested driver feature did not install locally.' }
-    foreach ($excluded in @('OpenVPN.GUI', 'OpenVPN.Service', $(if ($Driver -eq 'ovpn-dco') { 'Drivers.TAPWindows6' } else { 'Drivers.OvpnDco' }))) {
+    if ($UseLegacyPeerDriver -and $installer.GetType().InvokeMember('FeatureState', 'GetProperty', $null, $installer,
+        @($product,'Drivers.TAPWindows6')) -ne 3) { throw 'The fixture-only peer TAP feature is missing.' }
+    $excludedFeatures = @('OpenVPN.GUI', 'OpenVPN.Service')
+    if (!$UseLegacyPeerDriver) {
+        $excludedFeatures += $(if ($Driver -eq 'ovpn-dco') { 'Drivers.TAPWindows6' } else { 'Drivers.OvpnDco' })
+    }
+    foreach ($excluded in $excludedFeatures) {
         if ($excluded -cin $features -and $installer.GetType().InvokeMember('FeatureState', 'GetProperty', $null, $installer, @($product,$excluded)) -eq 3) {
             throw 'The MSI installed a fixture component that was not requested.'
         }
@@ -376,6 +388,14 @@ try {
         throw 'TAP control and Windows did not agree on the unique fixture adapter name and GUID.'
     }
     Write-Host 'Verified exact fixture adapter identity before launching OpenVPN.'
+    if ($UseLegacyPeerDriver) {
+        if (Get-OwnedAdapter $peerAdapterName $legacyHardware) { throw 'Unexpected pre-existing fixture peer TAP adapter.' }
+        $legacyAttempted = $true
+        [void](Invoke-FixtureTool $tapctl @('create','--name',$peerAdapterName,'--hwid',$legacyHardware))
+        $legacyOwned = Get-OwnedAdapter $peerAdapterName $legacyHardware
+        if (!$legacyOwned -or $legacyOwned -eq $owned) { throw 'Could not establish a separate fixture peer TAP adapter.' }
+        Write-Host 'Verified separate TAP adapter identity for the non-DCO fixture peer.'
+    }
 
     $rsa = [Security.Cryptography.RSA]::Create(2048)
     $ca = $null
@@ -404,6 +424,7 @@ try {
         "ifconfig 198.18.216.2 255.255.255.252`nroute-gateway 198.18.216.1`nroute 198.18.217.41 255.255.255.255`n" +
         "tls-client`nremote-cert-tls server`nremote 127.0.0.1 $port`nnobind`n" + $clientId
     if ($Driver -eq 'tap-windows6') { $clientConfig = "disable-dco`n" + $clientConfig }
+    if ($UseLegacyPeerDriver) { $serverConfig = "dev-node $peerAdapterName" + [char]10 + $serverConfig }
     $peer = Start-OpenVpn $serverConfig -Role peer
     Start-Sleep -Milliseconds 800
     $client = Start-OpenVpn $clientConfig -Role client -ObserveOutput
@@ -425,6 +446,14 @@ try {
             if (Get-OwnedAdapter) { throw 'Fixture adapter still exists after deletion.' }
         } catch { $cleanupErrors.Add($_.Exception.Message) }
     }
+    if ($legacyAttempted) {
+        try {
+            $verifiedLegacy = Get-OwnedAdapter $peerAdapterName $legacyHardware
+            if ($verifiedLegacy -and $legacyOwned -and $verifiedLegacy -ne $legacyOwned) { throw 'Peer adapter identity changed; deletion refused.' }
+            if ($verifiedLegacy) { [void](Invoke-FixtureTool $tapctl @('delete',$verifiedLegacy.ToString('B'))) }
+            if (Get-OwnedAdapter $peerAdapterName $legacyHardware) { throw 'Fixture peer adapter survived deletion.' }
+        } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
     if ($installAttempted -and $product) {
         try {
             if ((Get-MsiProductState $installer $product) -ne -1) {
@@ -436,7 +465,7 @@ try {
     if ($installer) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) }
     try {
         if (Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix $testRoute -ErrorAction SilentlyContinue) { throw 'Owned /32 route remains after fixture shutdown.' }
-        if (Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -ceq $adapterName }) { throw 'Owned adapter remains after fixture shutdown.' }
+        if (Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -ceq $adapterName -or ($UseLegacyPeerDriver -and $_.Name -ceq $peerAdapterName) }) { throw 'Owned adapter remains after fixture shutdown.' }
         if (Get-DriverPackages) { throw 'An OpenVPN driver package remains staged after MSI uninstall.' }
         Assert-Snapshot $defaults @(Get-DefaultSnapshot) 'Default routes after fixture cleanup'
         Assert-UnderlayDns $dns @(Get-UnderlayDns $underlay) 'after fixture cleanup'
