@@ -20,6 +20,7 @@ on:
       - "release-notes/**"
       - "tests/test_telegram_release.py"
       - "tests/test_signing_overlay.py"
+      - "scripts/verify_android_apk_metadata.py"
       - ".github/workflows/native-vpn.yml"
       - "app/src/main/res/drawable/ic_launcher.xml"
   pull_request:
@@ -38,6 +39,7 @@ on:
       - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
+      - "scripts/verify_android_apk_metadata.py"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
     inputs:
@@ -241,6 +243,7 @@ jobs:
           assert version is not None and code is not None, "Gradle version information missing"
           assert 'applicationId = "app.noraproxy"' in gradle, "Unexpected Android package ID"
           assert int(code.group(1)) > 0, "Android version code must be positive"
+          print("base_code=" + str(int(code.group(1))))
           print("version=" + version.group(1))
           print("base_code=" + code.group(1))
           print("tag=v" + version.group(1))
@@ -435,6 +438,12 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tests/ssh_loopback.py" ./gradlew --no-daemon \
             :app:testPlaystoreDebugUnitTest --tests '*NativeTunnelTest*' --rerun-tasks
 
+      - name: Verify compiled debug APK package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_android_apk_metadata.py "$ANDROID_HOME/build-tools/37.0.0/aapt2" upstream/V2rayNG/app/build/outputs/apk/playstore/debug '${{ steps.nora_version.outputs.version }}-dev' "$((4000000 + ${{ steps.nora_version.outputs.base_code }}))"
+
       - name: Verify trusted debug APK uses permanent production certificate
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         shell: bash
@@ -449,7 +458,7 @@ jobs:
               head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
             test "$actual" = "$CERT" || { echo "::error::Debug signer mismatch"; exit 1; }
           done
-          echo "Trusted debug APK is install-compatible with stable NoraProxy releases."
+          echo "Trusted debug APK certificate verified; installed version code determines upgrade eligibility."
 
       - name: Upload standalone NoraProxy VPN APK
         uses: actions/upload-artifact@v4
@@ -476,6 +485,7 @@ jobs:
           OUTPUT="upstream/V2rayNG/app/build/outputs/apk/playstore/release"
           APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           EXPECTED="248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a"
+          python3 scripts/verify_android_apk_metadata.py "$ANDROID_HOME/build-tools/37.0.0/aapt2" upstream/V2rayNG/app/build/outputs/apk/playstore/release '${{ steps.nora_version.outputs.version }}' "$((4000000 + ${{ steps.nora_version.outputs.base_code }} + 1))"
           test -x "$APKSIGNER"
           python3 scripts/verify_android_apk_metadata.py "$ANDROID_HOME/build-tools/37.0.0/aapt2" upstream/V2rayNG/app/build/outputs/apk/playstore/release '${{ steps.nora_version.outputs.version }}' "$((4000000 + ${{ steps.nora_version.outputs.base_code }} + 1))"
           mapfile -d '' APKS < <(find "$OUTPUT" -maxdepth 1 -type f -name '*.apk' -print0 | sort -z)
