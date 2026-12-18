@@ -201,25 +201,22 @@ jobs:
           mkdir -p upstream/V2rayNG/app/libs
           cp -r upstream/libs/. upstream/V2rayNG/app/libs/
 
-      - name: Resolve upstream Xray AAR release version
+      - name: Select pinned upstream Xray AAR
         id: xray
-        working-directory: upstream/AndroidLibXrayLite
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --tags --force origin
-          TAG="$(git describe --tags --abbrev=0)"
-          test -n "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=v26.12.11" >> "$GITHUB_OUTPUT"
+          echo "sha256=228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20" >> "$GITHUB_OUTPUT"
 
-      - name: Restore original libv2ray AAR cache
+      - name: Restore pinned libv2ray AAR cache
         id: aar
         uses: actions/cache@v4
         with:
           path: upstream/V2rayNG/app/libs/libv2ray.aar
-          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}
+          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}-${{ steps.xray.outputs.sha256 }}
 
-      - name: Download upstream native Xray library
+      - name: Download pinned native Xray library
         if: steps.aar.outputs.cache-hit != 'true'
         env:
           TAG: ${{ steps.xray.outputs.tag }}
@@ -232,14 +229,15 @@ jobs:
             "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar" \
             -o "$DEST" || gh release download "$TAG" -R 2dust/AndroidLibXrayLite \
             -p libv2ray.aar -D upstream/V2rayNG/app/libs --clobber
-          python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          p=Path("upstream/V2rayNG/app/libs/libv2ray.aar")
-          assert p.stat().st_size>1_000_000
-          with ZipFile(p) as z:
-              assert z.testzip() is None
-          PY
+
+      - name: Verify native Xray library on cache hit or download
+        env:
+          EXPECTED_SHA256: ${{ steps.xray.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_nora_xray_artifact.py -v
+          python3 scripts/verify_xray_artifact.py upstream/V2rayNG/app/libs/libv2ray.aar "$EXPECTED_SHA256"
 
       - name: Install only this run's embedded OpenVPN libraries and notices
         uses: actions/download-artifact@v4
