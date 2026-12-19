@@ -15,6 +15,26 @@ internal static class WindowsXrayProfileTests
         Assert((string?)conf["inbounds"]![0]!["settings"]!["autoSystemRoutingTable"]![1] == "::/0");
         Assert((string?)conf["outbounds"]![0]!["streamSettings"]!["wsSettings"]!["path"] == "/nora");
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
+        Assert(WindowsXrayProfile.LocalRequest(sample, false, "", "") == sample);
+        var strict = WindowsXrayProfile.BrokerConfig(WindowsXrayProfile.LocalRequest(sample, true, "", ""));
+        Assert(!strict.Contains("freedom") && strict.Contains("\"all\""));
+        var policy = JsonNode.Parse(WindowsXrayProfile.BrokerConfig(
+            WindowsXrayProfile.LocalRequest(sample, false, "example.org,edge.test", "firefox.exe")))!;
+        var rules = policy["routing"]!["rules"]!;
+        Assert((string?)rules[0]!["outboundTag"] == "vpn" && (string?)rules[1]!["outboundTag"] == "vpn");
+        Assert((string?)rules[2]!["domain"]![0] == "domain:example.org" && (string?)rules[3]!["process"]![0] == "firefox.exe");
+        foreach (var bad in new[] { "regexp:.*", "a..b", "example.com/path", "example.org\n1", "127.0.0.1" })
+        {
+            try { WindowsXrayProfile.LocalRequest(sample, false, bad, ""); throw new Exception("Invalid domain accepted"); }
+            catch (ArgumentException) { }
+        }
+        foreach (var bad in new[] { "self/", "*.exe", "../foo.exe", "cmd.exe,","firefox.exe\n" })
+        {
+            try { WindowsXrayProfile.LocalRequest(sample, false, "", bad); throw new Exception("Invalid process accepted"); }
+            catch (ArgumentException) { }
+        }
+        try { WindowsXrayProfile.LocalRequest(sample, true, "example.org", ""); throw new Exception("Guard conflict"); }
+        catch (ArgumentException) { }
         var ssh = JsonNode.Parse(WindowsXrayProfile.BrokerConfig("nora-ssh-tun:50701/192.0.2.53"))!;
         var server = ssh["outbounds"]![0]!["settings"]!["servers"]![0]!;
         Assert((string?)server["address"] == "127.0.0.1" && (int?)server["port"] == 50701);

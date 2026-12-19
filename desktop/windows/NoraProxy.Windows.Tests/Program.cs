@@ -114,6 +114,19 @@ var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
 var native = SubscriptionImport.Parse(wg).Single();
+var singlePeer = wg[..wg.LastIndexOf("[Peer]", StringComparison.Ordinal)].Trim();
+var embeddedConfig = System.Text.Json.Nodes.JsonNode.Parse(WindowsXrayProfile.BrokerConfig(
+    WindowsXrayProfile.WireRequest(singlePeer, true)))!;
+var embeddedOutbound = embeddedConfig["outbounds"]![0]!;
+Assert((string?)embeddedOutbound["protocol"] == "wireguard" &&
+    (int?)embeddedOutbound["settings"]!["peers"]![0]!["keepAlive"] == 20 &&
+    (string?)embeddedConfig["inbounds"]![0]!["settings"]!["autoSystemWfpBlockLeak"]![0] == "all",
+    "Embedded WireGuard profile mismatch");
+foreach (string incompatible in new[] { wg, singlePeer.Replace("0.0.0.0/0", "10.0.0.0/8"), singlePeer + "\nPostUp=invalid" })
+{
+    try { WindowsXrayProfile.WireRequest(incompatible, false); throw new Exception("Invalid embedded WireGuard input accepted"); }
+    catch (ArgumentException) { }
+}
 var panelLink = SubscriptionImport.Parse("matelink://import?url=https%3A%2F%2Fexample.org%2Fprefix%2Fsub%2Ftest_token").Single();
 Assert(panelLink.Value == "https://example.org/prefix/api/sub/test_token/subscription?format=json", "Panel path mismatch");
 Reject("matelink://import?url=http://example.org/sub/test");
