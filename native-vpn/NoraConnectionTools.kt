@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.main.component.MainDestination
@@ -230,21 +231,23 @@ internal fun NoraNetworkShortcuts(onNavigate: (MainDestination) -> Unit) {
             options = withContext(Dispatchers.IO) { runCatching { NoraNetworkOptions.read() }.getOrNull() }
         }
     }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("تنظیمات شبکه", style = MaterialTheme.typography.titleMedium)
-            options?.let {
-                Text("${it.mode} · ${it.dns}", style = MaterialTheme.typography.bodyMedium)
-                Text(it.perApp, style = MaterialTheme.typography.bodySmall)
-                if (it.sharing) Text("اشتراک پراکسی روی شبکهٔ محلی روشن است.",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(Modifier.fillMaxWidth()) {
-                listOf("اتصال و DNS" to MainDestination.Settings, "برنامه‌ها" to MainDestination.PerAppProxy,
-                    "مسیریابی" to MainDestination.Routing).forEach { (text, destination) ->
-                    TextButton(onClick = { onNavigate(destination) }, modifier = Modifier.weight(1f)) { Text(text) }
-                }
-            }
+    val colors = MaterialTheme.colorScheme
+    NoraSettingsPanel("تنظیمات شبکه") {
+        NoraActionRow(R.drawable.nora_tab_settings, "اتصال و DNS",
+            options?.let { "${it.mode} · ${it.dns}" } ?: "تونل، DNS و تنظیمات موتور",
+            { onNavigate(MainDestination.Settings) }, colors.primary)
+        if (options?.sharing == true) {
+            Text("اشتراک پراکسی روی شبکهٔ محلی روشن است.",
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                color = colors.error, style = MaterialTheme.typography.bodySmall)
         }
+        NoraSettingsSeparator()
+        NoraActionRow(R.drawable.nora_tab_subscription, "مسیریابی برنامه‌ها",
+            options?.perApp ?: "تعیین برنامه‌هایی که از تونل عبور می‌کنند",
+            { onNavigate(MainDestination.PerAppProxy) }, colors.tertiary)
+        NoraSettingsSeparator()
+        NoraActionRow(R.drawable.nora_tab_locations, "قوانین مسیریابی",
+            "مسیر مستقیم، پراکسی یا مسدود",
+            { onNavigate(MainDestination.Routing) }, colors.secondary)
     }
 }

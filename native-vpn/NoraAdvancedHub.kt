@@ -76,9 +76,10 @@ internal fun NoraAdvancedHub(
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         var query by rememberSaveable { mutableStateOf("") }
+        NoraSettingsBanner("ابزارهای پیشرفتهٔ نورا",
+            "تنظیمات تخصصی، پشتیبان‌گیری و مدیریت پروفایل‌ها را از همین‌جا باز کن.")
         NoraSearch(query, "جست‌وجوی تنظیمات، DNS یا بکاپ") { query = it }
         val profileTitle = "مدیریت پروفایل‌های اتصال"
         val profileSubtitle = "مشاهده و ویرایش پروفایل‌ها با ابزارهای اصلی اتصال"
@@ -103,8 +104,7 @@ internal fun NoraAdvancedHub(
             HubSection(heading) { HubNativeRows(entries, onNavigate) }
         }
         if (!showProfiles && matchingSections.isEmpty()) {
-            Text("گزینه‌ای پیدا نشد. واژهٔ دیگری را امتحان کنید.",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            NoraSettingsBanner("گزینه‌ای پیدا نشد", "نام ابزار یا واژهٔ دیگری را جست‌وجو کن.")
         }
     }
 }

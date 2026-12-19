@@ -72,6 +72,16 @@ def find(text, tap=False):
     raise AssertionError("Missing control: " + text)
 
 
+
+def find_any(*markers):
+    for _ in range(6):
+        nodes = screen()
+        if any(marker in label for label, _ in nodes for marker in markers):
+            return
+        time.sleep(1)
+    raise AssertionError("Missing destination landmark: " + " / ".join(markers))
+
+
 def launch():
     # The application ID is Nora's but the activity retains its upstream namespace.
     component = APP + "/com.v2ray.ang.ui.mobile.main.MainActivity"
@@ -97,12 +107,25 @@ def decline_reports():
     return False
 
 
-def reveal_update():
-    # The AVD can round or reset an override while finishing first boot. Anchor
-    # the gesture to the live app rectangle so it never starts on navigation.
-    for _ in range(3):
+def is_setting_action(control, title):
+    # Compose exposes a title alone or merges it with the row description.
+    # An explanatory sentence that merely mentions the title is not a target.
+    control = " ".join(control.split())
+    return control == title or any(control.startswith(title + separator)
+                                   for separator in (" ", ", ", "، "))
+
+
+def reveal_setting(label):
+    # Anchor scrolling to live app bounds, away from system navigation.
+    for attempt in range(6):
         nodes = screen()
-        if any("به‌روزرسانی برنامه" in label for label, _ in nodes):
+        for control, bounds in nodes:
+            if is_setting_action(control, label):
+                x, y, u, v = map(int, re.findall(r"\d+", bounds))
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                time.sleep(.6)
+                return
+        if attempt == 5:
             break
         rects = [list(map(int, re.findall(r"\d+", b))) for _, b in nodes]
         left, top, right, bottom = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
@@ -111,7 +134,7 @@ def reveal_update():
         end = str(top + (bottom - top) // 5)
         adb("shell", "input", "swipe", x, start, x, end, "400")
         time.sleep(1)
-    find("به‌روزرسانی برنامه", tap=True)
+    raise AssertionError("Missing settings action: " + label)
 
 
 def native_profile_check():
@@ -289,14 +312,63 @@ def run():
         time.sleep(.8)
         find(title)
         capture("0" + str(idx) + "-" + ["locations", "subscription", "settings"][idx - 3])
+    find("نورا را تنظیم کن")
+    reveal_setting("اتصال و DNS")
+    find("مرکز اتصال نورا")
+    capture("06-engine-settings")
+    find("تونل و DNS", tap=True)
+    find("تنظیمات موتور نورا")
+    capture("06-engine-tunnel-dns")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("مرکز اتصال نورا")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("اتصال و DNS")
+    reveal_setting("اتصال هوشمند")
+    find("انتخاب خودکار")
+    find("رفتار اتصال")
+    capture("06-smart-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    reveal_setting("حریم خصوصی")
+    find("تو تصمیم می‌گیری")
+    find("پنهان‌کردن نام سرور در ویجت")
+    capture("06-privacy-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     if has_reports:
-        find("مرکز گزارش‌ها", tap=True)
+        reveal_setting("مرکز گزارش‌ها")
         find("گزارش‌دهی خاموش است")
         capture("06-reports")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        find("ظاهر برنامه")
-    reveal_update()
-    find("تاریخچهٔ تغییرات", tap=True)
+    reveal_setting("سابقه و عیب‌یابی")
+    find("ابزار تشخیص")
+    capture("06-diagnostics-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    reveal_setting("مدیریت پیشرفته")
+    find("ابزارهای پیشرفتهٔ نورا")
+    capture("06-advanced-settings")
+    destinations = [
+        ("مدیریت پروفایل‌های اتصال", "بازگشت به تنظیمات", "پروفایل‌های اتصال", "profiles"),
+        ("تنظیمات پیشرفته اشتراک‌ها", "منابع اشتراک", "Subscription sources", "subscriptions"),
+        ("قوانین مسیریابی", "ترتیب قوانین", "Rule order", "routing"),
+        ("مسیریابی برنامه‌ها", "انتخاب کنید کدام برنامه‌ها", "Choose which installed apps", "per-app"),
+        ("فایل‌های مسیریابی", "منابع مسیریابی", "Routing sources", "assets"),
+        ("پشتیبان‌گیری و بازیابی", "نسخهٔ پشتیبان", "Configuration backup", "backup"),
+        ("گزارش فنی", "پیش از کپی یا اشتراک", "Review logs for private data", "logs"),
+        ("درباره نورا و مجوزها", "نورا و متن‌باز", "Nora and open source", "about"),
+    ]
+    for label, fa, en, name in destinations:
+        reveal_setting(label)
+        find_any(fa, en)
+        capture("06-advanced-" + name)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        # Android may still be closing the Activity when input returns.
+        # The originating hub row remains visible at its preserved scroll position.
+        find(label)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("عیب‌یابی و نگهداری")
+    reveal_setting("به‌روزرسانی برنامه")
+    find("نسخه و به‌روزرسانی")
+    capture("06-update-settings")
+    reveal_setting("تاریخچهٔ تغییرات")
     find("نسخهٔ")
     capture("07-history")
     inputs = screen()
