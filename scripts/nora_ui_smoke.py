@@ -360,7 +360,11 @@ def run():
         find_any(fa, en)
         capture("06-advanced-" + name)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        # Android may still be closing the Activity when input returns.
+        # The originating hub row remains visible at its preserved scroll position.
+        find(label)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("عیب‌یابی و نگهداری")
     reveal_setting("به‌روزرسانی برنامه")
     find("نسخه و به‌روزرسانی")
     capture("06-update-settings")
