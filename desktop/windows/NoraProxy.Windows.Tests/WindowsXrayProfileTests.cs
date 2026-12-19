@@ -9,6 +9,14 @@ internal static class WindowsXrayProfileTests
         const string host = "edge.example.invalid";
         var sample = $"vless://{id}@{host}:443?type=ws&security=tls&sni={host}&host={host}&path=%2Fnora#Private";
         var json = WindowsXrayProfile.BuildTun(sample);
+        var defaults = sample.Replace("#Private", "&headerType=none&allowInsecure=0&insecure=false&skip-cert-verify=0#Private");
+        Assert(WindowsXrayProfile.BuildTun(defaults) == json);
+        foreach (var option in new[] { "headerType=http", "allowInsecure=true", "insecure=1", "skip-cert-verify=true", "unknown=0" })
+        {
+            try { WindowsXrayProfile.BuildTun(sample.Replace("#Private", "&" + option)); }
+            catch (ArgumentException) { continue; }
+            throw new Exception("Unsafe or unsupported option accepted");
+        }
         var conf = JsonNode.Parse(json)!;
         static void Assert(bool ok) { if (!ok) throw new Exception("Profile assertion failed"); }
         Assert((string?)conf["inbounds"]![0]!["protocol"] == "tun");
