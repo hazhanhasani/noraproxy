@@ -64,7 +64,7 @@ internal object NoraImportCoordinator {
         when (val input = NoraImportRouter.classify(payload)) {
             is NoraImportPayload.Invalid -> message(input.reason)
             is NoraImportPayload.Panel -> activity.lifecycleScope.launch {
-                message("در حال دریافت کانفیگ‌های WireGuard پنل…")
+                message("در حال دریافت کانفیگ‌های WireGuard و AmneziaWG پنل…")
                 try {
                     val count = withContext(Dispatchers.IO) {
                         val records = fetchPanel(input.endpoint)

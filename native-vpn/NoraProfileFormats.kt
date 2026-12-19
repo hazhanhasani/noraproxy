@@ -54,8 +54,10 @@ internal object NoraProfileFormats {
             if (!item.isJsonObject) return@mapNotNull null
             val obj = item.asJsonObject
             fun field(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-            if (field("protocol") != "wireguard") return@mapNotNull null
+            val protocol = field("protocol")
+            if (protocol !in setOf("wireguard", "amneziawg")) return@mapNotNull null
             val config = field("config")?.replace("\r\n", "\n")?.trim() ?: return@mapNotNull null
+            if (protocol == "amneziawg" && TunnelProfiles.detect(config) != TunnelKind.AMNEZIA) return@mapNotNull null
             val title = field("remark")?.trim()?.takeIf { name ->
                 name.length in 1..60 && "://" !in name && name.none { it.isISOControl() || it.category == CharCategory.FORMAT }
             }

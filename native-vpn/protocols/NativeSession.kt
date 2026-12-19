@@ -230,7 +230,7 @@ internal class NoraTunnelService : VpnService() {
         while (true) {
             currentCoroutineContext().ensureActive()
             val engine: AndroidEngine = when (spec) {
-                is WireSpec -> WireEngine(this, spec)
+                is WireSpec -> if (spec.kind == TunnelKind.AMNEZIA) AwgEngine(this, spec) else WireEngine(this, spec)
                 is SshSpec -> SshEngine(this, spec)
                 is OpenSpec -> OpenEngine(openSession, spec, login)
             }

@@ -11,7 +11,8 @@ internal enum class TunnelKind(val label: String, val extension: String, val ava
     SSH("SSH", "txt"),
     // Keep the stored identity and offline parser while the Android transport is paused.
     OPENVPN("OpenVPN", "ovpn", available = false),
-    WIREGUARD("WireGuard", "conf");
+    WIREGUARD("WireGuard", "conf"),
+    AMNEZIA("AmneziaWG", "conf");
 
     companion object {
         // Filter display lines before building the history search index, not public release source.
@@ -33,6 +34,8 @@ internal sealed class TunnelSpec(val kind: TunnelKind, val text: String) {
 }
 
 internal object TunnelProfiles {
+    val awgFields = setOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4",
+        "i1", "i2", "i3", "i4", "i5")
     const val LIMIT = 65_536
     fun read(input: InputStream): String {
         val bytes = ByteArray(LIMIT + 1)
@@ -57,7 +60,9 @@ internal object TunnelProfiles {
             .firstOrNull { it.isNotEmpty() && !it.startsWith('#') && !it.startsWith(';') } ?: return null
         return when {
             first.startsWith("ssh://", true) -> TunnelKind.SSH
-            first.substringBefore('#').trim().equals("[interface]", true) -> TunnelKind.WIREGUARD
+            first.substringBefore('#').trim().equals("[interface]", true) ->
+                if (text.lineSequence().any { it.substringBefore('=').trim().lowercase() in awgFields })
+                    TunnelKind.AMNEZIA else TunnelKind.WIREGUARD
             "://" in first || first.startsWith("{") || first.startsWith("proxies:") -> null
             text.lineSequence().any { it.trim() == "client" || it.trim().matches(Regex("remote[ \t]+.+")) } ->
                 TunnelKind.OPENVPN
@@ -74,6 +79,7 @@ internal object TunnelProfiles {
             when (detect(text)) {
                 TunnelKind.SSH -> SshSpec.parse(text)
                 TunnelKind.WIREGUARD -> WireSpec.parse(text)
+                TunnelKind.AMNEZIA -> WireSpec.parse(text, true)
                 TunnelKind.OPENVPN -> OpenSpec.parse(text)
                 null -> throw ProfileError("نوع پروفایل شناخته نشد")
             }
@@ -153,8 +159,8 @@ internal class SshSpec private constructor(
     }
 }
 
-internal class WireSpec private constructor(text: String, val peerCount: Int, override val identity: String) :
-    TunnelSpec(TunnelKind.WIREGUARD, text) {
+internal class WireSpec private constructor(kind: TunnelKind, text: String, val peerCount: Int, override val identity: String) :
+    TunnelSpec(kind, text) {
     companion object {
         private fun key(raw: String) {
             val bytes = Base64.Default.decode(raw)
@@ -178,7 +184,7 @@ internal class WireSpec private constructor(text: String, val peerCount: Int, ov
             return masked.joinToString(".") + "/" + bits
         }
 
-        fun parse(text: String): WireSpec {
+        fun parse(text: String, amnezia: Boolean = false): WireSpec {
             val sections = mutableListOf<MutableMap<String, String>>()
             val publicKeys = mutableSetOf<String>()
             val routes = mutableSetOf<String>()
@@ -204,6 +210,7 @@ internal class WireSpec private constructor(text: String, val peerCount: Int, ov
                     "dns" -> checkProfile(values.all(::validHost), error)
                     "mtu" -> checkProfile(value.toInt() in 576..65535, error)
                     "listenport" -> checkProfile(value.toInt() in 0..65535, error)
+                    in TunnelProfiles.awgFields -> checkProfile(amnezia && value.length <= 2048, error)
                     else -> throw ProfileError(error)
                 } else when (name) {
                     "publickey" -> {
@@ -228,7 +235,7 @@ internal class WireSpec private constructor(text: String, val peerCount: Int, ov
             checkProfile(sections.size >= 2 && sections.first().keys.containsAll(listOf("address", "privatekey")) &&
                 sections.drop(1).all { it.keys.containsAll(listOf("publickey", "endpoint", "allowedips")) },
                 "آدرس و کلید رابط و کلید، مقصد و مسیر هر همتا لازم است")
-            return WireSpec(text, sections.size - 1, sections.joinToString("\n") { it.toSortedMap().toString() })
+            return WireSpec(if (amnezia) TunnelKind.AMNEZIA else TunnelKind.WIREGUARD, text, sections.size - 1, sections.joinToString("\n") { it.toSortedMap().toString() })
         }
     }
 }

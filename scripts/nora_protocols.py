@@ -4,23 +4,34 @@ import shutil
 
 
 def stage_protocols(root: Path, src: Path, gradle: Path, replace):
+    if __package__:
+        from .stage_awg import stage
+    else:
+        from stage_awg import stage
+    stage(src)
     package = src / "java/com/v2ray/ang"
     target = package / "ui/main"
     for source in sorted((root / "native-vpn/protocols").glob("*.kt")):
         shutil.copyfile(source, target / source.name)
     shutil.copytree(root / "native-vpn/licenses", src / "assets/licenses", dirs_exist_ok=True)
     with (gradle.parent / "proguard-rules.pro").open("a", encoding="utf-8") as rules:
+        rules.write("\n-keep class org.amnezia.awg.GoBackend { *; }\n")
         rules.write("\n-keep class com.v2ray.ang.ui.main.OpenCore { *; }\n")
     with gradle.open("a", encoding="utf-8") as stream:
         stream.write("""
 dependencies {
+    compileOnly("com.google.code.findbugs:jsr305:3.0.2")
     implementation("com.wireguard.android:tunnel:1.0.20260102")
     implementation("com.github.mwiede:jsch:2.28.9")
 }
 """)
 
     manifest = src / "AndroidManifest.xml"
-    replace(manifest, "    </application>", """        <service android:name=".ui.main.NoraTunnelService"
+    replace(manifest, "    </application>", """        <service android:name="org.amnezia.awg.backend.GoBackend$VpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false">
+            <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+        </service>
+        <service android:name=".ui.main.NoraTunnelService"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:exported="false" android:foregroundServiceType="specialUse">
             <intent-filter><action android:name="android.net.VpnService" /></intent-filter>

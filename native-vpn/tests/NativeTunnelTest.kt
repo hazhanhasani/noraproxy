@@ -27,6 +27,13 @@ class NativeTunnelTest {
             assertNull(Recovery.delayMs(error, 10, false, true))
     }
 
+    @Test fun awgUsesAnIndependentEngineAndNeverDowngradesUnknownFields() {
+        val awg = wire.replace("[Interface]", "[Interface]\nJc = 4\nJmin = 40\nJmax = 80")
+        assertEquals(TunnelKind.AMNEZIA, TunnelProfiles.parse(awg).kind)
+        assertEquals(TunnelKind.WIREGUARD, TunnelProfiles.parse(wire).kind)
+        assertThrows(ProfileError::class.java) { TunnelProfiles.parse(awg + "\nPostUp = forbidden") }
+    }
+
     private fun random() = Base64.Default.encode(ByteArray(32).apply { SecureRandom().nextBytes(this) })
     private val wire = """
         [Interface]
