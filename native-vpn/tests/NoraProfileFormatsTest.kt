@@ -27,6 +27,19 @@ class NoraProfileFormatsTest {
 
     private val vless = """{"type":"vless","tag":"Test 1","server":"node.example.org","server_port":443,"uuid":"abc","tls":{"enabled":true,"server_name":"s.example.org"},"transport":{"type":"ws","path":"/path?a=2&b=3","headers":{"Host":"ws.example.org"}}}"""
 
+    @Test fun encodedProviderUsesSameValidationOnPasteAndRefresh() {
+        fun wrap(value: String) = Base64.UrlSafe.encode(value.encodeToByteArray()).trimEnd('=')
+        val provider = """{"outbounds":[$vless]}"""
+        val expected = requireNotNull(NoraProfileFormats.convert(provider))
+        val encoded = wrap("\uFEFF" + provider)
+        assertEquals(expected, (NoraImportRouter.classify(encoded) as NoraImportPayload.Raw).text)
+        assertEquals(expected, NoraProfileFormats.subscriptionBody(encoded))
+        assertNull(NoraProfileFormats.subscriptionBody(wrap("""{"dns":{},"outbounds":[$vless]}""")))
+        val original = wrap("""{"outbounds":[{"protocol":"vless"}]}""")
+        assertEquals(original, NoraProfileFormats.subscriptionBody(original))
+        assertTrue(NoraImportRouter.classify(wrap(encoded)) is NoraImportPayload.Invalid)
+    }
+
     @Test fun singBoxTransportRetainsSpecialCharacters() {
         val body = """{"outbounds":[$vless]}"""
         val uri = URI(requireNotNull(NoraProfileFormats.convert(body)))

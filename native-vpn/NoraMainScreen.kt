@@ -488,11 +488,12 @@ fun MainScreen(
         mutableStateOf<List<NoraNode>?>(null)
     }
     LaunchedEffect(
-        refreshTick, appState.selectedGroupId, networkTransport,
+        refreshTick, appState.selectedGroupId, networkTransport, syncingGroups, refreshedRoutes,
         networkAwareOptimization, smartMode, routeHealthRevision, selectionGoal
     ) {
         val groupId = appState.selectedGroupId
         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
+        if (syncingGroups) return@LaunchedEffect
         routeSnapshot = withContext(Dispatchers.IO) {
             val base = NoraRouteSelector.load(groupId)
             val sorted = if (smartMode) routeHealthHistory.rank(
@@ -942,7 +943,7 @@ fun MainScreen(
     }
     val canChooseRoute = !tunnel.active && !syncingGroups && !powerPending && !groupSwitchBusy &&
         !groupBusy && !sessionClock.isSwitching && !adShowing && !loading
-    fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false) {
+    fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
         if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
@@ -974,7 +975,11 @@ fun MainScreen(
             tunnelControls.selection = null
             selectActualServer(route.guid)
             tab = NoraTab.Home
+            return true
         }
+        Toast.makeText(context, "انتخاب ثبت نشد. پس از آماده شدن فهرست دوباره تلاش کنید",
+            Toast.LENGTH_SHORT).show()
+        return false
     }
     val brand = remember(context) {
         context.getSharedPreferences("nora_brand", android.content.Context.MODE_PRIVATE)
@@ -1004,16 +1009,30 @@ fun MainScreen(
                     try {
                         // A foreground refresh may replace server GUIDs. Wait briefly, then
                         // re-read the real profile index rather than starting a cached row.
-                        withTimeoutOrNull(1_500L) { NoraForegroundSubscriptions.running.first { !it } }
+                        val ready = withTimeoutOrNull(1_500L) {
+                            NoraForegroundSubscriptions.running.first { !it }
+                        }
+                        if (ready == null) {
+                            Toast.makeText(context, "اشتراک در حال به‌روزرسانی است. پس از پایان دوباره وصل شوید",
+                                Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
                         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                         val routes = withContext(Dispatchers.IO) {
-                            val base = NoraRouteSelector.load(groupId, launchableOnly = true)
+                            val base = NoraForegroundSubscriptions.mutateProfiles {
+                                NoraRouteSelector.load(groupId, launchableOnly = true)
+                            }
                             if (smartMode) routeHealthHistory.rank(
                                 groupId, effectiveTransport, base, System.currentTimeMillis(), selectionGoal
                             ) else NoraRouteSelector.rank(base)
                         }
                         val latest = mainViewModel.uiState.value
                         if (latest.isRunning || latest.selectedGroupId != groupId) return@launch
+                        if (NoraForegroundSubscriptions.running.value) {
+                            Toast.makeText(context, "پس از پایان به‌روزرسانی اشتراک دوباره وصل شوید",
+                                Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
                         val route = (if (smartMode)
                             NoraRouteSelector.forConnectionInOrder(routes, country, pinnedGuid)
                         else NoraRouteSelector.forConnection(routes, country, pinnedGuid))
@@ -1183,8 +1202,9 @@ fun MainScreen(
                     canChoose = canChooseRoute,
                     onDismiss = { countryServerPicker = null },
                     onChoose = { route ->
-                        chooseRoute(route, countryCode, manualServer = true)
-                        countryServerPicker = null
+                        if (chooseRoute(route, countryCode, manualServer = true)) {
+                            countryServerPicker = null
+                        }
                     }
                 )
             }
