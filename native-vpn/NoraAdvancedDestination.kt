@@ -79,6 +79,7 @@ internal fun NoraAdvancedDestination(
     showOverview: Boolean = true,
     contentWindowInsets: WindowInsets,
     topBar: @Composable () -> Unit,
+    floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -114,6 +115,7 @@ internal fun NoraAdvancedDestination(
                 }
             }
         },
+        floatingActionButton = floatingActionButton,
         content = content,
     )
 }
