@@ -43,6 +43,12 @@ internal static class InstalledClient
         if (!File.Exists(path)) throw new TunnelError("برنامه رسمی " + Path.GetFileName(path) + " نصب نیست.", "runtime_unavailable");
         if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
             throw new TunnelError("برای مدیریت تونل نصب‌شده دسترسی مدیر ویندوز لازم است.", "vpn_permission_denied");
+        VerifySignature(path);
+        return path;
+    }
+
+    internal static void VerifySignature(string path)
+    {
         var file = new TrustFile { Size = (uint)Marshal.SizeOf<TrustFile>(), Path = path };
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
         try
@@ -58,7 +64,6 @@ internal static class InstalledClient
             Marshal.DestroyStructure<TrustFile>(ptr);
             Marshal.FreeHGlobal(ptr);
         }
-        return path;
     }
 
     internal static ProcessStartInfo Command(string path, params string[] arguments)

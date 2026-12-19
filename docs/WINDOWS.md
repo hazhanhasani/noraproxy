@@ -4,7 +4,7 @@
 
 The native WPF x64 preview handles three connection families. Production signing and Android releases are separate.
 
-- **Xray** supports the validated subset of VLESS, VMess, Trojan and Shadowsocks. Install the matching x64 tunnel component separately. The desktop asks for UAC consent for the protected broker. The broker checks the helper and Wintun digests. Connection requires adapter ownership, IPv4 and IPv6 routes, expected resolvers and a successful DNS-over-HTTPS A query for example.com via Cloudflare on the tunnel. A blocked probe or missing IPv6 can prevent confirmation. For stop confirmation, Nora checks that the tunnel adapter is no longer active and compares Windows' IPv4/IPv6 default routes and ordered per-adapter resolvers against the pre-start snapshot. A concurrent network change can make the result unconfirmed; Nora warns rather than asserting restoration or changing another application's routes. This is not a DNS-leak test. Select the compatible filter for links the parser can handle. The filter cannot verify local prerequisites.
+- **Xray** supports the validated subset of VLESS, VMess, Trojan and Shadowsocks. Choose the combined x64 installer. The per-user desktop alone has no tunnel runtime. The desktop asks for UAC consent for the protected broker. The broker checks the helper and Wintun digests. Connection requires adapter ownership, IPv4 and IPv6 routes, expected resolvers and a successful DNS-over-HTTPS A query for example.com via Cloudflare on the tunnel. A blocked probe or missing IPv6 can prevent confirmation. For stop confirmation, Nora checks that the tunnel adapter is no longer active and compares Windows' IPv4/IPv6 default routes and ordered per-adapter resolvers against the pre-start snapshot. A concurrent network change can make the result unconfirmed; Nora warns rather than asserting restoration or changing another application's routes. This is not a DNS-leak test. Select the compatible filter for links the parser can handle. The filter cannot verify local prerequisites.
 - **SSH VPN (experimental)** requires the matching combined desktop and broker. A pinned SSH transport starts before the dual-stack TUN. The broker receives only the local SOCKS port. TCP uses this SSH transport and the DNS resolver uses TCP through it. Other UDP is blocked. A working SSH handshake alone is insufficient to mark the VPN connected. Validate on a disposable Windows machine before relying on it.
 - **WireGuard:** uses the official WireGuard for Windows manager and wg.exe under %ProgramFiles%\\WireGuard. A temporary configuration is handed to the manager's protected configuration directory for DPAPI conversion, then a tunnel service is installed and peer handshakes are monitored. Administrative rights are required.
 
@@ -21,6 +21,10 @@ The native WPF x64 preview handles three connection families. Production signing
 - WireGuard multi-peer validation, official-manager handoff, protected configuration conversion, service lifecycle management and handshake-based health checks.
 - No fake connected state: the app reports success only after protocol-specific runtime evidence is observed.
 - Windows x64 portable ZIP and per-user Inno Setup installer artifacts. The installer itself is unsigned and is not an Android OTA release.
+
+## Installer choices
+
+The main Windows job tests two setups. The per-user setup is for desktop-only updates. The combined NoraProxy-Xray-Setup preview includes the protected broker, tested helper, Wintun and desktop. It is a fresh install and requires administrator consent. Disconnect and remove a previous combined installation before replacing it. The combined client checks for releases but does not install a per-user update over its protected directory. Public publication requires publisher verification on both setups, the desktop and broker.
 
 ## Required software and privileges
 

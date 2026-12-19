@@ -9,8 +9,13 @@
   #error OutputPath is required
 #endif
 #ifdef DesktopSource
-  #define ReviewName "NoraProxy with Xray (Review)"
-  #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
+  #ifdef PreviewBundle
+    #define ReviewName "NoraProxy with Xray (Preview)"
+    #define ReviewFile "NoraProxy-Xray-Setup-0.2.2-win-x64"
+  #else
+    #define ReviewName "NoraProxy with Xray (Review)"
+    #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
+  #endif
 #else
   #define ReviewName "NoraProxy Tunnel Runtime (Review)"
   #define ReviewFile "NoraProxy-TunnelRuntime-Review-win-x64"
@@ -46,7 +51,7 @@ Source: "{#RuntimeSource}\notices\*"; DestDir: "{app}\notices"; Flags: ignorever
 #ifdef DesktopSource
 Source: "{#DesktopSource}\*"; DestDir: "{commonpf64}\NoraProxy\Desktop"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{commonprograms}\NoraProxy with Xray (Review)"; Filename: "{commonpf64}\NoraProxy\Desktop\NoraProxy.exe"; WorkingDir: "{commonpf64}\NoraProxy\Desktop"
+Name: "{commonprograms}\{#ReviewName}"; Filename: "{commonpf64}\NoraProxy\Desktop\NoraProxy.exe"; WorkingDir: "{commonpf64}\NoraProxy\Desktop"
 #endif
 [UninstallDelete]
 Type: dirifempty; Name: "{commonpf64}\NoraProxy"

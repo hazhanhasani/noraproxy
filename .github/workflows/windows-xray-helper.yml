@@ -1,8 +1,9 @@
 name: Validate Nora Windows Xray helper
 
 on:
+  workflow_call:
   push:
-    branches: [main, feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
+    branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
     paths:
       - 'desktop/windows/xray-helper/**'
       - 'desktop/windows/NoraProxy.Windows/**'
@@ -29,7 +30,7 @@ permissions:
 jobs:
   helper:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,12 +168,12 @@ jobs:
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
             -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
       - name: Install and validate the combined x64 desktop and protected Xray review package
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && contains(fromJSON('["refs/heads/main","refs/heads/feat/nora-cross-platform-integration"]'), github.ref))
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/nora-cross-platform-integration'
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray') -CombinedDesktop
       - name: Retain unsigned combined setup only as short-lived integration test output
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && contains(fromJSON('["refs/heads/main","refs/heads/feat/nora-cross-platform-integration"]'), github.ref))
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/nora-cross-platform-integration'
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Xray-Combined-Review-win-x64
@@ -186,3 +187,18 @@ jobs:
           path: ${{ runner.temp }}/nora-xray-stage/runtime-build.sha256
           if-no-files-found: error
           retention-days: 7
+
+      - name: Stage only the integration-tested runtime for the same run
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'nora-xray-stage'
+          Copy-Item "$env:RUNNER_TEMP/nora-xray-broker-build/NoraProxy.TunnelBroker.exe" $stage
+          if (!(Test-Path "$stage/notices/Wintun.txt")) { throw 'Required license missing.' }
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: verified-x64-runtime
+          path: ${{ runner.temp }}/nora-xray-stage/
+          if-no-files-found: error
+          retention-days: 1

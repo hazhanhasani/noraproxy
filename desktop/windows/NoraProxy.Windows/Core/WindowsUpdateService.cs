@@ -23,6 +23,10 @@ public sealed record WindowsUpdate(Version Version, string FileName, Uri Install
 
 public sealed class WindowsUpdateService : IDisposable
 {
+    private (WindowsUpdate Update, string Digest)? verified;
+    internal static bool IsCombined => string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NoraProxy", "Desktop"),
+        StringComparison.OrdinalIgnoreCase);
     public static readonly Version CurrentVersion = InstalledVersion();
 
     private static Version InstalledVersion()
@@ -144,6 +148,7 @@ public sealed class WindowsUpdateService : IDisposable
         if (await HasVerifiedCacheAsync(finalPath, expected, ct))
         {
             progress?.Report(100);
+            verified = (update, expected);
             return finalPath;
         }
         var tempPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -188,6 +193,7 @@ public sealed class WindowsUpdateService : IDisposable
             }
             File.Move(tempPath, finalPath, overwrite: true);
             progress?.Report(100);
+            verified = (update, expected);
             return finalPath;
         }
         finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
@@ -218,15 +224,22 @@ public sealed class WindowsUpdateService : IDisposable
     }
 
     /// <summary>Called only from the Install button after a user's confirmation.</summary>
-    public static void OpenInstaller(string verifiedPath, WindowsUpdate update)
+    public async Task OpenInstallerAsync(string verifiedPath, WindowsUpdate update, CancellationToken ct)
     {
         var directory = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "updates");
-        if (!IsOfficialDownload(update)
+        if (IsCombined || verified is not { } receipt || receipt.Update != update || !IsOfficialDownload(update)
             || !string.Equals(Path.GetFullPath(verifiedPath),
                 Path.Combine(directory, update.FileName), StringComparison.OrdinalIgnoreCase)
             || !File.Exists(verifiedPath))
             throw new InvalidDataException("The verified installer is unavailable.");
+        // Keep the same file locked against replacement until Windows starts setup.
+        using var input = File.Open(verifiedPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (input.Length is <= 0 or > MaxInstallerBytes ||
+            !MatchesChecksum(receipt.Digest, Convert.ToHexString(await SHA256.HashDataAsync(input, ct))))
+            throw new InvalidDataException("Installer changed after verification.");
+        await Task.Run(() => InstalledClient.VerifySignature(verifiedPath), ct);
+        ct.ThrowIfCancellationRequested();
         if (Process.Start(new ProcessStartInfo(verifiedPath) { UseShellExecute = true }) is null)
             throw new InvalidOperationException("Windows did not start the installer.");
     }

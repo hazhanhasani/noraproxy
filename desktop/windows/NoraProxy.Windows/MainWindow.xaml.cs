@@ -397,6 +397,13 @@ public partial class MainWindow : Window
                 _verifiedInstaller = null;
                 _automaticDownloadAttempts = 0;
             }
+            if (WindowsUpdateService.IsCombined && selected is not null)
+            {
+                _availableUpdate = null;
+                _verifiedInstaller = null;
+                UpdateStatus.Text = $"نسخهٔ {selected.Version} منتشر شده است. بستهٔ Xray را از بخش Releases گیت‌هاب نورا بگیرید. ابتدا اتصال را قطع و نسخهٔ یکپارچهٔ قبلی را حذف کنید.";
+                return;
+            }
             _availableUpdate = selected;
             if (selected is null)
                 UpdateStatus.Text = "نسخه ویندوز شما به‌روز است.";
@@ -457,7 +464,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_updateBusy || _availableUpdate is null || _verifiedInstaller is null || !CanChangeProfile()) return;
         var answer = MessageBox.Show(this,
@@ -469,13 +476,18 @@ public partial class MainWindow : Window
         if (answer != MessageBoxResult.Yes) return;
         try
         {
-            WindowsUpdateService.OpenInstaller(_verifiedInstaller, _availableUpdate);
+            SetUpdateBusy(true);
+            ConnectButton.IsEnabled = false;
+            await _updates.OpenInstallerAsync(_verifiedInstaller, _availableUpdate, _updateCancellation.Token);
             // Windows must close the old executable before Inno Setup replaces it.
             Application.Current.Shutdown();
         }
         catch (Exception)
         {
-            UpdateStatus.Text = "اجرای نصب‌کننده ناموفق بود. فایل اجرایی را بررسی کنید.";
+            _verifiedInstaller = null;
+            SetUpdateBusy(false);
+            ConnectButton.IsEnabled = true;
+            UpdateStatus.Text = "تأیید فایل، امضای دیجیتال یا اجرای نصب‌کننده ناموفق بود.";
         }
     }
 
