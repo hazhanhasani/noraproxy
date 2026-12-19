@@ -13,6 +13,7 @@ public partial class MainWindow
     private SubscriptionEntry? _selected;
     private CancellationTokenSource? _session;
     private bool _closeAfterStop;
+    private SubscriptionEntry? _pendingDestination;
 
     private void Present(string state, string detail)
     {
@@ -58,7 +59,19 @@ public partial class MainWindow
 
     private void Choose_Click(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: SubscriptionEntry { CanTunnel: true } entry } || !CanChangeProfile()) return;
+        if (sender is not Button { Tag: SubscriptionEntry { CanTunnel: true } entry } || _closeAfterStop) return;
+        if (_session is { } current)
+        {
+            if (current.IsCancellationRequested || entry.Id == _selected?.Id) { ShowPage(HomePage); return; }
+            // Ask before stopping the working tunnel. The modal dialog can pump dispatcher events.
+            if (!ConfirmConnection(entry, true) || _session != current || current.IsCancellationRequested ||
+                _closeAfterStop || !Entries.Contains(entry)) return;
+            _pendingDestination = entry;
+            ShowPage(HomePage);
+            Present("در حال تعویض", entry.DisplayName);
+            current.Cancel();
+            return;
+        }
         RememberLocation(entry);
         SelectProfile(entry);
         ShowPage(HomePage);
@@ -68,6 +81,7 @@ public partial class MainWindow
     {
         ConnectButton.Content = _session is not null ? TunnelState.Text switch {
             "در حال اتصال" or "بازیابی اتصال" => "لغو اتصال",
+            "در حال تعویض" => "لغو تعویض",
             "در حال قطع" => "در حال قطع",
             _ => "قطع اتصال"
         } : _selected is not null ? "اتصال" :
@@ -86,22 +100,36 @@ public partial class MainWindow
     private void StopTunnel()
     {
         if (_session == null) return;
+        _pendingDestination = null;
         ConnectButton.IsEnabled = false;
         Present("در حال قطع", "در انتظار توقف موتور اتصال");
         _session.Cancel();
     }
 
-    private async void Toggle_Click(object sender, RoutedEventArgs args)
+    private void Toggle_Click(object sender, RoutedEventArgs args)
     {
         if (_session != null) { StopTunnel(); return; }
         if (_selected is not { CanTunnel: true } entry) return;
+        if (ConfirmConnection(entry, false) && !_closeAfterStop && _session == null && _selected == entry &&
+            Entries.Contains(entry)) StartConnection(entry);
+    }
+
+    private bool ConfirmConnection(SubscriptionEntry entry, bool switching)
+    {
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
             "wireguard" => "یک سرویس موقت WireGuard نصب می‌شود و مسیرها و DNS سیستم ممکن است تغییر کنند.",
             _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
-        if (warning == null || MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
-            MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        if (warning == null) return false;
+        if (switching) warning = $"برای اتصال به {entry.DisplayName}، اتصال قبلی قطع می‌شود. در این فاصله ممکن است ترافیک خارج از تونل عبور کند.\n" + warning;
+        return MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
+            MessageBoxImage.Warning) == MessageBoxResult.OK;
+    }
+
+    private async void StartConnection(SubscriptionEntry entry)
+    {
+        bool stopped = false;
         using var session = new CancellationTokenSource();
         _session = session;
         Present("در حال اتصال", entry.DisplayName);
@@ -109,17 +137,32 @@ public partial class MainWindow
         {
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
                 Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token));
+            stopped = true;
             Present("خاموش", "اتصال قطع شد.");
         }
         catch (TunnelError error) { TrackWindowsError(error.Code); Present("نیاز به بررسی", error.Message); }
-        catch (Exception) when (session.IsCancellationRequested) { Present("خاموش", "اتصال قطع شد."); }
+        catch (OperationCanceledException) when (session.IsCancellationRequested) { stopped = true; Present("خاموش", "اتصال قطع شد."); }
         catch (Exception) { TrackWindowsError("native_start_failed"); Present("خطای اتصال", "دسترسی، تنظیمات، نصب موتور و وضعیت شبکه را بررسی کنید."); }
         finally
         {
+            var next = _pendingDestination;
+            _pendingDestination = null;
             _session = null;
             ConnectButton.IsEnabled = true;
             RefreshHomeAction();
             if (_closeAfterStop) Close();
+            else if (stopped && next != null)
+            {
+                // RunAsync has released session.lock and disposed the engine. A subscription
+                // refresh could have replaced the requested entry during shutdown.
+                if (Entries.Contains(next) && next.CanTunnel)
+                {
+                    RememberLocation(next);
+                    SelectProfile(next);
+                    StartConnection(next);
+                }
+                else Present("نیاز به بررسی", "فهرست تغییر کرد. لوکیشن را دوباره انتخاب کنید.");
+            }
         }
     }
 

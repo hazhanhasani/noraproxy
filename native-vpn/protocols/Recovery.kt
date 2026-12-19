@@ -105,8 +105,12 @@ internal class ConfirmationWindow(start: Long) {
 }
 
 internal object Recovery {
-    fun delayMs(reason: Failure, attempts: Int, stopping: Boolean): Long? =
-        if (stopping || !reason.retry || attempts !in 0..3) null else 1500L shl attempts
+    fun delayMs(reason: Failure, attempts: Int, stopping: Boolean, wasOnline: Boolean = false): Long? {
+        if (stopping || !reason.retry || attempts < 0) return null
+        // Initial setup remains bounded. Only recover a previously confirmed session.
+        if (!wasOnline && attempts > 3) return null
+        return (1500L shl attempts.coerceAtMost(6)).coerceAtMost(60_000L)
+    }
 
     fun wireSignal(handshakes: List<Long>, expected: Int, now: Long): Signal = when {
         expected < 1 || handshakes.size != expected || handshakes.any { it <= 0L } -> Signal.WAITING

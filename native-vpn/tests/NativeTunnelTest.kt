@@ -18,6 +18,15 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 
 class NativeTunnelTest {
+    @Test fun onlyConfirmedSessionsRecoverBeyondInitialBudget() {
+        assertNull(Recovery.delayMs(Failure.NETWORK, 4, false))
+        assertEquals(24_000L, Recovery.delayMs(Failure.NETWORK, 4, false, true))
+        assertEquals(60_000L, Recovery.delayMs(Failure.LOST, 99, false, true))
+        assertNull(Recovery.delayMs(Failure.NETWORK, 99, true, true))
+        for (error in listOf(Failure.AUTH, Failure.HOST, Failure.STOP, Failure.PERMISSION))
+            assertNull(Recovery.delayMs(error, 10, false, true))
+    }
+
     private fun random() = Base64.Default.encode(ByteArray(32).apply { SecureRandom().nextBytes(this) })
     private val wire = """
         [Interface]

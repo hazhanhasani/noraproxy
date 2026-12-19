@@ -940,10 +940,17 @@ fun MainScreen(
             displayedRoute?.protocol.orEmpty(), hideWidgetName
         )
     }
-    val canChooseRoute = !tunnel.active && !syncingGroups && !powerPending && !groupSwitchBusy &&
-        !groupBusy && !sessionClock.isSwitching && !adShowing && !loading
-    fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false) {
-        if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
+    val routeBlock = when {
+        tunnel.active -> "برای انتخاب مسیر Xray، ابتدا تونل فعلی را متوقف کنید."
+        syncingGroups -> "اشتراک‌ها در حال به‌روزرسانی‌اند. پس از پایان، لوکیشن را انتخاب کنید."
+        groupSwitchBusy || groupBusy || loading -> "فهرست سرورها در حال آماده‌سازی است."
+        powerPending || sessionClock.isSwitching || adShowing -> "عملیات اتصال در جریان است. کمی صبر کنید."
+        else -> null
+    }
+    val canChooseRoute = routeBlock == null
+    fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
+        if (route != null && route in launchableRoutes && canChooseRoute &&
+            !NoraForegroundSubscriptions.running.value && !NativeSession.state.value.active &&
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
@@ -974,7 +981,10 @@ fun MainScreen(
             tunnelControls.selection = null
             selectActualServer(route.guid)
             tab = NoraTab.Home
+            return true
         }
+        Toast.makeText(context, routeBlock ?: "انتخاب ثبت نشد. فهرست را بررسی و دوباره تلاش کنید.", Toast.LENGTH_SHORT).show()
+        return false
     }
     val brand = remember(context) {
         context.getSharedPreferences("nora_brand", android.content.Context.MODE_PRIVATE)
@@ -1180,11 +1190,10 @@ fun MainScreen(
                 NoraCountryServersDialog(
                     options = routesByCountry[countryCode].orEmpty(),
                     selectedGuid = pinnedRouteGuid ?: appState.selectedGuid,
-                    canChoose = canChooseRoute,
+                    blockedReason = routeBlock,
                     onDismiss = { countryServerPicker = null },
                     onChoose = { route ->
-                        chooseRoute(route, countryCode, manualServer = true)
-                        countryServerPicker = null
+                        if (chooseRoute(route, countryCode, manualServer = true)) countryServerPicker = null
                     }
                 )
             }
@@ -1307,6 +1316,7 @@ fun MainScreen(
                         NoraTab.Home -> Unit
                         NoraTab.Locations -> {
                             item {
+                                if (routeBlock != null) Text(routeBlock, color = light)
                                 NoraSearch(locationQuery, "کشور، پرچم، پروتکل یا نام سرور") { locationQuery = it }
                                 Spacer(Modifier.height(10.dp))
                                 NoraSegments(NoraLocationTab.entries, locationTab, { it.label }) {
@@ -2457,7 +2467,40 @@ private fun NoraHomeContent(
                 NoraActionRow(R.drawable.ic_about_24dp, alert.title, alert.message,
                     onOpenSubscription, alertColor, Modifier.clip(corner).background(alertColor.copy(alpha = .10f)))
             }
+            if (connected && !phase.isBusy) NoraBatterySuggestion()
             NoraPromotionsStrip()
+        }
+    }
+}
+
+@Composable
+private fun NoraBatterySuggestion() {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("nora_background", android.content.Context.MODE_PRIVATE)
+    }
+    var visible by remember(context) {
+        mutableStateOf(!prefs.getBoolean("seen", false) && android.os.Build.VERSION.SDK_INT >= 23 &&
+            context.getSystemService(android.os.PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == false)
+    }
+    if (!visible) return
+    fun dismiss() {
+        visible = false
+        prefs.edit().putBoolean("seen", true).apply()
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(surface).padding(14.dp)) {
+        Text("اگر اتصال هنگام قفل گوشی قطع می‌شود، از فهرست همهٔ برنامه‌ها NoraProxy را انتخاب و بهینه‌سازی باتری را غیرفعال کنید. این کار ممکن است مصرف باتری را بیشتر کند.", color = light)
+        Row {
+            TextButton(onClick = {
+                dismiss()
+                runCatching {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    Toast.makeText(context, "از تنظیمات گوشی، بخش باتری نورا را باز کنید.", Toast.LENGTH_LONG).show()
+                }
+            }) { Text("تنظیمات باتری") }
+            TextButton(onClick = { dismiss() }) { Text("رد کردن") }
         }
     }
 }
@@ -3160,7 +3203,7 @@ private fun NoraDiagnosticsDialog(
 private fun NoraCountryServersDialog(
     options: List<NoraNode>,
     selectedGuid: String?,
-    canChoose: Boolean,
+    blockedReason: String?,
     onDismiss: () -> Unit,
     onChoose: (NoraNode) -> Unit
 ) {
@@ -3170,7 +3213,9 @@ private fun NoraCountryServersDialog(
         title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن") },
         text = {
             val recommended = options.firstOrNull()
-            if (recommended == null) {
+            if (blockedReason != null) {
+                Text(blockedReason)
+            } else if (recommended == null) {
                 Text("فهرست تغییر کرده است؛ دوباره لوکیشن را انتخاب کنید.")
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp),
@@ -3181,7 +3226,7 @@ private fun NoraCountryServersDialog(
                             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) noraTone(0xFF202C47, 0xFFDEE7FB) else surface2)
-                                .selectable(selected = selected, enabled = canChoose,
+                                .selectable(selected = selected, enabled = true,
                                     role = Role.RadioButton, onClick = { onChoose(route) })
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
