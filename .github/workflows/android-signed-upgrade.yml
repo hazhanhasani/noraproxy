@@ -98,6 +98,11 @@ jobs:
           curl --retry 3 --fail --location --max-time 120 \
             "https://github.com/hazhanhasani/noraproxy/releases/download/$previous/NoraLite-${previous#v}-x86_64.apk" -o previous.apk
           printf '%s  previous.apk\n' "$sha" | sha256sum --check
+          if [[ "${{ steps.source.outputs.publish_proof }}" == true ]]; then
+            curl --retry 3 --fail --location --max-time 120 \
+              https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.2/NoraLite-0.3.2-x86_64.apk -o stable.apk
+            echo '94b545f27a4300b570c98c8e6e03e95c905f367c80acaaaa7d4be800f42d47f8  stable.apk' | sha256sum --check
+          fi
           (cd candidate && sha256sum --check ./*.apk.sha256)
       - name: Install disposable local peer test tools
         if: steps.source.outputs.verify_pause == 'true'
@@ -166,6 +171,15 @@ jobs:
             python3 -u scripts/nora_signed_pause_ui.py seed
           fi
           first=$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")
+          # Seed archived records on 0.3.1, then test the actual public upgrade path.
+          if [[ "$PUBLISH_PROOF" == true ]]; then
+            adb install --no-incremental -r stable.apk
+            old=$(inspect_package)
+            test "$old" -eq 4000252
+            test "$first" = "$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")"
+            launch_app
+            python3 -u scripts/nora_signed_pause_ui.py verify
+          fi
           for apk in candidate/NoraProxy-*.apk candidate/NoraLite-*-x86_64.apk; do
             adb install --no-incremental -r "$apk"
             now=$(inspect_package)

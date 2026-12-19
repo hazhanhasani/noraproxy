@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-BASE = {"tag": "v0.3.1", "sha256": "edc3fbbe896a06e337cf6d878a0cad9c69a73055f9c1a274f2f44fcd0cf7ca0a"}
+BASE = {"tag": "v0.3.2", "sha256": "94b545f27a4300b570c98c8e6e03e95c905f367c80acaaaa7d4be800f42d47f8"}
 CHECKS = (
     "previous-public-signed-to-release-in-place",
     "both-signed-candidates-reject-dormant-import",

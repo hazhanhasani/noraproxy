@@ -486,8 +486,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 251')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.2"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 252')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.3"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -941,7 +941,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.1 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.3 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
