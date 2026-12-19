@@ -51,7 +51,7 @@ public partial class MainWindow
 
         Present("خاموش", profile?.Kind switch {
             "ssh" => "VPN با SSH · نیازمند بستهٔ ترکیبی نورا و مجوز ویندوز",
-            "wireguard" => "نیازمند WireGuard رسمی ویندوز، سرویس مدیر و دسترسی مدیر",
+            "wireguard" => "موتور داخلی آزمایشی در حریم خصوصی یا برنامهٔ رسمی WireGuard",
             _ when profile?.CanUseXray == true => "Xray · تونل ویندوز با تأیید مسیر و ترافیک",
             _ => "پروفایل انتخاب کنید."
         });
@@ -119,10 +119,20 @@ public partial class MainWindow
     {
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
+            "wireguard" when EmbeddedWire.IsChecked == true => "موتور داخلی WireGuard از تونل نورا و DNS کلادفلر به‌جای DNS فایل استفاده می‌کند. مسیرهای IPv4 و IPv6 به تونل هدایت می‌شوند. در پروفایل‌های فقط IPv4، ترافیک IPv6 ممکن است در دسترس نباشد. برای تأیید مسیر، example.com از طریق تونل بررسی می‌شود.",
             "wireguard" => "یک سرویس موقت WireGuard نصب می‌شود و مسیرها و DNS سیستم ممکن است تغییر کنند.",
             _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
         if (warning == null) return false;
+        if (entry.Kind == "wireguard" && EmbeddedWire.IsChecked == true)
+        {
+            try { _ = RequestFor(entry); }
+            catch (ArgumentException)
+            {
+                MessageBox.Show(this, "فایل با حالت داخلی سازگار نیست. مسیرهای مجاز، تعداد همتاها و MTU را بررسی کنید.");
+                return false;
+            }
+        }
         if (entry.CanUseXray)
         {
             try { _ = RequestFor(entry); }
@@ -141,7 +151,8 @@ public partial class MainWindow
 
     private string? RequestFor(SubscriptionEntry entry) => entry.CanUseXray
         ? WindowsXrayProfile.LocalRequest(entry.Value, GuardTraffic.IsChecked == true, DirectSites.Text, DirectPrograms.Text)
-        : null;
+        : entry.Kind == "wireguard" && EmbeddedWire.IsChecked == true
+            ? WindowsXrayProfile.WireRequest(entry.Value, GuardTraffic.IsChecked == true) : null;
 
     private async void StartConnection(SubscriptionEntry entry)
     {

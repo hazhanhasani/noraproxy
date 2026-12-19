@@ -75,8 +75,64 @@ internal static partial class WindowsXrayProfile
         return config.ToJsonString();
     }
 
+    private const string WirePrefix = "nora-wire-1:";
+    internal static string WireRequest(string text, bool strict)
+    {
+        var request = WirePrefix + (strict ? "1" : "0") + "\n" + text;
+        if (System.Text.Encoding.UTF8.GetByteCount(request) > 8192) throw Invalid();
+        _ = BrokerConfig(request);
+        return request;
+    }
+
+    private static string WireConfig(string body)
+    {
+        if (body.Length < 3 || body[0] is not ('0' or '1') || body[1] != '\n') throw Invalid();
+        var text = body[2..];
+        NativeProfile.Validate("wireguard", text);
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int peers = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            string line = raw.Split('#')[0].Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith('['))
+            {
+                if (line.Equals("[Peer]", StringComparison.OrdinalIgnoreCase)) peers++;
+                continue;
+            }
+            var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            values[parts[0]] = values.TryGetValue(parts[0], out var old) ? old + "," + parts[1] : parts[1];
+        }
+        // Never widen split routes or reinterpret a listening or multi-peer profile.
+        var routes = values["AllowedIPs"].Split(',', StringSplitOptions.TrimEntries);
+        var addresses = values["Address"].Split(',', StringSplitOptions.TrimEntries);
+        if (peers != 1 || values.ContainsKey("ListenPort") ||
+            !routes.Contains("0.0.0.0/0") || routes.Any(r => r is not ("0.0.0.0/0" or "::/0")) ||
+            !addresses.Any(a => a.Contains('.')) || addresses.Any(a => a.Contains('%'))) throw Invalid();
+        int mtu = values.TryGetValue("MTU", out var m) ? int.Parse(m) : 1420;
+        if (mtu is < 1280 or > 1500) throw Invalid();
+        var peer = new JsonObject {
+            ["publicKey"] = values["PublicKey"], ["endpoint"] = values["Endpoint"],
+            ["allowedIPs"] = JsonSerializer.SerializeToNode(routes)
+        };
+        if (values.TryGetValue("PresharedKey", out var psk)) peer["preSharedKey"] = psk;
+        if (values.TryGetValue("PersistentKeepalive", out var interval)) peer["keepAlive"] = int.Parse(interval);
+        var outbound = new JsonObject {
+            ["protocol"] = "wireguard", ["tag"] = "vpn",
+            ["settings"] = new JsonObject {
+                ["secretKey"] = values["PrivateKey"], ["noKernelTun"] = true, ["mtu"] = mtu,
+                ["address"] = JsonSerializer.SerializeToNode(addresses), ["peers"] = new JsonArray(peer)
+            }
+        };
+        var config = JsonNode.Parse(BuildConfig(outbound))!;
+        if (body[0] == '1')
+            config["inbounds"]![0]!["settings"]!["autoSystemWfpBlockLeak"] = JsonSerializer.SerializeToNode(new[] { "all" });
+        return config.ToJsonString();
+    }
+
     internal static string BrokerConfig(string request)
     {
+        if (request.StartsWith(WirePrefix, StringComparison.Ordinal)) return WireConfig(request[WirePrefix.Length..]);
         if (request.StartsWith(PolicyPrefix, StringComparison.Ordinal)) return WithPolicy(request[PolicyPrefix.Length..]);
         if (!request.StartsWith(SshPrefix, StringComparison.Ordinal)) return BuildTun(request);
         var parts = request[SshPrefix.Length..].Split('/');
