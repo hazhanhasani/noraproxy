@@ -97,12 +97,12 @@ def decline_reports():
     return False
 
 
-def reveal_update():
+def reveal_setting(label):
     # The AVD can round or reset an override while finishing first boot. Anchor
     # the gesture to the live app rectangle so it never starts on navigation.
-    for _ in range(3):
+    for _ in range(5):
         nodes = screen()
-        if any("به‌روزرسانی برنامه" in label for label, _ in nodes):
+        if any(label in control for control, _ in nodes):
             break
         rects = [list(map(int, re.findall(r"\d+", b))) for _, b in nodes]
         left, top, right, bottom = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
@@ -111,7 +111,7 @@ def reveal_update():
         end = str(top + (bottom - top) // 5)
         adb("shell", "input", "swipe", x, start, x, end, "400")
         time.sleep(1)
-    find("به‌روزرسانی برنامه", tap=True)
+    find(label, tap=True)
 
 
 def native_profile_check():
@@ -289,13 +289,23 @@ def run():
         time.sleep(.8)
         find(title)
         capture("0" + str(idx) + "-" + ["locations", "subscription", "settings"][idx - 3])
+    find("نورا را تنظیم کن")
+    reveal_setting("اتصال و DNS")
+    find("مرکز اتصال نورا")
+    capture("06-engine-settings")
+    find("تونل و DNS", tap=True)
+    find("تنظیمات موتور نورا")
+    capture("06-engine-tunnel-dns")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("مرکز اتصال نورا")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("اتصال و DNS")
     if has_reports:
-        find("مرکز گزارش‌ها", tap=True)
+        reveal_setting("مرکز گزارش‌ها")
         find("گزارش‌دهی خاموش است")
         capture("06-reports")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        find("ظاهر برنامه")
-    reveal_update()
+    reveal_setting("به‌روزرسانی برنامه")
     find("تاریخچهٔ تغییرات", tap=True)
     find("نسخهٔ")
     capture("07-history")

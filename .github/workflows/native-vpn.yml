@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_settings_overlay.py"
+      - "tests/test_nora_settings_overlay.py"
       - "scripts/nora_packages.py"
       - "scripts/nora_protocols.py"
       - "scripts/nora_release_version.py"
@@ -34,6 +36,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/nora_settings_overlay.py"
+      - "tests/test_nora_settings_overlay.py"
       - "scripts/nora_packages.py"
       - "scripts/nora_protocols.py"
       - "scripts/nora_release_version.py"
@@ -159,6 +163,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_settings_overlay.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_packages.py' -v
           bash -n scripts/post_telegram_release.sh
 

@@ -1689,32 +1689,43 @@ fun MainScreen(
                         NoraTab.Settings -> {
                             when (settingsPage) {
                             NoraSettingsPage.Index -> {
-                                item { NoraAppearance() }
-                                item { NoraNetworkShortcuts(onNavigate) }
-                                item {
-                                    Column(Modifier.fillMaxWidth().clip(corner).background(surface)) {
+                                item(key = "settings-intro") {
+                                    NoraSettingsBanner("نورا را تنظیم کن",
+                                        "اتصال، ظاهر و حریم خصوصی را از همین‌جا مدیریت کن.")
+                                }
+                                item(key = "settings-appearance") {
+                                    NoraSettingsPanel {
+                                        Box(Modifier.padding(12.dp)) { NoraAppearance() }
+                                    }
+                                }
+                                item(key = "settings-network") { NoraNetworkShortcuts(onNavigate) }
+                                item(key = "settings-protection") {
+                                    NoraSettingsPanel("اتصال و حریم خصوصی") {
                                         NoraActionRow(R.drawable.ic_flash_on_24dp, "اتصال هوشمند",
                                             if (smartMode) "روشن · " + selectionGoal.title else "خاموش",
                                             { settingsPage = NoraSettingsPage.Smart }, cyan)
-                                        NoraRowDivider()
+                                        NoraSettingsSeparator()
                                         NoraActionRow(R.drawable.ic_privacy_24dp, "حریم خصوصی",
-                                            "محافظت اتصال، شناسه و گزارش‌ها",
+                                            "محافظت اتصال، ویجت و شناسهٔ اشتراک",
                                             { settingsPage = NoraSettingsPage.Privacy }, green)
-                                        NoraRowDivider()
+                                    }
+                                }
+                                item(key = "settings-support") {
+                                    NoraSettingsPanel("عیب‌یابی و نگهداری") {
                                         if (reportDestination != null) {
                                             NoraActionRow(R.drawable.nora_report, "مرکز گزارش‌ها",
                                                 if (reportConsent?.enabled == true) "مشاهدهٔ صف و تأیید دریافت" else "مدیریت ارسال اختیاری",
                                                 { settingsPage = NoraSettingsPage.Reports }, cyan)
-                                            NoraRowDivider()
+                                            NoraSettingsSeparator()
                                         }
                                         NoraActionRow(R.drawable.ic_stopwatch_24dp, "سابقه و عیب‌یابی",
                                             "بررسی مسیر و تاریخچهٔ اتصال",
                                             { settingsPage = NoraSettingsPage.History }, amber)
-                                        NoraRowDivider()
+                                        NoraSettingsSeparator()
                                         NoraActionRow(R.drawable.nora_tab_settings, "مدیریت پیشرفته",
-                                            "پروفایل‌ها، DNS، مسیریابی و پشتیبان",
+                                            "پروفایل‌ها، فایل‌ها و پشتیبان‌گیری",
                                             { settingsPage = NoraSettingsPage.Advanced }, blue)
-                                        NoraRowDivider()
+                                        NoraSettingsSeparator()
                                         NoraActionRow(R.drawable.ic_check_update_24dp, "به‌روزرسانی برنامه",
                                             when {
                                                 updateState.downloaded -> "آمادهٔ نصب"
