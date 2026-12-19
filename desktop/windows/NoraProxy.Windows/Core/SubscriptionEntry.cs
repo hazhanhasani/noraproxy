@@ -7,8 +7,14 @@ public sealed record SubscriptionEntry(
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool IsArchived => Kind is "openvpn" or "openvpn-link" or "json-openvpn-link";
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanTunnel => Kind is "ssh" or "wireguard"
-        ? SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind : CanUseXray;
+    public bool CanTunnel => Kind switch {
+        "ssh" => SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind,
+        "wireguard" => (SourceSubscriptionId is null || IsPanelWireGuard) && NativeProfile.Detect(Value) == Kind,
+        _ => CanUseXray
+    };
+
+    [System.Text.Json.Serialization.JsonInclude]
+    internal bool IsPanelWireGuard { get; init; }
 
     [System.Text.Json.Serialization.JsonInclude]
     internal SubscriptionUsage? Usage { get; init; }

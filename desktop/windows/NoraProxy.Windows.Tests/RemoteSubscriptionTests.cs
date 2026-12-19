@@ -14,6 +14,23 @@ internal static class RemoteSubscriptionTests
 
     internal static async Task RunAsync()
     {
+        string PanelKey() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        string fixture = $"[Interface]\nAddress=10.10.0.2/32\nPrivateKey={PanelKey()}\n[Peer]\nPublicKey={PanelKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0";
+        string json = System.Text.Json.JsonSerializer.Serialize(new { data = new { configs = new[] {
+            new { protocol = "wireguard", config = fixture, remark = "Panel" }
+        } } });
+        var panel = SubscriptionImport.Parse("matelink://import?url=https://example.org/api/sub/demo").Single();
+        using (var client = new HttpClient(new Script((_, _) => new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        })))
+        {
+            foreach (var address in new[] { panel.Value, "https://example.org/ordinary" })
+            {
+                var response = await RemoteSubscription.DownloadWithClientAsync(client, new Uri(address), CancellationToken.None);
+                var child = RemoteSubscription.ReplaceGroup([panel], panel.Id, response).Single(x => x.SourceSubscriptionId == panel.Id);
+                Require(child.CanTunnel == (address == panel.Value), "Unexpected panel eligibility");
+            }
+        }
         const string vless = "vless://11111111-1111-4111-8111-111111111111@example.invalid:443?security=tls#Germany";
         const string trojan = "trojan://FIXTURE@example.invalid:443#Netherlands";
         string payload = string.Join('\n', vless, "# synthetic", "https://ignored.example.invalid/nested", vless, trojan);
