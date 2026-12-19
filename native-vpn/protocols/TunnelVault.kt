@@ -103,6 +103,25 @@ internal object TunnelVault {
         return item.row
     }
 
+    // Import a snapshot without recording the panel token or overwriting local edits.
+    @Synchronized fun addPanel(context: Context, profiles: List<Pair<String, String?>>): Int {
+        val original = read(context)
+        var next = original
+        for ((body, title) in profiles) {
+            if (next.size >= 100) break
+            if (TunnelProfiles.detect(body) != TunnelKind.WIREGUARD) continue
+            val spec = try {
+                (TunnelProfiles.parse(body) as WireSpec).also { Config.parse(it.text.byteInputStream()) }
+            } catch (_: Exception) { continue }
+            if (next.any { it.row.kind == spec.kind && it.identity == spec.identity }) continue
+            val id = UUID.randomUUID().toString()
+            val row = TunnelRow(id, title ?: "WireGuard · " + id.take(6), spec.kind)
+            next = revisedProfiles(next, SavedTunnel(row, spec.text, spec.identity))
+        }
+        if (next.size > original.size) commit(context, next)
+        return next.size - original.size
+    }
+
     @Synchronized fun delete(context: Context, id: String) {
         checkProfile(NativeSession.state.value.let { !it.active || it.id != id }, "ابتدا اتصال را قطع کنید")
         val data = read(context)

@@ -16,12 +16,69 @@ import kotlinx.coroutines.withContext
 
 /** All text/QR/gallery/clipboard/file imports share the same automatic routing. */
 internal object NoraImportCoordinator {
+    private fun fetchPanel(endpoint: String): List<Pair<String, String?>> {
+        val client = okhttp3.OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false)
+            .proxy(java.net.Proxy.NO_PROXY)
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<java.net.InetAddress> {
+                    val addresses = okhttp3.Dns.SYSTEM.lookup(hostname)
+                    if (addresses.isEmpty() || addresses.any { !publicPanelAddress(it) })
+                        throw java.net.UnknownHostException()
+                    return addresses
+                }
+            }).callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
+        val request = okhttp3.Request.Builder().url(endpoint).header("User-Agent", "NoraProxy-Android").build()
+        return client.newCall(request).execute().use { response ->
+            require(response.code == 200)
+            val limit = 512 * 1024
+            val bytes = response.body.byteStream().use { stream ->
+                val out = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val n = stream.read(chunk)
+                    if (n < 0) break
+                    require(out.size() + n <= limit)
+                    out.write(chunk, 0, n)
+                }
+                out.toByteArray()
+            }
+            try { NoraProfileFormats.panelConfigs(bytes.decodeToString(throwOnInvalidSequence = true)) }
+            finally { bytes.fill(0) }
+        }
+    }
+
+    internal fun publicPanelAddress(ip: java.net.InetAddress): Boolean {
+        if (ip.isLoopbackAddress || ip.isAnyLocalAddress || ip.isLinkLocalAddress ||
+            ip.isSiteLocalAddress || ip.isMulticastAddress) return false
+        val b = ip.address.map { it.toInt() and 255 }
+        return if (b.size == 16) b[0] in 32..63 && !(b[0] == 32 && b[1] == 2)
+        else b[0] in 1..223 && !(b[0] == 100 && b[1] in 64..127) &&
+            !(b[0] == 198 && b[1] in 18..19) && !(b[0] == 192 && b[1] == 0)
+    }
+
     fun accept(activity: MainActivity, viewModel: MainViewModel, payload: String) {
         fun message(text: String) {
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
         }
         when (val input = NoraImportRouter.classify(payload)) {
             is NoraImportPayload.Invalid -> message(input.reason)
+            is NoraImportPayload.Panel -> activity.lifecycleScope.launch {
+                message("در حال دریافت کانفیگ‌های WireGuard پنل…")
+                try {
+                    val count = withContext(Dispatchers.IO) {
+                        val records = fetchPanel(input.endpoint)
+                        currentCoroutineContext().ensureActive()
+                        TunnelVault.addPanel(activity, records)
+                    }
+                    message(if (count > 0) persianNumber(count.toString()) + " پروفایل محلی اضافه شد. برای تازه‌سازی لینک را دوباره وارد کنید."
+                        else "پروفایل سازگار تازه‌ای پیدا نشد یا ظرفیت فهرست پر است.")
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    message("دریافت از پنل انجام نشد. لینک و اعتبار اشتراک را بررسی کنید.")
+                }
+            }
             is NoraImportPayload.Native -> activity.lifecycleScope.launch {
                 try {
                     val reference = withContext(Dispatchers.IO) { OpenAttachment.next(input.text) }

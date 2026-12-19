@@ -4,6 +4,16 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraImportRouterTest {
+    @Test fun panelLinksAreExplicitAndRestricted() {
+        val input = NoraImportRouter.classify("matelink://import?url=https%3A%2F%2Fexample.org%2Fprefix%2Fapi%2Fsub%2Fdemo")
+        assertEquals("https://example.org/prefix/api/sub/demo/subscription?format=json", (input as NoraImportPayload.Panel).endpoint)
+        for (link in listOf("http://example.org/sub/t", "https://127.0.0.1/sub/t", "https://example.org/sub/settings",
+            "https://example.org/../sub/t", "https://example.org/sub/t&url=https://example.com/sub/t"))
+            assertTrue(NoraImportRouter.classify("matelink://import?url=$link") is NoraImportPayload.Invalid)
+        val panel = """{"data":{"configs":[{"protocol":"wireguard","config":"abc","remark":"NL"},{"protocol":"amneziawg","config":"other"}]}}"""
+        assertEquals(listOf("abc" to "NL"), NoraProfileFormats.panelConfigs(panel))
+    }
+
     @Test fun oneSubscriptionCreatesOneAutomaticGroupInput() {
         val input = NoraImportRouter.classify("https://sub.example.com/a?token=123")
         assertTrue(input is NoraImportPayload.Subscriptions)
