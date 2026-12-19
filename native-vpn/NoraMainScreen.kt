@@ -78,6 +78,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
@@ -1289,8 +1290,11 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "header-" + tab.name + settingsPage.name) {
-                        NoraHeader(if (tab == NoraTab.Settings) settingsPage.title else tab.title,
-                            connectionPhase, navigateBack)
+                        if (tab == NoraTab.Settings) {
+                            NoraSettingsHeader(settingsPage.title, navigateBack)
+                        } else {
+                            NoraHeader(tab.title, connectionPhase, navigateBack)
+                        }
                     }
                     if ((tab == NoraTab.Locations || (tab == NoraTab.Subscription && !showSubscriptionConfigs)) &&
                         tunnelRows.isNotEmpty()) {
@@ -1736,6 +1740,8 @@ fun MainScreen(
                                 }
                             }
                             NoraSettingsPage.Update -> {
+                                item { NoraSettingsBanner("نسخه و به‌روزرسانی",
+                                    "نسخهٔ فعلی، دانلود و تغییرات نورا را یک‌جا ببین.") }
                                 item {
                                     NoraUpdateCard(updateState, onAction = {
                                         if (updateState.downloaded) updater.install()
@@ -1744,9 +1750,10 @@ fun MainScreen(
                                     })
                                 }
                                 item {
-                                    NoraActionRow(R.drawable.ic_stopwatch_24dp, "تاریخچهٔ تغییرات",
-                                        "تازه‌های نسخهٔ فعلی و نسخه‌های پیشین", { browseChanges = true },
-                                        blue, Modifier.clip(corner).background(surface))
+                                    NoraSettingsPanel("تغییرات برنامه") {
+                                        NoraActionRow(R.drawable.ic_stopwatch_24dp, "تاریخچهٔ تغییرات",
+                                            "تازه‌های نسخهٔ فعلی و نسخه‌های پیشین", { browseChanges = true }, blue)
+                                    }
                                 }
                                 if (updateState.available && updateState.notes.isNotBlank()) item {
                                     Column(Modifier.fillMaxWidth().clip(corner).background(surface).padding(16.dp),
@@ -1765,6 +1772,8 @@ fun MainScreen(
                                 }
                             }
                             NoraSettingsPage.Reports -> {
+                                item { NoraSettingsBanner("گزارش‌ها و عیب‌یابی",
+                                    "صف ارسال اختیاری و گزارش محلی اتصال از هم جدا هستند.") }
                                 item {
                                     NoraReportCenter(reportConsent?.enabled == true, appVisible,
                                         saveReportConsentBusy, reportDestination?.host.orEmpty(),
@@ -1774,68 +1783,51 @@ fun MainScreen(
                                 }
                             }
                             NoraSettingsPage.Privacy -> {
+                                item { NoraSettingsBanner("حریم خصوصی",
+                                    "تو تصمیم می‌گیری چه چیزی روی گوشی دیده شود و چه چیزی به بیرون ارسال شود.") }
                                 item {
-                                    Column(Modifier.fillMaxWidth().clip(corner).background(surface).padding(horizontal = 12.dp)) {
-                                        NoraSettingsToggleRow("پنهان‌کردن نام سرور در ویجت",
-                                            "در صفحهٔ اصلی گوشی فقط وضعیت، پروتکل و پینگ نمایش داده می‌شود.",
-                                            hideWidgetName) {
-                                            if (NoraWidgetSnapshot.setPrivate(it)) hideWidgetName = it
-                                            else Toast.makeText(context, "ذخیرهٔ تنظیم ویجت انجام نشد", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-                                if (reportDestination != null) {
-                                    item {
-                                        NoraActionRow(R.drawable.nora_report, "مرکز گزارش‌ها",
-                                            if (reportConsent?.enabled == true) "روشن · مشاهده و توقف ارسال" else "خاموش · جزئیات حریم خصوصی",
-                                            { settingsPage = NoraSettingsPage.Reports }, cyan,
-                                            Modifier.clip(corner).background(surface))
-                                    }
-                                }
-                                item {
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            NoraSectionTitle(R.drawable.ic_privacy_24dp, "محافظت در برابر نشت ترافیک", green)
-                                            Text(
-                                                "برای فعال‌کردن Kill Switch، در تنظیمات Android، NoraProxy را روی Always-on VPN بگذارید و گزینهٔ Block connections without VPN را روشن کنید. این قفل را خود Android اعمال می‌کند؛ با قطع تونل، اینترنت مسدود می‌شود.",
-                                                color = muted, fontSize = 12.sp
-                                            )
-                                            TextButton(onClick = {
-                                                runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                                                    .onFailure {
-                                                        Toast.makeText(context, "تنظیمات VPN در این دستگاه در دسترس نیست", Toast.LENGTH_LONG).show()
-                                                    }
-                                            }) { Text("باز کردن تنظیمات VPN اندروید", color = cyan) }
+                                    NoraSettingsPanel("ویجت") {
+                                        Column(Modifier.padding(horizontal = 14.dp)) {
+                                            NoraSettingsToggleRow("پنهان‌کردن نام سرور در ویجت",
+                                                "فقط وضعیت، پروتکل و پینگ در صفحهٔ اصلی گوشی نمایش داده می‌شود.",
+                                                hideWidgetName) {
+                                                if (NoraWidgetSnapshot.setPrivate(it)) hideWidgetName = it
+                                                else Toast.makeText(context, "ذخیرهٔ تنظیم ویجت انجام نشد", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     }
                                 }
                                 item {
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text("آزمون نشت DNS، IPv6 و WebRTC", color = light,
-                                                fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                "این آزمون در مرورگر و روی سرویس خارجی ipleak.net اجرا می‌شود؛ آن سرویس IP خروجی و DNS resolver قابل مشاهده را دریافت می‌کند. ابتدا VPN را وصل کنید و مطمئن شوید مرورگر از VPN عبور می‌کند.",
-                                                color = muted, fontSize = 12.sp
-                                            )
-                                            TextButton(onClick = {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ipleak.net")))
-                                                }.onFailure {
+                                    NoraSettingsPanel("حفاظت سیستم") {
+                                        NoraSettingExplanation(
+                                            "مسدودکردن اینترنت بدون تونل",
+                                            "در تنظیمات VPN اندروید، اتصال همیشگی را فعال کن و «مسدودکردن اتصال بدون VPN» را روشن کن. این قفل را خود اندروید اعمال می‌کند.",
+                                            "باز کردن تنظیمات VPN اندروید"
+                                        ) {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                                                .onFailure {
+                                                    Toast.makeText(context, "تنظیمات VPN در این دستگاه در دسترس نیست", Toast.LENGTH_LONG).show()
+                                                }
+                                        }
+                                    }
+                                }
+                                item {
+                                    NoraSettingsPanel("آزمون بیرونی") {
+                                        NoraSettingExplanation(
+                                            "آزمون نشت DNS، IPv6 و WebRTC",
+                                            "این آزمون در مرورگر روی ipleak.net اجرا می‌شود و آن سایت IP خروجی و DNS قابل مشاهده را دریافت می‌کند. ابتدا مطمئن شو مرورگر از تونل عبور می‌کند.",
+                                            "باز کردن ipleak.net"
+                                        ) {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ipleak.net"))) }
+                                                .onFailure {
                                                     Toast.makeText(context, "مرورگری برای اجرای آزمون پیدا نشد", Toast.LENGTH_LONG).show()
                                                 }
-                                            }) { Text("اجرای آزمون در مرورگر", color = cyan) }
                                         }
                                     }
                                 }
                                 item {
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    NoraSettingsPanel("شناسهٔ اشتراک") {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
                                             NoraSettingsToggleRow(
                                                 "شناسهٔ اختصاصی اشتراک",
                                                 "شناسهٔ تصادفی و جداگانه برای هر دامنه؛ فقط هنگام به‌روزرسانی اشتراک HTTPS",
@@ -1848,74 +1840,123 @@ fun MainScreen(
                                                     }
                                                 }
                                             )
-                                            Text(
-                                                "IMEI، Android ID یا شناسهٔ سخت‌افزاری ارسال نمی‌شود. ارائه‌دهنده می‌تواند این شناسه را برای محدودیت تعداد دستگاه استفاده کند.",
-                                                color = muted, fontSize = 11.sp
-                                            )
-                                            TextButton(
-                                                onClick = {
-                                                    val saved = NoraSubscriptionIdentity.reset()
-                                                    Toast.makeText(
-                                                        context,
-                                                        if (saved) "شناسه‌های اشتراک بازنشانی شدند؛ از به‌روزرسانی بعدی اعمال می‌شوند"
-                                                        else "بازنشانی شناسه‌ها انجام نشد",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                },
-                                                enabled = sendSubscriptionHwid
-                                            ) { Text("بازنشانی شناسه‌ها", color = cyan) }
-                                            Text(
-                                                "User-Agent و سرآیندهای سفارشی هر اشتراک از مدیریت پیشرفتهٔ پروفایل‌ها قابل تنظیم‌اند.",
-                                                color = muted, fontSize = 11.sp
-                                            )
+                                            Text("IMEI، Android ID یا شناسهٔ سخت‌افزاری ارسال نمی‌شود. ارائه‌دهنده ممکن است این شناسه را برای محدودیت تعداد دستگاه استفاده کند.",
+                                                color = muted, style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = {
+                                                val saved = NoraSubscriptionIdentity.reset()
+                                                Toast.makeText(context,
+                                                    if (saved) "شناسه‌های اشتراک بازنشانی شدند؛ از به‌روزرسانی بعدی اعمال می‌شوند"
+                                                    else "بازنشانی شناسه‌ها انجام نشد",
+                                                    Toast.LENGTH_LONG).show()
+                                            }, enabled = sendSubscriptionHwid) { Text("بازنشانی شناسه‌ها") }
+                                            Text("User-Agent و سرآیندهای سفارشی در تنظیمات پیشرفتهٔ هر اشتراک در دسترس‌اند.",
+                                                color = muted, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                                if (reportDestination != null) {
+                                    item {
+                                        NoraSettingsPanel("داده‌های اختیاری") {
+                                            NoraActionRow(R.drawable.nora_report, "مرکز گزارش‌ها",
+                                                if (reportConsent?.enabled == true) "روشن · مشاهده و توقف ارسال" else "خاموش · جزئیات حریم خصوصی",
+                                                { settingsPage = NoraSettingsPage.Reports }, cyan)
                                         }
                                     }
                                 }
                             }
                             NoraSettingsPage.Smart -> {
                                 item {
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                                            NoraSettingsToggleRow(
-                                                "اتصال هوشمند", "انتخاب مسیر با توجه به پینگ و شبکه", smartMode,
-                                                onChange = {
-                                                    smartMode = it
-                                                    smartPreferences.edit().putBoolean("smart_mode", it).apply()
+                                    val networkLabel = when (networkTransport) {
+                                        "wifi" -> "Wi-Fi"
+                                        "cellular" -> "دیتای موبایل"
+                                        "ethernet" -> "Ethernet"
+                                        else -> "در حال شناسایی"
+                                    }
+                                    NoraSettingsBanner(if (smartMode) "انتخاب خودکار روشن است" else "انتخاب خودکار خاموش است",
+                                        "شبکه: $networkLabel · ${persianNumber(routeHealthHistory.sampledRouteCount().toString())} مسیر سنجیده‌شده")
+                                }
+                                item {
+                                    NoraSettingsPanel("رفتار اتصال") {
+                                        Column(Modifier.padding(horizontal = 14.dp)) {
+                                            NoraSettingsToggleRow("اتصال هوشمند",
+                                                "برای پیشنهاد مسیر از نتیجهٔ سنجش و شبکهٔ فعلی استفاده کن.", smartMode) {
+                                                smartMode = it
+                                                smartPreferences.edit().putBoolean("smart_mode", it).apply()
+                                            }
+                                            NoraSettingsSeparator()
+                                            NoraSettingsToggleRow("پروفایل مستقل برای شبکه",
+                                                "سابقهٔ جداگانه برای وای‌فای، دیتای موبایل و اترنت.",
+                                                networkAwareOptimization, enabled = smartMode) {
+                                                networkAwareOptimization = it
+                                                smartPreferences.edit().putBoolean("network_aware", it).apply()
+                                                refreshTick++
+                                            }
+                                        }
+                                    }
+                                }
+                                item {
+                                    NoraSettingsPanel("هدف انتخاب") {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).selectableGroup()) {
+                                            if (!smartMode) Text("برای تغییر هدف، اتصال هوشمند را روشن کن.",
+                                                color = muted, style = MaterialTheme.typography.bodySmall)
+                                            NoraSelectionGoal.entries.forEachIndexed { index, goal ->
+                                                if (index > 0) NoraSettingsSeparator()
+                                                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                                                    .selectable(selected = selectionGoal == goal,
+                                                        enabled = smartMode, role = Role.RadioButton, onClick = {
+                                                            selectionGoal = goal
+                                                            smartPreferences.edit().putString("selection_goal", goal.name).apply()
+                                                            refreshTick++
+                                                        }).padding(vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    RadioButton(selected = selectionGoal == goal, onClick = null, enabled = smartMode)
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(goal.title, color = light, style = MaterialTheme.typography.titleSmall)
+                                                        Text(goal.description, color = muted, style = MaterialTheme.typography.bodySmall)
+                                                    }
                                                 }
-                                            )
-                                            Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
-                                            NoraSettingsToggleRow(
-                                                "بازیابی خودکار", "جابه‌جایی پس از ${persianNumber(failoverThreshold.toString())} سنجش ناموفق",
-                                                automaticRecovery, enabled = smartMode,
-                                                onChange = {
-                                                    automaticRecovery = it
-                                                    smartPreferences.edit().putBoolean("auto_recovery", it).apply()
-                                                }
-                                            )
-                                            Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
-                                            NoraSettingsToggleRow(
-                                                "پروفایل مستقل برای شبکه",
-                                                "سابقهٔ جداگانه برای Wi-Fi، دیتای موبایل و Ethernet",
-                                                networkAwareOptimization, enabled = smartMode,
-                                                onChange = {
-                                                    networkAwareOptimization = it
-                                                    smartPreferences.edit().putBoolean("network_aware", it).apply()
-                                                    refreshTick++
-                                                }
-                                            )
-                                            Box(Modifier.fillMaxWidth().height(1.dp).background(edge))
-                                            NoraSettingsToggleRow(
-                                                "پایش فعال مسیر",
-                                                "سنجش خودکار فقط هنگام اتصال و باز بودن نورا انجام می‌شود.",
-                                                activeMonitoring, enabled = smartMode,
-                                                onChange = {
-                                                    activeMonitoring = it
-                                                    smartPreferences.edit().putBoolean("active_monitoring", it).apply()
-                                                }
-                                            )
+                                            }
+                                        }
+                                    }
+                                }
+                                item {
+                                    NoraSettingsPanel("بازیابی مسیر") {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
+                                            NoraSettingsToggleRow("بازیابی خودکار",
+                                                "بعد از چند سنجش ناموفق، یک مسیر دیگر را امتحان کن.",
+                                                automaticRecovery, enabled = smartMode) {
+                                                automaticRecovery = it
+                                                smartPreferences.edit().putBoolean("auto_recovery", it).apply()
+                                            }
+                                            Text("تعداد شکست لازم: ${persianNumber(failoverThreshold.toString())}",
+                                                color = muted, style = MaterialTheme.typography.labelLarge)
+                                            Slider(value = failoverThreshold.toFloat(),
+                                                onValueChange = {
+                                                    failoverThreshold = it.roundToInt().coerceIn(2, 4)
+                                                    smartPreferences.edit().putInt("failure_threshold", failoverThreshold).apply()
+                                                }, valueRange = 2f..4f, steps = 1, enabled = smartMode && automaticRecovery)
+                                            Text("فاصله پس از تغییر مسیر: ${persianNumber(failoverCooldownMinutes.toString())} دقیقه",
+                                                color = muted, style = MaterialTheme.typography.labelLarge)
+                                            Slider(value = failoverCooldownMinutes.toFloat(),
+                                                onValueChange = {
+                                                    failoverCooldownMinutes = it.roundToInt().coerceIn(1, 10)
+                                                    smartPreferences.edit().putInt("cooldown_minutes", failoverCooldownMinutes).apply()
+                                                }, valueRange = 1f..10f, steps = 8, enabled = smartMode && automaticRecovery)
+                                        }
+                                    }
+                                }
+                                item {
+                                    NoraSettingsPanel("پایش شبکه") {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
+                                            NoraSettingsToggleRow("پایش فعال مسیر",
+                                                "فقط هنگام اتصال و باز بودن نورا سنجش انجام می‌شود.",
+                                                activeMonitoring, enabled = smartMode) {
+                                                activeMonitoring = it
+                                                smartPreferences.edit().putBoolean("active_monitoring", it).apply()
+                                            }
                                             if (smartMode && activeMonitoring) {
-                                                Text("فاصلهٔ سنجش", color = muted, fontSize = 11.sp)
+                                                Text("فاصلهٔ سنجش", color = muted, style = MaterialTheme.typography.labelLarge)
                                                 NoraSegments(NoraMonitorRate.entries, monitorRate, { it.title }) {
                                                     monitorRate = it
                                                     smartPreferences.edit().putString("monitor_rate", it.name).apply()
@@ -1926,119 +1967,53 @@ fun MainScreen(
                                                     smartPreferences.edit().putBoolean("mobile_saver", it).apply()
                                                 }
                                             }
-                                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                Text("هدف انتخاب خودکار", color = muted, fontSize = 11.sp)
-                                                NoraSelectionGoal.entries.chunked(2).forEach { goals ->
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        goals.forEach { goal ->
-                                                            Box(
-                                                                Modifier.weight(1f)
-                                                                    .clip(RoundedCornerShape(10.dp))
-                                                                    .background(if (selectionGoal == goal) cyan.copy(alpha = .18f) else surface2)
-                                                                    .selectable(
-                                                                        selected = selectionGoal == goal,
-                                                                        enabled = smartMode,
-                                                                        role = Role.RadioButton,
-                                                                        onClick = {
-                                                                            selectionGoal = goal
-                                                                            smartPreferences.edit().putString("selection_goal", goal.name).apply()
-                                                                            refreshTick++
-                                                                        }
-                                                                    )
-                                                                    .heightIn(min = 48.dp)
-                                                                    .padding(horizontal = 5.dp, vertical = 8.dp),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                Text(goal.title,
-                                                                    color = if (selectionGoal == goal) cyan else muted,
-                                                                    fontSize = 11.sp, maxLines = 1,
-                                                                    textAlign = TextAlign.Center)
-                                                            }
-                                                        }
-                                                        repeat(2 - goals.size) { Spacer(Modifier.weight(1f)) }
-                                                    }
-                                                }
-                                                Text(selectionGoal.description, color = muted, fontSize = 10.sp)
-                                            }
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(
-                                                    "تعداد شکست لازم: ${persianNumber(failoverThreshold.toString())}",
-                                                    color = muted, fontSize = 11.sp
-                                                )
-                                                Slider(
-                                                    value = failoverThreshold.toFloat(),
-                                                    onValueChange = {
-                                                        failoverThreshold = it.roundToInt().coerceIn(2, 4)
-                                                        smartPreferences.edit().putInt("failure_threshold", failoverThreshold).apply()
-                                                    },
-                                                    valueRange = 2f..4f, steps = 1,
-                                                    enabled = smartMode && automaticRecovery
-                                                )
-                                                Text(
-                                                    "فاصلهٔ محافظت پس از تغییر مسیر: ${persianNumber(failoverCooldownMinutes.toString())} دقیقه",
-                                                    color = muted, fontSize = 11.sp
-                                                )
-                                                Slider(
-                                                    value = failoverCooldownMinutes.toFloat(),
-                                                    onValueChange = {
-                                                        failoverCooldownMinutes = it.roundToInt().coerceIn(1, 10)
-                                                        smartPreferences.edit().putInt("cooldown_minutes", failoverCooldownMinutes).apply()
-                                                    },
-                                                    valueRange = 1f..10f, steps = 8,
-                                                    enabled = smartMode && automaticRecovery
-                                                )
-                                            }
-                                            Text(
-                                                "شبکهٔ فعال: " + when (networkTransport) {
-                                                    "wifi" -> "Wi-Fi"
-                                                    "cellular" -> "دیتای موبایل"
-                                                    "ethernet" -> "Ethernet"
-                                                    else -> "در حال شناسایی"
-                                                } + " · ${persianNumber(routeHealthHistory.sampledRouteCount().toString())} مسیر در تاریخچه",
-                                                color = muted, fontSize = 10.sp
-                                            )
-                                            TextButton(
-                                                onClick = {
-                                                    routeHealthHistory.clear()
-                                                    routeHealthPreferences.edit().remove("history").apply()
-                                                    routeHealthRevision++
-                                                    refreshTick++
-                                                    Toast.makeText(context, "تاریخچهٔ کیفیت پاک شد", Toast.LENGTH_SHORT).show()
-                                                },
-                                                enabled = routeHealthHistory.sampledRouteCount() > 0
-                                            ) {
-                                                Text("پاک‌کردن تاریخچهٔ کیفیت", color = muted, fontSize = 11.sp)
-                                            }
+                                        }
+                                    }
+                                }
+                                item {
+                                    NoraSettingsPanel("داده‌های کیفیت") {
+                                        NoraSettingExplanation("سابقهٔ سنجش مسیرها",
+                                            "این کار فقط سابقهٔ کیفیت را پاک می‌کند؛ اشتراک‌ها و پروفایل‌ها دست‌نخورده می‌مانند.",
+                                            "پاک‌کردن تاریخچهٔ کیفیت",
+                                            enabled = routeHealthHistory.sampledRouteCount() > 0) {
+                                            routeHealthHistory.clear()
+                                            routeHealthPreferences.edit().remove("history").apply()
+                                            routeHealthRevision++
+                                            refreshTick++
+                                            Toast.makeText(context, "تاریخچهٔ کیفیت پاک شد", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
                             }
                             NoraSettingsPage.History -> {
+                                item { NoraSettingsBanner("تاریخچهٔ اتصال", "رویدادهای همین دستگاه و علت آخرین خطا را بررسی کن.") }
                                 item {
-                                    OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth()) {
-                                        Icon(painterResource(R.drawable.nora_report), null, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("عیب‌یابی اتصال", color = light)
+                                    NoraSettingsPanel("ابزار تشخیص") {
+                                        NoraActionRow(R.drawable.nora_report, "عیب‌یابی اتصال",
+                                            "وضعیت فعلی اتصال و شبکه را ببین.", { showDiagnostics = true }, cyan)
                                     }
                                 }
                                 item {
                                     val recentConnectionEvents = remember(connectionHistoryRevision) {
                                         connectionHistory.latest(6)
                                     }
-                                    Card(shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = surface)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            NoraSectionTitle(R.drawable.ic_stopwatch_24dp, "تاریخچهٔ اتصال و کیفیت شبکه", amber)
+                                    NoraSettingsPanel("آخرین رویدادها") {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                             if (recentConnectionEvents.isEmpty()) {
-                                                Text("هنوز رویدادی ثبت نشده است.", color = muted, fontSize = 11.sp)
+                                                Text("هنوز رویدادی ثبت نشده است.", color = muted,
+                                                    style = MaterialTheme.typography.titleSmall)
+                                                Text("بعد از اولین اتصال یا خطا، زمان و نتیجهٔ آن اینجا می‌آید.",
+                                                    color = muted, style = MaterialTheme.typography.bodySmall)
                                             } else {
-                                                recentConnectionEvents.forEach { event ->
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                        Box(Modifier.padding(top = 7.dp).size(8.dp).background(cyan, CircleShape))
+                                                recentConnectionEvents.forEachIndexed { index, event ->
+                                                    if (index > 0) NoraSettingsSeparator()
+                                                    Row(Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                                                        NoraIconTile(R.drawable.ic_stopwatch_24dp, cyan)
                                                         Column(Modifier.weight(1f)) {
                                                             Text(NoraConnectionHistory.displayLabel(event),
-                                                                color = light, style = MaterialTheme.typography.bodyMedium)
+                                                                color = light, style = MaterialTheme.typography.titleSmall)
                                                             Text(noraLocalDateTime(event.atMillis),
                                                                 color = muted, style = MaterialTheme.typography.bodySmall)
                                                         }

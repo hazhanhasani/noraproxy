@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -72,21 +73,8 @@ internal fun NoraEngineSettings(
                 topBar = {
                     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center) {
-                        Row(
-                            Modifier.widthIn(max = 680.dp).fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp)).background(scheme.surface)
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = returnToParent,
-                                modifier = Modifier.semantics { contentDescription = "بازگشت" }) {
-                                NoraDirectionMark(scheme.onSurface, Modifier.size(22.dp).rotate(180f))
-                            }
-                            Text(page?.title ?: "تنظیمات موتور اتصال",
-                                Modifier.weight(1f).semantics { heading() },
-                                color = scheme.onSurface, style = MaterialTheme.typography.titleLarge)
-                            if (isLoading) CircularProgressIndicator(Modifier.padding(8.dp).size(20.dp),
-                                strokeWidth = 2.dp)
+                        Box(Modifier.widthIn(max = 680.dp)) {
+                            NoraSettingsHeader(page?.title ?: "تنظیمات موتور اتصال", returnToParent, isLoading)
                         }
                     }
                 }
@@ -123,8 +111,10 @@ internal fun NoraEngineSettings(
                                     "واژهٔ دیگری امتحان کن یا جست‌وجو را پاک کن.")
                             } else {
                                 NoraSettingsBanner("تنظیمات موتور نورا", page.detail)
-                                NoraSettingsPanel {
-                                    editor(page)
+                                CompositionLocalProvider(LocalNoraEngineRows provides true) {
+                                    NoraSettingsPanel {
+                                        editor(page)
+                                    }
                                 }
                             }
                         }
@@ -175,4 +165,52 @@ internal fun NoraSettingsPanel(title: String? = null, content: @Composable () ->
 internal fun NoraSettingsSeparator() {
     HorizontalDivider(Modifier.padding(horizontal = 14.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .52f))
+}
+
+@Composable
+internal fun NoraSettingsHeader(title: String, onBack: () -> Unit, loading: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(shape).background(colors.surface)
+        .border(1.dp, colors.outlineVariant.copy(alpha = .55f), shape).padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "بازگشت" }) {
+            NoraDirectionMark(colors.onSurface, Modifier.size(22.dp)
+                .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 180f else 0f))
+        }
+        Text(title, Modifier.weight(1f).semantics { heading() }, color = colors.onSurface,
+            style = MaterialTheme.typography.titleLarge)
+        if (loading) CircularProgressIndicator(Modifier.padding(8.dp).size(20.dp), strokeWidth = 2.dp)
+    }
+}
+
+@Composable
+internal fun NoraSettingExplanation(
+    title: String, detail: String, action: String, enabled: Boolean = true, onAction: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+        Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = onAction, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text(action)
+        }
+    }
+}
+
+
+internal val LocalNoraEngineRows = staticCompositionLocalOf { false }
+
+@Composable
+internal fun NoraEngineRowMarker(enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.width(4.dp).height(23.dp)
+        .background(if (enabled) colors.primary.copy(alpha = .65f) else colors.outlineVariant, CircleShape))
+}
+
+@Composable
+internal fun NoraEngineRowArrow() {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    NoraDirectionMark(MaterialTheme.colorScheme.onSurfaceVariant,
+        Modifier.padding(start = 8.dp).size(18.dp).rotate(if (rtl) 0f else 180f))
 }

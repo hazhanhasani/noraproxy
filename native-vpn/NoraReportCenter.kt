@@ -47,8 +47,7 @@ private fun reportTime(millis: Long) = persianNumber(DateFormat.getDateTimeInsta
 
 @Composable
 private fun ReportCard(title: String, icon: Int, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    NoraSettingsPanel {
         Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NoraSectionTitle(icon, title)
             content()

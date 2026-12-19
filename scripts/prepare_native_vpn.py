@@ -11,11 +11,13 @@ if __package__:
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
     from .nora_settings_overlay import apply_settings_overlay
+    from .nora_advanced_overlay import apply_advanced_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
     from nora_settings_overlay import apply_settings_overlay
+    from nora_advanced_overlay import apply_advanced_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -339,6 +341,7 @@ def prepare():
         ("native-vpn/NoraSettingsSearch.kt",
          "java/com/v2ray/ang/ui/main/NoraSettingsSearch.kt"),
         ("native-vpn/NoraEngineSettings.kt", "java/com/v2ray/ang/ui/main/NoraEngineSettings.kt"),
+        ("native-vpn/NoraAdvancedDestination.kt", "java/com/v2ray/ang/ui/main/NoraAdvancedDestination.kt"),
         ("native-vpn/NoraAdvancedHub.kt",
          "java/com/v2ray/ang/ui/main/NoraAdvancedHub.kt"),
         ("native-vpn/NoraAdvancedProfiles.kt",
@@ -624,6 +627,8 @@ dependencies {
             '                onClick = { viewModel.openTelegramChannelUrl(context) }\n'
             '            )\n',
             '')
+
+    apply_advanced_overlay(SRC / "java/com/v2ray/ang/ui/mobile")
 
     manifest = SRC / "AndroidManifest.xml"
 

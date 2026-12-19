@@ -57,6 +57,23 @@ class EngineSettingsOverlayTest(unittest.TestCase):
             self.assertIn(f"SettingsSwitchItem(checked = {key}, onCheckedChange = {{ {key} = it }})", result)
         self.assertEqual(result.count("if (enabled)"), len(SECTIONS))
 
+    def test_shared_rows_apply_style_only_when_engine_opts_in(self):
+        from scripts.nora_settings_overlay import redesign_engine_rows
+        fixture = ("package com.v2ray.ang.ui.mobile.compose\n"
+                   "private fun SettingsItemRow(\n"
+                   "    val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface\n"
+                   "            .padding(16.dp),\n"
+                   "        if (icon != null) {\n"
+                   "                style = MaterialTheme.typography.bodyLarge,\n"
+                   "        trailing?.invoke()\n")
+        result = redesign_engine_rows(fixture)
+        self.assertIn("val branded = LocalNoraEngineRows.current", result)
+        self.assertIn("if (branded && icon == null)", result)
+        self.assertIn("if (branded && onClick != null && trailing == null)", result)
+        self.assertIn("trailing?.invoke()", result)
+        with self.assertRaises(ValueError):
+            redesign_engine_rows(fixture.replace("trailing?.invoke()", "changed()"))
+
     def test_refuses_missing_or_renamed_section_instead_of_dropping_preferences(self):
         with self.assertRaises(ValueError):
             redesign_engine_settings(FIXTURE.replace("if (vpnSettingsExpanded)", "if (changed)"))

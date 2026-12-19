@@ -66,3 +66,44 @@ def redesign_engine_settings(source: str) -> str:
 
 def apply_settings_overlay(path: Path):
     path.write_text(redesign_engine_settings(path.read_text(encoding="utf-8")), encoding="utf-8")
+    shared = path.parent / "compose" / "SettingsItem.kt"
+    shared.write_text(redesign_engine_rows(shared.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def redesign_engine_rows(source: str) -> str:
+    """Style shared rows only in the engine's scoped composition."""
+    prefix, marker, row = source.partition("private fun SettingsItemRow(")
+    if not marker:
+        raise ValueError("Pinned shared settings row missing")
+    package = "package com.v2ray.ang.ui.mobile.compose\n"
+    if prefix.count(package) != 1:
+        raise ValueError("Pinned shared settings row package changed")
+    prefix = prefix.replace(package, package + "\n".join((
+        "",
+        "import com.v2ray.ang.ui.main.LocalNoraEngineRows",
+        "import com.v2ray.ang.ui.main.NoraEngineRowMarker",
+        "import com.v2ray.ang.ui.main.NoraEngineRowArrow",
+        "",
+    )))
+    swaps = (
+        ("    val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface",
+         "    val branded = LocalNoraEngineRows.current\n"
+         "    val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface"),
+        ("            .padding(16.dp),",
+         "            .padding(horizontal = 16.dp, vertical = if (branded) 12.dp else 16.dp),"),
+        ("        if (icon != null) {",
+         "        if (branded && icon == null) {\n"
+         "            NoraEngineRowMarker(enabled)\n"
+         "            Spacer(modifier = Modifier.width(12.dp))\n"
+         "        }\n        if (icon != null) {"),
+        ("                style = MaterialTheme.typography.bodyLarge,",
+         "                style = if (branded) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,"),
+        ("        trailing?.invoke()",
+         "        trailing?.invoke()\n"
+         "        if (branded && onClick != null && trailing == null) NoraEngineRowArrow()"),
+    )
+    for before, after in swaps:
+        if before not in row:
+            raise ValueError("Pinned shared settings row structure changed")
+        row = row.replace(before, after, 1)
+    return prefix + marker + row

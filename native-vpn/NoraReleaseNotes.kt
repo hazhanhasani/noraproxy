@@ -128,8 +128,7 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
 @Composable
 internal fun NoraUpdateCard(state: NoraUpdateState, onAction: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+    NoraSettingsPanel("وضعیت نسخه") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NoraSectionTitle(R.drawable.ic_check_update_24dp,
                 "نسخهٔ فعلی " + persianNumber(BuildConfig.VERSION_NAME))

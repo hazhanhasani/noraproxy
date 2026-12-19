@@ -72,6 +72,16 @@ def find(text, tap=False):
     raise AssertionError("Missing control: " + text)
 
 
+
+def find_any(*markers):
+    for _ in range(6):
+        nodes = screen()
+        if any(marker in label for label, _ in nodes for marker in markers):
+            return
+        time.sleep(1)
+    raise AssertionError("Missing destination landmark: " + " / ".join(markers))
+
+
 def launch():
     # The application ID is Nora's but the activity retains its upstream namespace.
     component = APP + "/com.v2ray.ang.ui.mobile.main.MainActivity"
@@ -300,13 +310,47 @@ def run():
     find("مرکز اتصال نورا")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("اتصال و DNS")
+    reveal_setting("اتصال هوشمند")
+    find("انتخاب خودکار")
+    find("رفتار اتصال")
+    capture("06-smart-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    reveal_setting("حریم خصوصی")
+    find("پنهان‌کردن نام سرور در ویجت")
+    capture("06-privacy-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     if has_reports:
         reveal_setting("مرکز گزارش‌ها")
         find("گزارش‌دهی خاموش است")
         capture("06-reports")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    reveal_setting("سابقه و عیب‌یابی")
+    find("ابزار تشخیص")
+    capture("06-diagnostics-settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    reveal_setting("مدیریت پیشرفته")
+    find("ابزارهای پیشرفتهٔ نورا")
+    capture("06-advanced-settings")
+    destinations = [
+        ("مدیریت پروفایل‌های اتصال", "بازگشت به تنظیمات", "پروفایل‌های اتصال", "profiles"),
+        ("تنظیمات پیشرفته اشتراک‌ها", "منابع اشتراک", "Subscription sources", "subscriptions"),
+        ("قوانین مسیریابی", "ترتیب قوانین", "Rule order", "routing"),
+        ("مسیریابی برنامه‌ها", "انتخاب کنید کدام برنامه‌ها", "Choose which installed apps", "per-app"),
+        ("فایل‌های مسیریابی", "منابع مسیریابی", "Routing sources", "assets"),
+        ("پشتیبان‌گیری و بازیابی", "نسخهٔ پشتیبان", "Configuration backup", "backup"),
+        ("گزارش فنی", "پیش از کپی یا اشتراک", "Review logs for private data", "logs"),
+        ("درباره نورا و مجوزها", "نورا و متن‌باز", "Nora and open source", "about"),
+    ]
+    for label, fa, en, name in destinations:
+        reveal_setting(label)
+        find_any(fa, en)
+        capture("06-advanced-" + name)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     reveal_setting("به‌روزرسانی برنامه")
-    find("تاریخچهٔ تغییرات", tap=True)
+    find("نسخه و به‌روزرسانی")
+    capture("06-update-settings")
+    reveal_setting("تاریخچهٔ تغییرات")
     find("نسخهٔ")
     capture("07-history")
     inputs = screen()
