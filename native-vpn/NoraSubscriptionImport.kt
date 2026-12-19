@@ -10,6 +10,7 @@ import java.util.Locale
 
 internal sealed interface NoraImportPayload {
     data class Subscriptions(val urls: List<String>) : NoraImportPayload
+    class Panel(val endpoint: String) : NoraImportPayload
     class Native(val text: String) : NoraImportPayload
     data class Raw(val text: String) : NoraImportPayload
     data class Invalid(val reason: String) : NoraImportPayload
@@ -43,6 +44,24 @@ internal object NoraImportRouter {
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 
+        if (text.startsWith("matelink://", true)) {
+            return runCatching {
+                val query = requireNotNull(URI(text).rawQuery)
+                val encoded = query.split('&').single { it.startsWith("url=") }.drop(4)
+                val url = java.net.URLDecoder.decode(encoded, "UTF-8")
+                require(validateUrl(url) == null)
+                val source = URI(url)
+                require(source.rawQuery == null)
+                val parts = source.rawPath.trim('/').split('/')
+                val safe = Regex("[A-Za-z0-9._~-]+")
+                require(parts.size >= 2 && parts.all { it.matches(safe) && it != "." && it != ".." })
+                require(parts[parts.lastIndex - 1] == "sub" && parts.last() != "settings")
+                val prefix = parts.dropLast(2).toMutableList()
+                if (prefix.lastOrNull() == "api") prefix.removeAt(prefix.lastIndex)
+                val path = (prefix + listOf("api", "sub", parts.last(), "subscription")).joinToString("/")
+                NoraImportPayload.Panel("https://${source.rawAuthority}/$path?format=json")
+            }.getOrElse { NoraImportPayload.Invalid("لینک Matelink باید شامل آدرس معتبر HTTPS پنل باشد") }
+        }
         TunnelProfiles.detect(text)?.let { kind ->
             if (!kind.available) return NoraImportPayload.Invalid(NATIVE_PROFILE_UNAVAILABLE)
             return NoraImportPayload.Native(text)

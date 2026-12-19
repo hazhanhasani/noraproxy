@@ -8,6 +8,27 @@ public static class SubscriptionImport
         "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic"
     };
 
+    // Only unwrap explicit Matelink imports. Ordinary /sub/ links remain unchanged.
+    internal static string PanelEndpoint(string link)
+    {
+        const string invalid = "لینک Matelink معتبر نیست. لینک HTTPS پنل را بررسی کنید.";
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var wrapper) || wrapper.Scheme != "matelink")
+            throw new ArgumentException(invalid);
+        var urls = wrapper.Query.TrimStart('?').Split('&').Where(x => x.StartsWith("url=", StringComparison.Ordinal)).ToArray();
+        if (urls.Length != 1 || !Uri.TryCreate(Uri.UnescapeDataString(urls[0][4..]), UriKind.Absolute, out var source) ||
+            source.Scheme != "https" || source.UserInfo.Length != 0 || source.IsLoopback ||
+            source.Host.Length == 0 || source.Query.Length != 0 || source.Fragment.Length != 0)
+            throw new ArgumentException(invalid);
+        var parts = source.AbsolutePath.Trim('/').Split('/');
+        if (parts.Length < 2 || parts[^2] != "sub" || parts[^1] == "settings" ||
+            parts.Any(x => x.Length == 0 || x.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.' or '~'))))
+            throw new ArgumentException(invalid);
+        var prefix = parts.Take(parts.Length - 2).ToList();
+        if (prefix.LastOrDefault() == "api") prefix.RemoveAt(prefix.Count - 1);
+        prefix.AddRange(["api", "sub", parts[^1], "subscription"]);
+        return source.GetLeftPart(UriPartial.Authority) + "/" + string.Join("/", prefix) + "?format=json";
+    }
+
     public static IReadOnlyList<SubscriptionEntry> Parse(string input)
     {
         if (string.IsNullOrWhiteSpace(input))
@@ -46,6 +67,7 @@ public static class SubscriptionImport
         foreach (var raw in lines)
         {
             var value = raw.TrimEnd('\r').Trim();
+            if (value.StartsWith("matelink://", StringComparison.OrdinalIgnoreCase)) value = PanelEndpoint(value);
             if (value.Any(char.IsControl))
                 throw new ArgumentException("متن دارای کاراکتر نامعتبر است.");
             // These payloads can contain '/', '+' or '=' in place of a URI authority.

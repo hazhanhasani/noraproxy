@@ -66,6 +66,13 @@ internal static class RemoteSubscription
                     data.Write(buffer, 0, size);
                 }
                 var parsed = ParsePayload(SafeUtf8.GetString(data.GetBuffer(), 0, (int)data.Length));
+                if (original.AbsolutePath.EndsWith("/subscription", StringComparison.Ordinal) &&
+                    original.AbsolutePath.Contains("/api/sub/", StringComparison.Ordinal) &&
+                    original.Query == "?format=json")
+                {
+                    parsed = parsed with { Entries = parsed.Select(item =>
+                        item.Kind == "wireguard" ? item with { IsPanelWireGuard = true } : item).ToArray() };
+                }
                 return parsed with { Usage = response.Headers.TryGetValues("subscription-userinfo", out var usage)
                     ? SubscriptionUsage.Parse(usage) : null };
             }

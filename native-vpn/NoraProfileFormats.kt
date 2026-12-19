@@ -47,6 +47,22 @@ internal object NoraProfileFormats {
         return JsonParser.parseString(text).asJsonObject
     }
 
+    fun panelConfigs(text: String): List<Pair<String, String?>> {
+        val records = checkedJson(text).getAsJsonObject("data").getAsJsonArray("configs")
+        require(records.size() in 1..500)
+        return records.mapNotNull { item ->
+            if (!item.isJsonObject) return@mapNotNull null
+            val obj = item.asJsonObject
+            fun field(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            if (field("protocol") != "wireguard") return@mapNotNull null
+            val config = field("config")?.replace("\r\n", "\n")?.trim() ?: return@mapNotNull null
+            val title = field("remark")?.trim()?.takeIf { name ->
+                name.length in 1..60 && "://" !in name && name.none { it.isISOControl() || it.category == CharCategory.FORMAT }
+            }
+            config to title
+        }
+    }
+
     fun unwrap(line: String): String {
         val wrapped = when {
             line.startsWith("hiddify://import/", true) -> line.drop("hiddify://import/".length)

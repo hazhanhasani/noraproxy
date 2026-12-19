@@ -226,6 +226,7 @@ internal class NoraTunnelService : VpnService() {
 
     private suspend fun operate(id: String, spec: TunnelSpec, login: OpenInput?) {
         var attempts = 0
+        var wasOnline = false
         while (true) {
             currentCoroutineContext().ensureActive()
             val engine: AndroidEngine = when (spec) {
@@ -251,6 +252,7 @@ internal class NoraTunnelService : VpnService() {
                     confirmation.observe(health, now, spec is WireSpec)?.let { throw TunnelFailure(it) }
                     when (health) {
                         Signal.HEALTHY -> {
+                            wasOnline = true
                             if (connectedSince == 0L) connectedSince = now
                             if (now - connectedSince > 60_000) attempts = 0
                             show(id, spec, Stage.ONLINE)
@@ -277,7 +279,7 @@ internal class NoraTunnelService : VpnService() {
                 }
             }
             currentCoroutineContext().ensureActive()
-            val wait = Recovery.delayMs(reason, attempts++, false) ?: throw TunnelFailure(reason)
+            val wait = Recovery.delayMs(reason, attempts++, false, wasOnline) ?: throw TunnelFailure(reason)
             show(id, spec, Stage.RECOVERING, reason)
             delay(wait)
         }

@@ -114,6 +114,20 @@ var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
 var native = SubscriptionImport.Parse(wg).Single();
+var panelLink = SubscriptionImport.Parse("matelink://import?url=https%3A%2F%2Fexample.org%2Fprefix%2Fsub%2Ftest_token").Single();
+Assert(panelLink.Value == "https://example.org/prefix/api/sub/test_token/subscription?format=json", "Panel path mismatch");
+Reject("matelink://import?url=http://example.org/sub/test");
+Reject("matelink://import?url=https://localhost/sub/test");
+Reject("matelink://import?url=https://example.org/sub/settings");
+var panelData = System.Text.Json.JsonSerializer.Serialize(new { data = new { configs = new[] {
+    new { protocol = "wireguard", config = wg, remark = "NL" },
+    new { protocol = "amneziawg", config = wg, remark = "unsupported" },
+    new { protocol = "wireguard", config = wg + "\nPostUp=unsafe", remark = "invalid" }
+} } });
+var panelBundle = RemoteSubscription.ParsePayload(panelData);
+Assert(panelBundle.Count == 1 && panelBundle.Skipped == 2 && panelBundle[0].DisplayName == "NL" &&
+    panelBundle[0].Value == wg && !(panelBundle[0] with { SourceSubscriptionId = panelLink.Id }).CanTunnel,
+    "Panel validation or remote profile isolation failed");
 Assert(WindowsWireGuard.Confirmed("a\t999\r\nb\t820\r\n", 2, 1000), "Last valid peer handshake was rejected");
 foreach (string evidence in new[] {"", "a\t999", "a\t999\nb\t0", "a\t999\nb\t819", "a\t999\na\t999",
     "a\t999\nb\t1001", "a\t999\nb\tunknown"})

@@ -58,6 +58,22 @@ internal static class SubscriptionFormats
                 {
                     foreach (var item in root.EnumerateArray()) Add(ParseJsonEntry(item));
                 }
+                else if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+                    data.TryGetProperty("configs", out var configs) && configs.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in configs.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object || String(item, "protocol") != "wireguard" ||
+                            String(item, "config") is not string config) { skipped++; continue; }
+                        config = config.Replace("\r\n", "\n").Trim();
+                        try { NativeProfile.Validate("wireguard", config); }
+                        catch (ArgumentException) { skipped++; continue; }
+                        Add(Create("wireguard", config, String(item, "remark")));
+                    }
+                }
+                else if (root.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("ساختار اشتراک معتبر نیست.");
                 else
                 {
                     bool hasList = false;
