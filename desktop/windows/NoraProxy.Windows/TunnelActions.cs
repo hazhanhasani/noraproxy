@@ -123,10 +123,25 @@ public partial class MainWindow
             _ => "برای اجرای موتور Xray و تغییر مسیرهای IPv4 و IPv6، ویندوز مجوز می‌خواهد. نورا برای تأیید اتصال، یک درخواست رمزگذاری‌شده برای example.com از طریق تونل به DNS کلادفلر می‌فرستد و هر ۴۵ ثانیه بررسی می‌کند."
         };
         if (warning == null) return false;
+        if (entry.CanUseXray)
+        {
+            try { _ = RequestFor(entry); }
+            catch (ArgumentException)
+            {
+                MessageBox.Show(this, "فهرست مسیرهای مستقیم را در حریم خصوصی بررسی کنید. محافظ شبکه با استثناها قابل ترکیب نیست.");
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(DirectSites.Text) || !string.IsNullOrWhiteSpace(DirectPrograms.Text))
+                warning += "\nبرنامه‌ها و دامنه‌های فهرست مستقیم خارج از VPN خواهند بود.";
+        }
         if (switching) warning = $"برای اتصال به {entry.DisplayName}، اتصال قبلی قطع می‌شود. در این فاصله ممکن است ترافیک خارج از تونل عبور کند.\n" + warning;
         return MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
             MessageBoxImage.Warning) == MessageBoxResult.OK;
     }
+
+    private string? RequestFor(SubscriptionEntry entry) => entry.CanUseXray
+        ? WindowsXrayProfile.LocalRequest(entry.Value, GuardTraffic.IsChecked == true, DirectSites.Text, DirectPrograms.Text)
+        : null;
 
     private async void StartConnection(SubscriptionEntry entry)
     {
@@ -134,11 +149,13 @@ public partial class MainWindow
         bool stopped = false;
         using var session = new CancellationTokenSource();
         _session = session;
+        XrayPolicyPanel.IsEnabled = false;
         Present("در حال اتصال", entry.DisplayName);
         try
         {
+            var request = RequestFor(entry);
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
-                Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token));
+                Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token, request));
             stopped = true;
             Present("خاموش", "اتصال قطع شد.");
         }
@@ -150,6 +167,7 @@ public partial class MainWindow
             var next = _pendingDestination;
             _pendingDestination = null;
             _session = null;
+            XrayPolicyPanel.IsEnabled = true;
             ConnectButton.IsEnabled = true;
             RefreshHomeAction();
             if (_closeAfterStop) Close();

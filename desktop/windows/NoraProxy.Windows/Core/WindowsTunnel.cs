@@ -13,7 +13,7 @@ internal sealed class TunnelError(string text, string code = "native_start_faile
 
 internal static class WindowsTunnel
 {
-    internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token)
+    internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token, string? localXrayRequest = null)
     {
         if (!entry.CanTunnel) throw new TunnelError("کانفیگ یا روش انتقال پشتیبانی نمی‌شود.", "invalid_configuration");
         if (!entry.CanUseXray) NativeProfile.Validate(entry.Kind, entry.Value);
@@ -21,21 +21,20 @@ internal static class WindowsTunnel
         Directory.CreateDirectory(directory);
         using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        await RunEngineAsync(entry, report, token, CreateEngine);
+        await RunEngineAsync(entry, report, token, item => CreateEngine(item, localXrayRequest));
     }
 
-    private static IVpnEngine CreateEngine(SubscriptionEntry entry)
+    private static IVpnEngine CreateEngine(SubscriptionEntry entry, string? localXrayRequest)
     {
         return entry.Kind switch {
-            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
+            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(localXrayRequest ?? entry.Value),
             "ssh" => new WindowsSshVpn(entry.Value),
             "wireguard" => new WindowsWireGuard(entry.Value),
             _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
         };
     }
 
-    // Only the engine boundary is substituted in tests; no route or privilege options
-    // are exposed to the desktop, installer or privileged broker.
+    // The test seam substitutes only the engine boundary.
     internal static async Task RunEngineAsync(SubscriptionEntry entry, Action<string,string> report,
         CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine)
     {
