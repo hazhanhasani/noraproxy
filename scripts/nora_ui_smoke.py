@@ -107,12 +107,25 @@ def decline_reports():
     return False
 
 
+def is_setting_action(control, title):
+    # Compose exposes a title alone or merges it with the row description.
+    # An explanatory sentence that merely mentions the title is not a target.
+    control = " ".join(control.split())
+    return control == title or any(control.startswith(title + separator)
+                                   for separator in (" ", ", ", "، "))
+
+
 def reveal_setting(label):
-    # The AVD can round or reset an override while finishing first boot. Anchor
-    # the gesture to the live app rectangle so it never starts on navigation.
-    for _ in range(5):
+    # Anchor scrolling to live app bounds, away from system navigation.
+    for attempt in range(6):
         nodes = screen()
-        if any(label in control for control, _ in nodes):
+        for control, bounds in nodes:
+            if is_setting_action(control, label):
+                x, y, u, v = map(int, re.findall(r"\d+", bounds))
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                time.sleep(.6)
+                return
+        if attempt == 5:
             break
         rects = [list(map(int, re.findall(r"\d+", b))) for _, b in nodes]
         left, top, right, bottom = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
@@ -121,7 +134,7 @@ def reveal_setting(label):
         end = str(top + (bottom - top) // 5)
         adb("shell", "input", "swipe", x, start, x, end, "400")
         time.sleep(1)
-    find(label, tap=True)
+    raise AssertionError("Missing settings action: " + label)
 
 
 def native_profile_check():
@@ -316,6 +329,7 @@ def run():
     capture("06-smart-settings")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     reveal_setting("حریم خصوصی")
+    find("تو تصمیم می‌گیری")
     find("پنهان‌کردن نام سرور در ویجت")
     capture("06-privacy-settings")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
