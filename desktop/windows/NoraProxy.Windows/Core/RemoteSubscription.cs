@@ -121,7 +121,12 @@ internal static class RemoteSubscription
 
     private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken token)
     {
-        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
+        return await ConnectEndpointAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, token);
+    }
+
+    internal static async Task<Stream> ConnectEndpointAsync(string host, int port, CancellationToken token)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(host, token);
         if (addresses.Length == 0 || addresses.Any(a => !IsPublic(a)))
             throw new HttpRequestException("نشانی اشتراک عمومی نیست.");
         foreach (var address in addresses.Take(8))
@@ -129,7 +134,7 @@ internal static class RemoteSubscription
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token);
+                await socket.ConnectAsync(new IPEndPoint(address, port), token);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch (SocketException) { socket.Dispose(); }

@@ -24,6 +24,19 @@ public static class SubscriptionImport
             return [new SubscriptionEntry(id, native, title + " · " + id.ToString("N")[..6], text, DateTimeOffset.UtcNow)];
         }
 
+        // Accept an offline subscription export without following embedded URLs.
+        if (text.StartsWith('{') || text.StartsWith('[') || !text.Contains("://"))
+        {
+            try
+            {
+                var bundle = SubscriptionFormats.Parse(text);
+                if (bundle.Skipped != 0)
+                    throw new ArgumentException("برخی ورودی‌ها معتبر نیستند. فایل را بررسی کنید.");
+                return bundle;
+            }
+            catch (System.IO.InvalidDataException ex) { throw new ArgumentException(ex.Message); }
+        }
+
         var lines = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length > 500)
             throw new ArgumentException("در هر بار حداکثر ۵۰۰ ورودی پشتیبانی می‌شود.");

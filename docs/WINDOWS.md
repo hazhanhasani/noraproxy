@@ -10,6 +10,8 @@ The native WPF x64 preview handles three connection families. Production signing
 
 
 ## What is implemented
+- Check TCP setup time for a selected Xray server from Locations. The measurement includes DNS and uses the current network. It does not authenticate or prove VPN connectivity.
+- Import complete Base64 or JSON lists from local files. Structured JSON objects are for display only. Imported files never trigger nested subscription downloads.
 - Refresh all subscriptions sequentially with cancellation. Completed updates are saved independently. A failed download leaves that group intact.
 
 - Persian RTL WPF interface with Home, Locations, Subscriptions and Settings.

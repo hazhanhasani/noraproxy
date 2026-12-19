@@ -292,9 +292,25 @@
                         </Border>
                       </Grid>
                     </Button>
-                    <Button Grid.Column="1" Tag="{Binding Entry}" Click="FavoriteLocation_Click"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                      <Button Tag="{Binding Entry}" Click="MeasureLocation_Click" Content="سنجش"
+                              ToolTip="زمان برقراری TCP با سرور، شامل DNS و بدون ارسال رمز"
+                              AutomationProperties.Name="سنجش زمان پاسخ سرور" Margin="0" Padding="5,2" FontSize="11">
+                        <Button.Style>
+                          <Style TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Entry.CanUseXray}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Button.Style>
+                      </Button>
+                    <Button Tag="{Binding Entry}" Click="FavoriteLocation_Click"
                             Content="{Binding Star}" ToolTip="{Binding FavoriteLabel}" AutomationProperties.Name="{Binding FavoriteLabel}"
                             MinWidth="38" FontSize="19" Foreground="{DynamicResource WarningBrush}" Margin="0"/>
+                    </StackPanel>
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -609,7 +625,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel>
             <TextBlock Text="افزودن اشتراک یا کانفیگ" Style="{StaticResource TitleStyle}"/>
-              <TextBlock Text="لینک‌های اشتراک، کانفیگ VPN با SSH و اثر انگشت یا یک فایل WireGuard" Margin="0,0,0,8"
+              <TextBlock Text="لینک اشتراک، فهرست Base64 یا JSON، کانفیگ SSH با اثر انگشت یا فایل WireGuard" Margin="0,0,0,8"
                          Style="{StaticResource MutedStyle}" FontSize="12"/>
               <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"

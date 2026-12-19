@@ -24,6 +24,16 @@ internal static class RemoteSubscriptionTests
         Require(parsed.Count == 2 && parsed[0].DisplayName == "Germany" && parsed[1].DisplayName == "Netherlands", "Did not parse supported lines, names or deduplicate.");
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Require(RemoteSubscription.ParsePayload(encoded).Count == 2, "URL-safe Base64 subscription failed.");
+        var offline = Convert.ToBase64String(Encoding.UTF8.GetBytes(vless + "\n" + trojan));
+        Require(SubscriptionImport.Parse(offline).Count == 2, "Offline import must preserve both profiles.");
+        Require(WindowsXrayProfile.Endpoint(vless) == ("example.invalid", 443), "Wrong VLESS probe destination.");
+        Require(WindowsXrayProfile.Endpoint(trojan) == ("example.invalid", 443), "Wrong Trojan probe destination.");
+        try
+        {
+            using var unexpected = await RemoteSubscription.ConnectEndpointAsync("127.0.0.1", 443, CancellationToken.None);
+            throw new Exception("Private destination allowed.");
+        }
+        catch (HttpRequestException) { }
         string B64(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd('=');
         string vmess = "vmess://" + B64("""{"add":"vm.example.invalid","port":"443","id":"fixture","ps":"🇫🇷 Paris"}""");
         string ss = "ss://" + B64("aes-256-gcm:fixture") + "@edge.example.invalid:443#SS";

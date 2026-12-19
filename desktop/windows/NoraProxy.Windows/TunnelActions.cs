@@ -139,7 +139,7 @@ public partial class MainWindow
 
     private async void File_Click(object sender, RoutedEventArgs args)
     {
-        var dialog = new OpenFileDialog { Filter = "VPN|*.conf;*.txt|All|*.*" };
+        var dialog = new OpenFileDialog { Filter = "VPN|*.conf;*.txt;*.json|All|*.*" };
         if (dialog.ShowDialog(this) != true) return;
         try
         {

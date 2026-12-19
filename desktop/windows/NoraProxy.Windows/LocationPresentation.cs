@@ -72,6 +72,25 @@ public partial class MainWindow
         SaveLocationPreferences();
     }
 
+    private async void MeasureLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: SubscriptionEntry { CanUseXray: true } entry } button) return;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_subscriptionLifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        button.IsEnabled = false;
+        button.Content = "…";
+        try
+        {
+            var (host, port) = WindowsXrayProfile.Endpoint(entry.Value);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            using var stream = await RemoteSubscription.ConnectEndpointAsync(host, port, deadline.Token);
+            button.Content = PersianCount((int)timer.ElapsedMilliseconds) + " ms";
+        }
+        catch (OperationCanceledException) { button.Content = "مهلت تمام شد"; }
+        catch (Exception) { button.Content = "ناموفق"; }
+        finally { button.IsEnabled = true; }
+    }
+
     private void FavoriteLocation_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: SubscriptionEntry { Kind: not "subscription" } entry }) return;

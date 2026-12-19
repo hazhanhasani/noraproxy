@@ -44,6 +44,14 @@ internal static partial class WindowsXrayProfile
         return config.ToJsonString();
     }
 
+    internal static (string Host, int Port) Endpoint(string shareLink)
+    {
+        using var config = JsonDocument.Parse(BuildTun(shareLink));
+        var settings = config.RootElement.GetProperty("outbounds")[0].GetProperty("settings");
+        var node = settings.TryGetProperty("vnext", out var peers) ? peers[0] : settings.GetProperty("servers")[0];
+        return (node.GetProperty("address").GetString()!, node.GetProperty("port").GetInt32());
+    }
+
     internal static string BuildTun(string shareLink)
     {
         if (shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
