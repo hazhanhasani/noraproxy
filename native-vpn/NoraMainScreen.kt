@@ -1798,7 +1798,7 @@ fun MainScreen(
                                     }
                                 }
                                 item {
-                                    NoraSettingsPanel("حفاظت سیستم") {
+                                    NoraSettingsPanel("محافظت در برابر نشت ترافیک") {
                                         NoraSettingExplanation(
                                             "مسدودکردن اینترنت بدون تونل",
                                             "در تنظیمات VPN اندروید، اتصال همیشگی را فعال کن و «مسدودکردن اتصال بدون VPN» را روشن کن. این قفل را خود اندروید اعمال می‌کند.",
@@ -1895,7 +1895,7 @@ fun MainScreen(
                                     }
                                 }
                                 item {
-                                    NoraSettingsPanel("هدف انتخاب") {
+                                    NoraSettingsPanel("هدف انتخاب خودکار") {
                                         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).selectableGroup()) {
                                             if (!smartMode) Text("برای تغییر هدف، اتصال هوشمند را روشن کن.",
                                                 color = muted, style = MaterialTheme.typography.bodySmall)
