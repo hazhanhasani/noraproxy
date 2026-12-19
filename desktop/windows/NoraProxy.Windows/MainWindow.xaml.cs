@@ -272,13 +272,15 @@ public partial class MainWindow : Window
         RefreshSubscriptions();
     }
 
+    private IEnumerable<SubscriptionEntry> VisibleEntries => Entries.Where(entry => !entry.IsArchived);
+
     private void RefreshSubscriptions()
     {
         if (SubscriptionEntries is null || SubscriptionEmpty is null || GroupCounter is null) return;
         var search = SubscriptionSearch?.Text.Trim() ?? "";
         bool configs = _subscriptionSection == "configs";
         ConfigSources.Visibility = configs ? Visibility.Visible : Visibility.Collapsed;
-        var visible = Entries.Where(entry =>
+        var visible = VisibleEntries.Where(entry =>
             (!configs || _configSource == "all" || entry.SourceSubscriptionId.HasValue == (_configSource == "remote")) &&
             (configs ? entry.Kind != "subscription" : entry.Kind == "subscription") &&
             (entry.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -296,7 +298,10 @@ public partial class MainWindow : Window
         if (!_storageAvailable) return;
         try
         {
+            if (NativeProfile.Detect(ImportInput.Text.TrimStart('\uFEFF').Trim()) == "openvpn")
+                throw new ArgumentException("این نوع کانفیگ فعلاً در دسترس نیست.");
             var items = SubscriptionImport.Parse(ImportInput.Text);
+            if (items.Any(item => item.IsArchived)) throw new ArgumentException("این نوع کانفیگ فعلاً در دسترس نیست.");
             var newItems = items.Where(item => !Entries.Any(existing =>
                 existing.Kind == item.Kind && existing.Value == item.Value)).ToList();
             if (newItems.Count == 0)
@@ -314,8 +319,8 @@ public partial class MainWindow : Window
             SubscriptionFeedback.Text = $"{newItems.Count} مورد رمزگذاری و ذخیره شد.";
             UpdateCounts();
             var sources = newItems.Where(item => item.CanRefresh).ToArray();
-            if (sources.Length == 1) await RefreshSubscriptionAsync(sources[0]);
-            else if (sources.Length > 1) SubscriptionFeedback.Text = "اشتراک‌ها ذخیره شدند؛ برای هرکدام «دریافت کانفیگ‌ها» را بزنید.";
+            if (sources.Length == 1) await RunRefreshAsync(sources);
+            else if (sources.Length > 1) SubscriptionFeedback.Text = "اشتراک‌ها ذخیره شدند؛ «تازه‌سازی همهٔ اشتراک‌ها» را بزنید.";
         }
         catch (ArgumentException ex) { TrackWindowsError("invalid_configuration"); ImportFeedback.Text = ex.Message; }
         catch (Exception)
@@ -493,7 +498,7 @@ public partial class MainWindow : Window
         var search = LocationSearch?.Text.Trim() ?? "";
         var kind = _locationProtocol;
         var recentOrder = _recentLocations.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
-        var matches = Entries.Where(entry => entry.Kind != "subscription" &&
+        var matches = VisibleEntries.Where(entry => entry.Kind != "subscription" &&
             (string.IsNullOrEmpty(kind) || entry.Kind == kind ||
              (kind == "supported" && entry.CanTunnel) ||
              (kind == "xray" && entry.Kind is "vless" or "trojan" or "ss" or "vmess")) &&
@@ -522,18 +527,18 @@ public partial class MainWindow : Window
     private void UpdateCounts()
     {
         RefreshUsageCard();
-        HomeCount.Text = Entries.Count == 0 ? "مشاهده و انتخاب گروه" :
+        HomeCount.Text = !VisibleEntries.Any() ? "مشاهده و انتخاب گروه" :
             PersianCount(Entries.Count(e => e.Kind == "subscription")) + " اشتراک · " +
-            PersianCount(Entries.Count(e => e.Kind != "subscription")) + " کانفیگ";
-        SelectedHeading.Visibility = SelectedCard.Visibility = Entries.Any(e => e.Kind != "subscription")
+            PersianCount(VisibleEntries.Count(e => e.Kind != "subscription")) + " کانفیگ";
+        SelectedHeading.Visibility = SelectedCard.Visibility = VisibleEntries.Any(e => e.Kind != "subscription")
             ? Visibility.Visible : Visibility.Collapsed;
         if (_session is null && TunnelState.Text is "شروع با نورا" or "انتخاب سرور" or "خاموش")
         {
             HeaderStatus.Text = _selected != null ? "آماده" : "بدون مسیر";
             if (_selected == null)
             {
-                TunnelState.Text = Entries.Count == 0 ? "شروع با نورا" : "انتخاب سرور";
-                TunnelInfo.Text = Entries.Count == 0 ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
+                TunnelState.Text = !VisibleEntries.Any() ? "شروع با نورا" : "انتخاب سرور";
+                TunnelInfo.Text = !VisibleEntries.Any() ? "لینک یا فایل کانفیگ را وارد کن." : "یک مسیر از فهرست انتخاب کن.";
             }
         }
         RefreshLocations();

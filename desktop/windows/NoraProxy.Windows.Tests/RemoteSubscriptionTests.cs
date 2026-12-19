@@ -18,6 +18,8 @@ internal static class RemoteSubscriptionTests
         const string trojan = "trojan://FIXTURE@example.invalid:443#Netherlands";
         string payload = string.Join('\n', vless, "# synthetic", "https://ignored.example.invalid/nested", vless, trojan);
         var parsed = RemoteSubscription.ParsePayload(payload);
+        var paused = RemoteSubscription.ParsePayload(vless + "\nopenvpn://test.example.invalid:443");
+        Require(paused.Count == 1 && paused.Skipped == 1, "Archived profiles must not enter the active group.");
         static void Require(bool result, string failure) { if (!result) throw new Exception(failure); }
         Require(parsed.Count == 2 && parsed[0].DisplayName == "Germany" && parsed[1].DisplayName == "Netherlands", "Did not parse supported lines, names or deduplicate.");
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

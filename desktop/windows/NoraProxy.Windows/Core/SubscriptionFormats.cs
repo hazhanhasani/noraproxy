@@ -42,7 +42,7 @@ internal static class SubscriptionFormats
         int skipped = 0;
         void Add(SubscriptionEntry? entry)
         {
-            if (entry is null) { skipped++; return; }
+            if (entry is null || entry.IsArchived) { skipped++; return; }
             if (!seen.Add((entry.Kind, entry.Value))) return;
             entries.Add(entry);
             if (entries.Count > 500) throw new InvalidDataException("بیش از ۵۰۰ کانفیگ در این اشتراک وجود دارد.");

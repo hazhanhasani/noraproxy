@@ -44,7 +44,7 @@ class WindowsNavigationParityTest(unittest.TestCase):
         root = ET.parse(BASE / "MainWindow.xaml").getroot()
         for group, expected, handler in [
             ("LocationSection", {"all", "favorites", "recent"}, "LocationSection_Checked"),
-            ("LocationProtocol", {"", "supported", "xray", "ssh", "openvpn", "wireguard"}, "LocationProtocol_Checked"),
+            ("LocationProtocol", {"", "supported", "xray", "ssh", "wireguard"}, "LocationProtocol_Checked"),
             ("ConfigSource", {"all", "local", "remote"}, "ConfigSource_Checked"),
             ("SubscriptionSection", {"subscriptions", "configs"}, "SubscriptionSection_Checked"),
         ]:

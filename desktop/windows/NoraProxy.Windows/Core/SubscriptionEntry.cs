@@ -5,7 +5,9 @@ public sealed record SubscriptionEntry(
     Guid Id, string Kind, string DisplayName, string Value, DateTimeOffset ImportedAt, Guid? SourceSubscriptionId = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool CanTunnel => Kind is "ssh" or "openvpn" or "wireguard"
+    internal bool IsArchived => Kind is "openvpn" or "openvpn-link" or "json-openvpn-link";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanTunnel => Kind is "ssh" or "wireguard"
         ? SourceSubscriptionId is null && NativeProfile.Detect(Value) == Kind : CanUseXray;
 
     [System.Text.Json.Serialization.JsonInclude]

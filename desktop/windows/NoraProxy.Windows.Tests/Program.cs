@@ -142,7 +142,8 @@ using var ca = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), Da
 var inline = "client\ndev tun\nremote example.org 1194 udp\nremote-cert-tls server\n" +
     "<auth-user-pass>\nu\nPRIVATE\n</auth-user-pass>\n<ca>\n" + ca.ExportCertificatePem() + "\n</ca>";
 var open = SubscriptionImport.Parse(inline).Single();
-Assert(open.CanTunnel && open.Kind == "openvpn", "OpenVPN roundtrip");
+Assert(!open.CanTunnel && open.IsArchived, "Archived profiles must stay offline");
+Assert((open with { Kind = "openvpn-link" }).IsArchived, "Dormant subscription links must stay hidden");
 var command = WindowsOpenVpn.Command("openvpn.exe", "test-event");
 Assert(command.ArgumentList.Take(2).SequenceEqual(["--config", "stdin"]) &&
     !command.ArgumentList.Contains("--log") && command.RedirectStandardInput && command.RedirectStandardOutput &&

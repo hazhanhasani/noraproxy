@@ -29,7 +29,6 @@ internal static class WindowsTunnel
         return entry.Kind switch {
             "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
             "ssh" => new WindowsSshVpn(entry.Value),
-            "openvpn" => new WindowsOpenVpn(entry.Value),
             "wireguard" => new WindowsWireGuard(entry.Value),
             _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
         };

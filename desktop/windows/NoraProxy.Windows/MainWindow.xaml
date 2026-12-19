@@ -219,8 +219,6 @@
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationProtocol" Tag="ssh" Content="SSH"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
-            <RadioButton GroupName="LocationProtocol" Tag="openvpn" Content="OpenVPN"
-                         Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
             <RadioButton GroupName="LocationProtocol" Tag="wireguard" Content="WireGuard"
                          Checked="LocationProtocol_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
@@ -353,6 +351,8 @@
             <RadioButton GroupName="ConfigSource" Tag="remote" Content="از اشتراک"
                          Checked="ConfigSource_Checked" Style="{StaticResource AppearanceSegmentStyle}"/>
           </UniformGrid>
+          <Button x:Name="RefreshAll" Content="تازه‌سازی همهٔ اشتراک‌ها" Margin="0,0,0,7"
+                  Style="{StaticResource ChipButtonStyle}" Click="RefreshAll_Click"/>
           <TextBlock x:Name="SubscriptionFeedback" Style="{StaticResource MutedStyle}" Margin="0,0,0,7"/>
 
         </StackPanel>
@@ -609,7 +609,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel>
             <TextBlock Text="افزودن اشتراک یا کانفیگ" Style="{StaticResource TitleStyle}"/>
-              <TextBlock Text="لینک‌های اشتراک، کانفیگ VPN با SSH و اثر انگشت یا یک فایل OpenVPN یا WireGuard" Margin="0,0,0,8"
+              <TextBlock Text="لینک‌های اشتراک، کانفیگ VPN با SSH و اثر انگشت یا یک فایل WireGuard" Margin="0,0,0,8"
                          Style="{StaticResource MutedStyle}" FontSize="12"/>
               <TextBox AutomationProperties.Name="لینک یا کانفیگ" x:Name="ImportInput" IsUndoEnabled="False" MaxLength="65536" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}"
