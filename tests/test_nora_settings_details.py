@@ -14,7 +14,7 @@ class SettingsDetailsTest(unittest.TestCase):
 
     def test_smart_groups_and_preserves_every_preference_owner(self):
         smart = self.details("Smart", "History")
-        for panel in ("رفتار اتصال", "هدف انتخاب", "پایش شبکه", "بازیابی مسیر"):
+        for panel in ("رفتار اتصال", "هدف انتخاب خودکار", "پایش شبکه", "بازیابی مسیر"):
             self.assertIn(f'NoraSettingsPanel("{panel}")', smart)
         for key in ("smart_mode", "auto_recovery", "network_aware", "active_monitoring",
                     "monitor_rate", "mobile_saver", "selection_goal", "failure_threshold", "cooldown_minutes"):
@@ -23,7 +23,7 @@ class SettingsDetailsTest(unittest.TestCase):
 
     def test_privacy_discloses_external_destination_and_preserves_opt_in(self):
         privacy = self.details("Privacy", "Smart")
-        for panel in ("ویجت", "حفاظت سیستم", "آزمون بیرونی", "شناسهٔ اشتراک"):
+        for panel in ("ویجت", "محافظت در برابر نشت ترافیک", "آزمون بیرونی", "شناسهٔ اشتراک"):
             self.assertIn(f'NoraSettingsPanel("{panel}")', privacy)
         self.assertIn("NoraSubscriptionIdentity.setEnabled(enabled)", privacy)
         self.assertIn("NoraSubscriptionIdentity.reset()", privacy)
