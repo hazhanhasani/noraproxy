@@ -245,7 +245,7 @@ jobs:
             }
             $sources = "$runtime/notices/Sources.txt"
             (Get-Content $sources) -replace '^Review build only\..*','Windows preview. Verify the setup publisher and checksum before installing.' | Set-Content $sources
-            & $iscc /Q /DPreviewBundle "/DDesktopSource=$desktop" "/DRuntimeSource=$runtime" "/DBrokerSource=$runtime" "/O$output" 'desktop/windows/installer/NoraTunnelRuntime.iss'
+            & $iscc /Q /DPreviewBundle "/DDesktopSource=$desktop" "/DRuntimeSource=$runtime" "/DBrokerSource=$runtime" "/DOutputPath=$output" 'desktop/windows/installer/NoraTunnelRuntime.iss'
             if ($LASTEXITCODE -ne 0) { throw 'Combined setup build failed' }
           }
       - name: Sign the Windows installer with Azure Artifact Signing
