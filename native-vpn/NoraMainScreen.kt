@@ -1822,6 +1822,11 @@ fun MainScreen(
                                     }
                                 }
                                 item {
+                                    NoraSettingsPanel("اشتراک از طریق هات‌اسپات") {
+                                        NoraLanSharing(appState.isRunning, appVisible) { onNavigate(MainDestination.Settings) }
+                                    }
+                                }
+                                item {
                                     NoraSettingsPanel("آزمون بیرونی") {
                                         NoraSettingExplanation(
                                             "آزمون نشت DNS، IPv6 و WebRTC",
@@ -2472,6 +2477,40 @@ private fun NoraHomeContent(
         }
     }
 }
+
+@Composable
+private fun NoraLanSharing(running: Boolean, visible: Boolean, openSettings: () -> Unit) {
+    var details by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(running, visible, refresh) {
+        details = ""
+        if (!visible || !running || !MmkvManager.decodeSettingsBool(com.v2ray.ang.AppConfig.PREF_PROXY_SHARING)) return@LaunchedEffect
+        details = withContext(Dispatchers.IO) {
+            runCatching {
+                val addresses = java.net.NetworkInterface.getNetworkInterfaces().toList()
+                    .filter { it.isUp && !it.isLoopback && it.name.startsWithAnyLanPrefix() }
+                    .flatMap { it.inetAddresses.toList() }
+                    .filterIsInstance<java.net.Inet4Address>().filter { it.isSiteLocalAddress }
+                    .mapNotNull { it.hostAddress }.distinct()
+                val port = com.v2ray.ang.handler.SettingsManager.getHttpPort()
+                if (addresses.isEmpty() || port !in 1..65535) "نشانی شبکهٔ محلی پیدا نشد."
+                else "نشانی‌های احتمالی شبکهٔ محلی\n" + addresses.joinToString("\n") { "$it:$port" }
+            }.getOrDefault("نشانی شبکه در دسترس نیست.")
+        }
+    }
+    NoraSettingExplanation(
+        "پراکسی Xray روی شبکهٔ محلی",
+        "فقط روی شبکهٔ خصوصی، در بخش موتور Xray و پراکسی، پراکسی محلی و اشتراک آن را روشن کنید و اتصال را از نو برقرار کنید. دستگاه دیگر را به هات‌اسپات یا همان وای‌فای وصل کنید و پراکسی را دستی تنظیم کنید. برنامه‌های بدون پشتیبانی پراکسی از تونل عبور نمی‌کنند. دیگران در شبکه ممکن است به پراکسی دسترسی داشته باشند. پس از استفاده اشتراک را خاموش و اتصال را دوباره برقرار کنید.",
+        "تنظیمات موتور اتصال", onAction = openSettings
+    )
+    if (details.isNotEmpty()) {
+        Text(details, modifier = Modifier.padding(horizontal = 14.dp), color = light)
+    }
+    if (running) TextButton(onClick = { refresh++ }) { Text("بررسی دوبارهٔ نشانی‌ها") }
+}
+
+private fun String.startsWithAnyLanPrefix() = listOf("wlan", "ap", "swlan", "softap", "wifi", "eth")
+    .any { startsWith(it, ignoreCase = true) }
 
 @Composable
 private fun NoraBatterySuggestion() {

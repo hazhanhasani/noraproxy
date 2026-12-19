@@ -72,6 +72,7 @@ public partial class MainWindow
             current.Cancel();
             return;
         }
+        _quickTest?.Cancel();
         RememberLocation(entry);
         SelectProfile(entry);
         ShowPage(HomePage);
@@ -129,6 +130,7 @@ public partial class MainWindow
 
     private async void StartConnection(SubscriptionEntry entry)
     {
+        _quickTest?.Cancel();
         bool stopped = false;
         using var session = new CancellationTokenSource();
         _session = session;

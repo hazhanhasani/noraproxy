@@ -228,6 +228,9 @@
                     Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
             <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
           </DockPanel>
+          <Button x:Name="QuickRoute" Click="QuickRoute_Click" Style="{StaticResource FlatLinkStyle}"
+                  Content="سنجش و اتصال به سریع‌ترین Xray این فهرست" HorizontalAlignment="Stretch"/>
+          <TextBlock x:Name="QuickRouteStatus" Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,8"/>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
                      Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">
