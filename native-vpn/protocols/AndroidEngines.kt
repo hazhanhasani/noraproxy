@@ -61,6 +61,47 @@ internal class WireEngine(private val service: VpnService, private val spec: Wir
     }
 }
 
+internal class AwgEngine(private val service: VpnService, private val spec: WireSpec) : AndroidEngine, org.amnezia.awg.backend.Tunnel {
+    private val backend = org.amnezia.awg.backend.GoBackend(service)
+    @Volatile private var observed = org.amnezia.awg.backend.Tunnel.State.DOWN
+    override fun getName() = "NoraAWG"
+    override fun onStateChange(newState: org.amnezia.awg.backend.Tunnel.State) { observed = newState }
+
+    override suspend fun start() {
+        // Resolve before handing off: the library includes failed DNS names in its own warnings.
+        val numeric = spec.text.lines().joinToString("\n") { line ->
+            if (!line.substringBefore('=').trim().equals("Endpoint", true)) line else {
+                val endpoint = line.substringAfter('=').substringBefore('#').trim()
+                val host = endpoint.substringBeforeLast(':').removeSurrounding("[", "]")
+                val ip = InetAddress.getByName(host).hostAddress ?: throw TunnelFailure(Failure.DNS)
+                val literal = if (':' in ip) "[$ip]" else ip
+                "Endpoint = " + literal + ":" + endpoint.substringAfterLast(':')
+            }
+        }
+        try {
+            backend.setState(this, org.amnezia.awg.backend.Tunnel.State.UP, org.amnezia.awg.config.Config.parse(numeric.byteInputStream()))
+        } catch (e: org.amnezia.awg.backend.BackendException) {
+            throw TunnelFailure(when (e.reason) {
+                org.amnezia.awg.backend.BackendException.Reason.VPN_NOT_AUTHORIZED -> Failure.PERMISSION
+                org.amnezia.awg.backend.BackendException.Reason.DNS_RESOLUTION_FAILURE -> Failure.DNS
+                else -> Failure.ENGINE
+            })
+        }
+    }
+
+    override fun health(): Signal {
+        if (observed != org.amnezia.awg.backend.Tunnel.State.UP || backend.getState(this) != org.amnezia.awg.backend.Tunnel.State.UP) return Signal.DOWN
+        val stats = backend.getStatistics(this)
+        return Recovery.wireSignal(stats.peers().map {
+            stats.peer(it)?.latestHandshakeEpochMillis() ?: 0L
+        }, spec.peerCount, System.currentTimeMillis())
+    }
+
+    override suspend fun stop() {
+        if (backend.setState(this, org.amnezia.awg.backend.Tunnel.State.DOWN, null) != org.amnezia.awg.backend.Tunnel.State.DOWN) throw TunnelFailure(Failure.STOP)
+    }
+}
+
 internal class SshEngine(private val vpn: VpnService, private val spec: SshSpec) : AndroidEngine {
     private val session = SshSession(spec) { vpn.protect(it) }
     private var tun: ParcelFileDescriptor? = null

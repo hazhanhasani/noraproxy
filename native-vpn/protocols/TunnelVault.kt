@@ -76,11 +76,16 @@ internal object TunnelVault {
 
     @Synchronized fun get(context: Context, id: String) = read(context).single { it.row.id == id }
 
+    private fun validateWire(spec: WireSpec) {
+        if (spec.kind == TunnelKind.AMNEZIA) org.amnezia.awg.config.Config.parse(spec.text.byteInputStream())
+        else Config.parse(spec.text.byteInputStream())
+    }
+
     @Synchronized fun save(context: Context, text: String, id: String? = null, name: String? = null): TunnelRow {
         checkProfile(TunnelProfiles.detect(text)?.available != false, NATIVE_PROFILE_UNAVAILABLE)
         val spec = TunnelProfiles.parse(text)
         if (spec is WireSpec) {
-            try { Config.parse(spec.text.byteInputStream()) }
+            try { validateWire(spec) }
             catch (_: Exception) { throw ProfileError("موتور WireGuard این کانفیگ را نمی‌پذیرد") }
         }
         if (spec is SshSpec) {
@@ -109,13 +114,13 @@ internal object TunnelVault {
         var next = original
         for ((body, title) in profiles) {
             if (next.size >= 100) break
-            if (TunnelProfiles.detect(body) != TunnelKind.WIREGUARD) continue
+            if (TunnelProfiles.detect(body) !in setOf(TunnelKind.WIREGUARD, TunnelKind.AMNEZIA)) continue
             val spec = try {
-                (TunnelProfiles.parse(body) as WireSpec).also { Config.parse(it.text.byteInputStream()) }
+                (TunnelProfiles.parse(body) as WireSpec).also(::validateWire)
             } catch (_: Exception) { continue }
             if (next.any { it.row.kind == spec.kind && it.identity == spec.identity }) continue
             val id = UUID.randomUUID().toString()
-            val row = TunnelRow(id, title ?: "WireGuard · " + id.take(6), spec.kind)
+            val row = TunnelRow(id, title ?: spec.kind.label + " · " + id.take(6), spec.kind)
             next = revisedProfiles(next, SavedTunnel(row, spec.text, spec.identity))
         }
         if (next.size > original.size) commit(context, next)
