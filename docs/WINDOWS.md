@@ -1,8 +1,13 @@
 # NoraProxy for Windows — multi-protocol preview
 
-## Windows 0.2.3 preview
+## Windows 0.2.4 preview
 
-Use the combined x64 installer and its SHA-256 file from the Windows preview release. Windows may show **Unknown publisher** because this candidate has no Authenticode signature. Keep Windows security enabled. Disconnect, exit and uninstall a prior combined build first. Check the release and checksum before accepting the UAC prompt. Start NoraProxy normally from the Start menu.
+Only install one package. Both previews are unsigned. Windows may show **Unknown publisher**. Keep security enabled and check the matching SHA-256 file.
+
+- **Existing 0.2.1 desktop**. Check for an update in Settings or use `NoraProxy-Setup-0.2.4-win-x64.exe`. The app upgrades in place and retains the original per-user shortcuts. Choose **Yes** at the optional tunnel setup prompt for Xray and SSH. The protected runtime requires separate administrator consent. Declining leaves only the desktop installed. Run the same setup again to add the runtime. Silent desktop installations never start the separate installer.
+- **New installation or 0.2.3 combined setup**. Choose `NoraProxy-Xray-Setup-0.2.4-win-x64.exe` for one administrator setup. Launch **NoraProxy with Xray (Preview)** from Start without elevation.
+
+Disconnect and exit before installation. If a prior protected runtime or combined package exists, remove it in Windows Settings before replacing it. Keep the per-user data directory.
 
 ### Choosing a location
 
@@ -38,7 +43,7 @@ The native WPF x64 preview handles three connection families. Production signing
 
 ## Installer choices
 
-The main Windows job tests two setups. The per-user setup is for desktop-only updates. The combined NoraProxy-Xray-Setup preview includes the protected broker, tested helper, Wintun and desktop. It is a fresh install and requires administrator consent. Disconnect and remove a previous combined installation before replacing it. The combined client looks for a matching combined installer and checksum, then offers the release page for manual download. It never executes a per-user update over its protected directory. Signed publication requires publisher verification on both setups, the desktop and broker. The separate, explicitly authorized unsigned pre-release publishes only the tested combined setup and its SHA-256. It never becomes the latest Android release.
+The Windows job tests the desktop upgrade against the published 0.2.1 installer, then checks the matching protected runtime and the fresh combined package. The legacy updater is compiled from its pinned source and must verify the desktop installer. The protected client only offers combined release pages. A per-user client can also discover a newer combined-only release for manual migration. Unsigned updates use the GitHub release page in 0.2.4. The signed in-app installation path still checks the file and Authenticode. The preview does not replace the stable Android release.
 
 ## Required software and privileges
 
