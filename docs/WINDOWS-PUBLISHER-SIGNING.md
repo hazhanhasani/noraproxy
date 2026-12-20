@@ -9,7 +9,7 @@ computes the updater hash from the final signed installer bytes.
 
 ## Unsigned test distribution
 
-The owner can separately publish the 0.2.3 combined setup as an unsigned GitHub pre-release. The main branch push must explicitly contain the release marker from the workflow, or the owner must enter the matching preview tag in the manual unsigned input with signing off. The publication job consumes the tested artifact from that run, checks its SHA-256 again and refuses tag replacement. It cannot access signing credentials. Unsigned candidates do not qualify for the per-user in-app installer. Use a new version for a later signed build.
+The owner can separately publish the 0.2.4 desktop upgrade and combined setup as an unsigned GitHub pre-release. The main branch push must explicitly contain the release marker from the workflow, or the owner must enter the matching preview tag in the manual unsigned input with signing off. The publication job consumes the two tested artifacts from that run, checks each SHA-256 again and refuses tag replacement. It cannot access signing credentials. The 0.2.1 client can verify the upgrade checksum and open setup after confirmation. The upgrade asks separately before launching the hash-checked runtime setup with UAC. Starting in 0.2.4, unsigned preview announcements open the release page for manual installation. In-app execution still requires Authenticode. The signed build never embeds an unsigned runtime setup. Use a new version for a later signed build.
 
 ## Owner provisioning (required, not performed by the workflow)
 - Use a verified Azure Artifact Signing Public Trust profile, or adapt the

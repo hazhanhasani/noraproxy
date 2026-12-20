@@ -246,7 +246,7 @@ finally
 }
 // Installer updates must come only from the Windows preview release namespace.
 // Android releases and unexpected third-party download URLs are ignored.
-string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool tampered = false)
+string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool tampered = false, bool unsignedPair = false)
 {
     var file = $"NoraProxy-Setup-{tag.Replace("windows-preview-v", "")}-win-x64.exe";
     var origin = $"https://github.com/hazhanhasani/noraproxy/releases/download/{tag}/";
@@ -256,9 +256,16 @@ string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool
             (tampered ? "https://untrusted.example/installer.exe" : origin + file) });
     if (withHash)
         assets.Add(new { name = file + ".sha256", browser_download_url = origin + file + ".sha256" });
+    if (unsignedPair)
+    {
+        var bundleFile = file.Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-");
+        assets.Add(new { name = bundleFile, browser_download_url = origin + bundleFile });
+        assets.Add(new { name = bundleFile + ".sha256", browser_download_url = origin + bundleFile + ".sha256" });
+    }
     return System.Text.Json.JsonSerializer.Serialize(new[]
     {
-        new { tag_name = tag, draft = false, prerelease = true, assets }
+        new { name = unsignedPair ? "NoraProxy Windows • Unsigned Preview (x64)" : "Windows",
+            tag_name = tag, draft = false, prerelease = true, assets }
     });
 }
 var installed = WindowsUpdateService.CurrentVersion;
@@ -296,6 +303,25 @@ Assert(WindowsUpdateService.FindLatest(combinedJson, installed) == null &&
     WindowsUpdateService.FindLatest(Fixture(nextTag), installed, combined: true) == null &&
     WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-"),
         installed, combined: true) == null, "Combined channel isolation or integrity failed.");
+// A legacy install must see a combined-only release, but may never execute it in place.
+var oldDesktop = new Version(0, 2, 1);
+var firstBundle = Fixture("windows-preview-v0.2.3").Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-");
+var migration = WindowsUpdateService.SelectUpdate(firstBundle, oldDesktop, combined: false);
+Assert(migration is { ReleasePageOnly: true, IsBundle: true } && migration.Version == new Version(0, 2, 3)
+    && !WindowsUpdateService.IsOfficialDownload(migration), "Offer manual migration from 0.2.1 to 0.2.3.");
+string Together(string a, string b) => a[..^1] + "," + b[1..];
+var dualPreview = Fixture(nextTag, unsignedPair: true);
+var manual = WindowsUpdateService.SelectUpdate(dualPreview, installed, combined: false);
+Assert(manual is { IsBundle: false, ReleasePageOnly: true } && !WindowsUpdateService.IsOfficialDownload(manual),
+    "Preview desktop installer is visible but cannot be auto-executed.");
+Assert(WindowsUpdateService.SelectUpdate(dualPreview, installed, combined: true)
+    is { IsBundle: true, ReleasePageOnly: true }, "Protected installs always stay on the bundle.");
+Assert(WindowsUpdateService.SelectUpdate(Together(Fixture("windows-preview-v0.2.2"), firstBundle), oldDesktop, false)
+    == migration, "Newer bundle takes precedence over an obsolete desktop release.");
+Assert(WindowsUpdateService.SelectUpdate(Fixture(nextTag), installed, true) == null
+    && WindowsUpdateService.SelectUpdate(Fixture(nextTag, withHash: false).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-"), installed, false) == null
+    && WindowsUpdateService.SelectUpdate(combinedJson.Replace("https://github.com/", "https://untrusted.example/"), installed, false) == null,
+    "Never cross-install, accept an unpaired manifest, or trust an unrelated URL.");
 var official = WindowsUpdateService.FindLatest(Fixture(nextTag), installed)!;
 Assert(WindowsUpdateService.IsOfficialDownload(official), "Official release download locator.");
 var sha = new string('a', 64);

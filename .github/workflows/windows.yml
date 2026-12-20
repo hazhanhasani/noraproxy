@@ -35,7 +35,7 @@ on:
         default: false
         type: boolean
       unsigned_preview:
-        description: Enter windows-preview-v0.2.3 to publish the tested unsigned combined installer only
+        description: Enter windows-preview-v0.2.4 to publish the tested unsigned upgrade and combined installers
         required: false
         type: string
 
@@ -150,7 +150,7 @@ jobs:
             -p:PublishTrimmed=false -o out/windows/win-x64
           if (!(Test-Path 'out/windows/win-x64/NoraProxy.exe')) { throw 'Windows executable not found' }
           @'
-          NoraProxy Windows Multi-Protocol Preview 0.2.3
+          NoraProxy Windows Multi-Protocol Preview 0.2.4
           Native WPF client with Xray, SSH and WireGuard connection engines.
           Supported Xray links require the matching NoraProxy Tunnel Runtime
           in Program Files and consent to elevate the broker. Check docs/WINDOWS.md.
@@ -220,8 +220,10 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path 'out/windows/win-x64/*' -DestinationPath 'out/NoraProxy-Windows-Preview-win-x64.zip'
-      - name: Build a Windows per-user installer with Inno Setup
+      - name: Build Windows setups with Inno Setup
         shell: pwsh
+        env:
+          SIGNED_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
         run: |
           $ErrorActionPreference = 'Stop'
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
@@ -239,10 +241,7 @@ jobs:
           if (-not $iscc) { throw 'Inno Setup compiler ISCC.exe missing.' }
           $output = Join-Path (Get-Location) 'out\windows\installer'
           New-Item -Path $output -ItemType Directory -Force | Out-Null
-          & $iscc /Q ("/O" + $output) 'desktop/windows/installer/NoraProxy.iss'
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
-          $setup = Join-Path $output 'NoraProxy-Setup-0.2.3-win-x64.exe'
-          if (!(Test-Path $setup)) { throw 'Installable setup EXE missing.' }
+          $desktopOptions = @()
           if ($env:GITHUB_REF -eq 'refs/heads/main') {
             $runtime = (Resolve-Path 'out/runtime').Path
             $desktop = (Resolve-Path 'out/windows/win-x64').Path
@@ -256,7 +255,18 @@ jobs:
             (Get-Content $sources) -replace '^Review build only\..*','Windows preview. See the GitHub release for the checksum and signing status.' | Set-Content $sources
             & $iscc /Q /DPreviewBundle "/DDesktopSource=$desktop" "/DRuntimeSource=$runtime" "/DBrokerSource=$runtime" "/DOutputPath=$output" 'desktop/windows/installer/NoraTunnelRuntime.iss'
             if ($LASTEXITCODE -ne 0) { throw 'Combined setup build failed' }
+            if ($env:SIGNED_BUILD -eq 'false') {
+              & $iscc /Q /DPreviewBundle "/DRuntimeSource=$runtime" "/DBrokerSource=$runtime" "/DOutputPath=$output" 'desktop/windows/installer/NoraTunnelRuntime.iss'
+              if ($LASTEXITCODE -ne 0) { throw 'Standalone runtime setup build failed' }
+              $child = Join-Path $output 'NoraProxy-TunnelRuntime-Setup-win-x64.exe'
+              $childHash = (Get-FileHash $child -Algorithm SHA256).Hash
+              $desktopOptions = @("/DRuntimeSetup=$child", "/DRuntimeDigest=$childHash")
+            }
           }
+          & $iscc /Q @desktopOptions ("/O" + $output) 'desktop/windows/installer/NoraProxy.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+          $setup = Join-Path $output 'NoraProxy-Setup-0.2.4-win-x64.exe'
+          if (!(Test-Path $setup)) { throw 'Installable setup EXE missing.' }
       - name: Sign the Windows installer with Azure Artifact Signing
         if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
@@ -264,18 +274,18 @@ jobs:
           endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
           signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
           certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
-          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.2.3-win-x64.exe
+          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Setup-0.2.4-win-x64.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Sign NoraProxy-Xray-Setup-0.2.3-win-x64.exe
+      - name: Sign NoraProxy-Xray-Setup-0.2.4-win-x64.exe
         if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_windows_preview == true }}
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
         with:
           endpoint: ${{ vars.NORA_SIGN_ENDPOINT }}
           signing-account-name: ${{ vars.NORA_SIGN_ACCOUNT }}
           certificate-profile-name: ${{ vars.NORA_SIGN_CERTIFICATE_PROFILE }}
-          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Xray-Setup-0.2.3-win-x64.exe
+          files: ${{ github.workspace }}\out\windows\installer\NoraProxy-Xray-Setup-0.2.4-win-x64.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -289,28 +299,57 @@ jobs:
           ./scripts/verify_windows_publisher.ps1 -ExpectedSubject $env:NORA_SIGN_PUBLISHER_SUBJECT -Paths @(
             'out/windows/win-x64/NoraProxy.exe',
             'out/runtime/NoraProxy.TunnelBroker.exe',
-            'out/windows/installer/NoraProxy-Xray-Setup-0.2.3-win-x64.exe',
-            'out/windows/installer/NoraProxy-Setup-0.2.3-win-x64.exe'
+            'out/windows/installer/NoraProxy-Xray-Setup-0.2.4-win-x64.exe',
+            'out/windows/installer/NoraProxy-Setup-0.2.4-win-x64.exe'
           )
-      - name: Smoke-test Windows install and uninstall
+      - name: Check discovery and download using the original 0.2.1 updater
+        shell: pwsh
+        run: |
+          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.4-win-x64.exe'
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $setup)" | Set-Content "$setup.sha256" -Encoding ascii
+          dotnet run --project desktop/windows/LegacyUpdate.Tests -c Release -- $setup
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy update discovery or verification failed.' }
+      - name: Smoke-test Windows 0.2.1 upgrade, launch and uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.3-win-x64.exe'
+          $setup = Join-Path (Get-Location) 'out\windows\installer\NoraProxy-Setup-0.2.4-win-x64.exe'
           $installedDir = Join-Path $env:LOCALAPPDATA 'Programs\NoraProxy'
-          # This installer is desktop-only; do not stage a privileged runtime.
+          # A silent desktop upgrade must never install or prompt for the separate runtime.
           $protectedRuntime = Join-Path $env:ProgramFiles 'NoraProxy\TunnelRuntime'
           if (Test-Path -LiteralPath $protectedRuntime) { throw 'Installer smoke test needs a clean runtime baseline.' }
+          $old = Join-Path $env:RUNNER_TEMP 'NoraProxy-Setup-0.2.1-win-x64.exe'
+          Invoke-WebRequest 'https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'd26a5a8b7eb39ac9dfae2d48eea00e71ecb3da6983761836da48e9d5c1d71be2') { throw 'Unexpected 0.2.1 installer' }
+          $opts = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
+          if ((Start-Process $old -ArgumentList $opts -Wait -PassThru).ExitCode -ne 0) { throw '0.2.1 install failed' }
+          $app = Join-Path $installedDir 'NoraProxy.exe'
+          if ((Get-Item $app).VersionInfo.FileVersion -notlike '0.2.1*') { throw '0.2.1 baseline missing' }
           $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Setup returned $($install.ExitCode)" }
-          if (!(Test-Path (Join-Path $installedDir 'NoraProxy.exe'))) { throw 'Installed EXE missing.' }
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash 'out/windows/win-x64/NoraProxy.exe').Hash) { throw 'Desktop was not upgraded in place' }
           if (Test-Path -LiteralPath $protectedRuntime) { throw 'Per-user setup unexpectedly installed a privileged runtime.' }
           $unexpected = @(Get-ChildItem -LiteralPath $installedDir -Recurse -File |
             Where-Object { $_.Name -match '(?i)(wintun\.dll|xray.*\.exe|.*broker.*\.exe)$' })
           if ($unexpected.Count -ne 0) { throw 'Privileged Xray payload must not be staged in the per-user installation.' }
-          'Package scope: per-user desktop preview; protected Xray runtime NOT included or tested by this setup.' |
+          'Desktop upgraded from 0.2.1 in place without silently installing a protected runtime.' |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          $app = Join-Path $installedDir 'NoraProxy.exe'
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -and '${{ inputs.publish_windows_preview }}' -ne 'true') {
+            $child = 'out/windows/installer/NoraProxy-TunnelRuntime-Setup-win-x64.exe'
+            if ((Start-Process $child -ArgumentList $opts -Wait -PassThru).ExitCode -ne 0) { throw 'Optional runtime install failed.' }
+            try {
+              if (Test-Path "$env:ProgramFiles/NoraProxy/Desktop") { throw 'Unexpected second desktop' }
+              foreach ($name in 'NoraProxy.TunnelBroker.exe','nora-xray-helper.exe','wintun.dll') {
+                if ((Get-FileHash "$protectedRuntime/$name").Hash -ne (Get-FileHash "out/runtime/$name").Hash) { throw "Runtime mismatch: $name" }
+              }
+              if ((Start-Process "$protectedRuntime/NoraProxy.TunnelBroker.exe" -ArgumentList '--check-installed-runtime' -Wait -PassThru).ExitCode -ne 0) { throw 'Optional runtime rejected.' }
+            } finally {
+              if ((Start-Process "$protectedRuntime/unins000.exe" -ArgumentList $opts -Wait -PassThru).ExitCode -ne 0) { throw 'Optional runtime removal failed' }
+            }
+            for ($i=0; $i -lt 100 -and (Test-Path $protectedRuntime); $i++) { Start-Sleep -Milliseconds 250 }
+            if (Test-Path $protectedRuntime) { throw 'Optional runtime left files behind' }
+          }
           $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
           $link = Join-Path $desktop 'NoraProxy.lnk'
           if (!(Test-Path $link)) { throw 'Default desktop shortcut missing.' }
@@ -358,7 +397,7 @@ jobs:
           $root = Join-Path $env:ProgramFiles 'NoraProxy'
           if (Test-Path $root) { throw 'Expected a clean runner.' }
           $opts = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
-          $exe = 'out/windows/installer/NoraProxy-Xray-Setup-0.2.3-win-x64.exe'
+          $exe = 'out/windows/installer/NoraProxy-Xray-Setup-0.2.4-win-x64.exe'
           if ((Start-Process $exe -ArgumentList $opts -Wait -PassThru).ExitCode -ne 0) { throw 'Combined setup failed.' }
           $runtime = "$root/TunnelRuntime"
           try {
@@ -380,8 +419,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: NoraProxy-Xray-Setup-0.2.3-win-x64
-          path: out/windows/installer/NoraProxy-Xray-Setup-0.2.3-win-x64.exe*
+          name: NoraProxy-Xray-Setup-0.2.4-win-x64
+          path: out/windows/installer/NoraProxy-Xray-Setup-0.2.4-win-x64.exe*
           retention-days: 7
           if-no-files-found: error
       - name: Retain empty Windows views for comparison with the emulator
@@ -392,11 +431,11 @@ jobs:
           path: ${{ runner.temp }}/nora-empty-views/*.png
           if-no-files-found: warn
           retention-days: 7
-      - name: Upload NoraProxy installable Setup EXE (unsigned preview)
+      - name: Retain the tested desktop upgrade and manifest
         uses: actions/upload-artifact@v4
         with:
-          name: NoraProxy-Setup-0.2.3-win-x64
-          path: out/windows/installer/NoraProxy-Setup-0.2.3-win-x64.exe
+          name: NoraProxy-Setup-0.2.4-win-x64
+          path: out/windows/installer/NoraProxy-Setup-0.2.4-win-x64.exe*
           if-no-files-found: error
           retention-days: 30
       - name: Publish signed Windows installer after smoke tests
@@ -406,15 +445,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = 'windows-preview-v0.2.3'
-          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.3-win-x64.exe'
+          $tag = 'windows-preview-v0.2.4'
+          $setup = 'out/windows/installer/NoraProxy-Setup-0.2.4-win-x64.exe'
           if (!(Test-Path $setup)) { throw 'Setup missing' }
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
           $checksum = "$setup.sha256"
-          "$hash  NoraProxy-Setup-0.2.3-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
+          "$hash  NoraProxy-Setup-0.2.4-win-x64.exe" | Set-Content -Path $checksum -Encoding ascii
           $notesFile = Join-Path $env:RUNNER_TEMP 'nora-win-notes.md'
           @'
-          NoraProxy Windows Multi-Protocol Preview 0.2.3 (signed)
+          NoraProxy Windows Multi-Protocol Preview 0.2.4 (signed)
           Includes the Android-style home, session diagnostics, private report controls and subscription usage.
           For Xray and SSH choose NoraProxy-Xray-Setup. This fresh-install bundle includes the protected runtime, requires UAC, and must be removed before replacing it.
           NoraProxy-Setup is the separate per-user desktop without this runtime.
@@ -435,8 +474,8 @@ jobs:
           if ($published -notcontains $tag) {
             [string]::Join([Environment]::NewLine, [string[]]$published) | python scripts/nora_release_version.py validate $tag --prefix windows-preview-v
             if ($LASTEXITCODE -ne 0) { throw 'Invalid or non-increasing Windows release version' }
-            $combined = 'out/windows/installer/NoraProxy-Xray-Setup-0.2.3-win-x64.exe'
-            gh release create $tag $setup $checksum $combined "$combined.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows Multi-Protocol Preview 0.2.3' --notes-file $notesFile --prerelease
+            $combined = 'out/windows/installer/NoraProxy-Xray-Setup-0.2.4-win-x64.exe'
+            gh release create $tag $setup $checksum $combined "$combined.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'NoraProxy Windows Multi-Protocol Preview 0.2.4' --notes-file $notesFile --prerelease
             if ($LASTEXITCODE -ne 0) { throw 'Failed to publish preview installer' }
           } else {
             Write-Host 'Windows preview release already exists; keeping original assets.'
@@ -451,41 +490,49 @@ jobs:
           retention-days: 14
 
   # Explicit owner release, separate from the Authenticode path. A normal push
-  # or PR never publishes a candidate. Only use this run's tested combined setup.
+  # or PR never publishes a candidate. Both setup files come from this run.
   unsigned-preview:
     needs: [tested-runtime, native-loopback, windows-preview]
     if: >-
       github.repository == 'hazhanhasani/noraproxy' &&
       github.ref == 'refs/heads/main' && success() &&
-      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview-v0.2.3-unsigned]')) ||
-       (github.event_name == 'workflow_dispatch' && !inputs.publish_windows_preview && inputs.unsigned_preview == 'windows-preview-v0.2.3'))
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview-v0.2.4-unsigned]')) ||
+       (github.event_name == 'workflow_dispatch' && !inputs.publish_windows_preview && inputs.unsigned_preview == 'windows-preview-v0.2.4'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    concurrency: windows-preview-v0.2.3
+    concurrency: windows-preview-v0.2.4
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: NoraProxy-Xray-Setup-0.2.3-win-x64
+          name: NoraProxy-Xray-Setup-0.2.4-win-x64
           path: candidate
-      - name: Verify the tested bytes and publish an unsigned Windows pre-release
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Setup-0.2.4-win-x64
+          path: candidate
+      - name: Verify both tested installers and publish an unsigned Windows pre-release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=windows-preview-v0.2.3
-          file=NoraProxy-Xray-Setup-0.2.3-win-x64.exe
+          tag=windows-preview-v0.2.4
+          bundle=NoraProxy-Xray-Setup-0.2.4-win-x64.exe
+          desktop=NoraProxy-Setup-0.2.4-win-x64.exe
           cd candidate
-          test -s "$file"
-          test -f "$file.sha256"
-          # The manifest was produced in the Windows job after uninstall.
-          expected=$(sha256sum "$file")
-          test "$(tr -d '\r' < "$file.sha256")" = "$expected"
+          for file in "$bundle" "$desktop"; do
+            test -s "$file"
+            test -f "$file.sha256"
+            expected=$(sha256sum "$file")
+            test "$(tr -d '\r' < "$file.sha256")" = "$expected"
+          done
+          # Never label the privileged fresh-install package as a per-user upgrade.
+          if cmp -s "$bundle" "$desktop"; then exit 1; fi
           cd ..
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' |
             python3 scripts/nora_release_version.py validate "$tag" --prefix windows-preview-v
@@ -493,7 +540,36 @@ jobs:
             echo "Refusing to replace an existing tag"
             exit 1
           fi
-          gh release create "$tag" "candidate/$file" "candidate/$file.sha256" \
+          gh release create "$tag" "candidate/$bundle" "candidate/$bundle.sha256" \
+            "candidate/$desktop" "candidate/$desktop.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "NoraProxy Windows 0.2.3 • Unsigned Preview (x64)" \
-            --notes-file desktop/windows/windows-preview-v0.2.3.md
+            --title "NoraProxy Windows 0.2.4 • Unsigned Preview (x64)" \
+            --notes-file desktop/windows/windows-preview-v0.2.4.md
+
+  verify-public-update:
+    needs: unsigned-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Setup-0.2.4-win-x64
+          path: candidate
+      - name: Confirm the original updater can discover and verify the public release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if dotnet run --project desktop/windows/LegacyUpdate.Tests -c Release -- \
+                candidate/NoraProxy-Setup-0.2.4-win-x64.exe --live; then exit 0; fi
+            sleep 15
+          done
+          exit 1

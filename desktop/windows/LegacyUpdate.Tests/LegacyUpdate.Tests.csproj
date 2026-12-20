@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>0.2.1</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <!-- Compile the updater as shipped, independently of the current desktop. -->
+  <Target Name="FetchLegacyUpdater" BeforeTargets="CoreCompile">
+    <DownloadFile SourceUrl="https://raw.githubusercontent.com/hazhanhasani/noraproxy/2bc5bc625e32c37d56c51e6e74fa30e580778931/desktop/windows/NoraProxy.Windows/Core/WindowsUpdateService.cs"
+                  DestinationFolder="$(IntermediateOutputPath)" Retries="2">
+      <Output TaskParameter="DownloadedFile" ItemName="LegacySource" />
+    </DownloadFile>
+    <VerifyFileHash File="@(LegacySource)" Algorithm="SHA256" Hash="6679556377565786375dac82babe236d66091243a6f542e50f17bee64686d0ad" />
+    <ItemGroup>
+      <Compile Include="@(LegacySource)" />
+    </ItemGroup>
+  </Target>
+</Project>

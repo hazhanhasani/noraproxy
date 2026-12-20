@@ -37,13 +37,7 @@ public partial class MainWindow : Window
         RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
-        if (WindowsUpdateService.IsCombined)
-        {
-            DownloadUpdateButton.Content = "مشاهدهٔ نسخهٔ جدید در گیت‌هاب";
-            InstallUpdateButton.Visibility = Visibility.Collapsed;
-            InstallUpdateInfo.Text = "بستهٔ یکپارچه را از صفحهٔ انتشار دریافت کنید. پیش از نصب، اتصال را قطع کنید و نسخهٔ ترکیبی قبلی را حذف کنید.";
-        }
-        RefreshSettingsUpdateSummary();
+        SetUpdateBusy(false);
         ShowPage(HomePage);
         Loaded += (_, _) =>
         {
@@ -366,10 +360,19 @@ public partial class MainWindow : Window
     {
         _updateBusy = busy;
         RefreshSettingsUpdateSummary();
+        bool manual = WindowsUpdateService.IsCombined || _availableUpdate?.ReleasePageOnly == true;
+        DownloadUpdateButton.Content = manual ? "مشاهدهٔ نسخهٔ جدید در گیت‌هاب" : "دانلود نسخه جدید";
+        InstallUpdateButton.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
+        InstallUpdateInfo.Text = WindowsUpdateService.IsCombined
+            ? "بستهٔ یکپارچهٔ Xray را بگیرید. پیش از جایگزینی، اتصال را قطع کنید و نسخهٔ یکپارچهٔ قبلی را حذف کنید."
+            : _availableUpdate?.IsBundle == true
+                ? "این بستهٔ یکپارچه با دسترسی مدیر جداگانه نصب می‌شود. پس از نصب از منوی Start گزینهٔ NoraProxy with Xray را باز کنید."
+                : manual ? "فایل NoraProxy-Setup را از گیت‌هاب بگیرید و پیش از اجرا هش آن را بررسی کنید."
+                         : "پیش از نصب، هش و امضای دیجیتال فایل بررسی می‌شود. نصب به تأیید شما نیاز دارد.";
         CheckUpdateButton.IsEnabled = !busy;
         DownloadUpdateButton.IsEnabled = !busy && _availableUpdate is not null
             && _verifiedInstaller is null;
-        InstallUpdateButton.IsEnabled = !busy && _availableUpdate is not null
+        InstallUpdateButton.IsEnabled = !busy && !manual && _availableUpdate is not null
             && _verifiedInstaller is not null;
     }
 
@@ -403,16 +406,16 @@ public partial class MainWindow : Window
                 _verifiedInstaller = null;
                 _automaticDownloadAttempts = 0;
             }
-            if (WindowsUpdateService.IsCombined && selected is not null)
+            _availableUpdate = selected;
+            if (selected is { ReleasePageOnly: true })
             {
-                _availableUpdate = selected;
                 _verifiedInstaller = null;
-                UpdateStatus.Text = $"نسخهٔ {selected.Version} منتشر شده است. بستهٔ Xray را از بخش Releases گیت‌هاب نورا بگیرید. ابتدا اتصال را قطع و نسخهٔ یکپارچهٔ قبلی را حذف کنید.";
+                UpdateStatus.Text = $"نسخهٔ {selected.Version} برای نصب دستی در دسترس است." +
+                    (selected.UnsignedPreview ? " این پیش‌نمایش امضای ناشر ندارد." : "");
                 return;
             }
-            _availableUpdate = selected;
             if (selected is null)
-                UpdateStatus.Text = "نسخه ویندوز شما به‌روز است.";
+                UpdateStatus.Text = "در گیت‌هاب بستهٔ سازگار جدیدتری برای ویندوز پیدا نشد.";
             else if (_verifiedInstaller is null)
             {
                 if (automatic && _automaticDownloadAttempts >= 3)
@@ -438,7 +441,7 @@ public partial class MainWindow : Window
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_updateBusy || _availableUpdate is not { } selected || _verifiedInstaller is not null) return;
-        if (WindowsUpdateService.IsCombined)
+        if (WindowsUpdateService.IsCombined || selected.ReleasePageOnly)
         {
             try
             {

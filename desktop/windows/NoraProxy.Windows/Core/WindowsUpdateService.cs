@@ -19,7 +19,12 @@ namespace NoraProxy.Windows.Core;
 /// GitHub checksums detect corrupt downloads; unsigned installers are not
 /// publisher-authenticated. Never silently execute untrusted or remote code.
 /// </summary>
-public sealed record WindowsUpdate(Version Version, string FileName, Uri InstallerUrl, Uri ChecksumUrl);
+public sealed record WindowsUpdate(Version Version, string FileName, Uri InstallerUrl, Uri ChecksumUrl)
+{
+    public bool IsBundle => FileName.StartsWith("NoraProxy-Xray-Setup-", StringComparison.Ordinal);
+    public bool UnsignedPreview { get; init; }
+    public bool ReleasePageOnly => IsBundle || UnsignedPreview;
+}
 
 public sealed class WindowsUpdateService : IDisposable
 {
@@ -58,10 +63,26 @@ public sealed class WindowsUpdateService : IDisposable
     public static WindowsUpdate? FindLatest(string json, Version installed, bool combined = false)
     {
         using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+        return FindLatest(doc.RootElement, installed, combined);
+    }
+
+    // Keep execution paths separate. A newer combined-only release is still news
+    // for a per-user install, but it can only be opened in the browser.
+    internal static WindowsUpdate? SelectUpdate(string json, Version installed, bool combined)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var bundle = FindLatest(doc.RootElement, installed, combined: true);
+        if (combined) return bundle;
+        var desktop = FindLatest(doc.RootElement, installed, combined: false);
+        return desktop is null || (bundle is not null && bundle.Version > desktop.Version) ? bundle : desktop;
+    }
+
+    private static WindowsUpdate? FindLatest(JsonElement releases, Version installed, bool combined)
+    {
+        if (releases.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Invalid GitHub releases response.");
         WindowsUpdate? latest = null;
-        foreach (var release in doc.RootElement.EnumerateArray())
+        foreach (var release in releases.EnumerateArray())
         {
             if (release.ValueKind != JsonValueKind.Object
                 || !release.TryGetProperty("tag_name", out var tagNode)
@@ -93,8 +114,13 @@ public sealed class WindowsUpdateService : IDisposable
                 if (name == checksum && uri == baseUrl + checksum) seenChecksum = true;
             }
             if (seenInstaller && seenChecksum)
-                latest = new WindowsUpdate(version, installer,
-                    new Uri(baseUrl + installer), new Uri(baseUrl + checksum));
+                latest = new WindowsUpdate(version, installer, new Uri(baseUrl + installer), new Uri(baseUrl + checksum))
+                {
+                    // This hint restricts the UI only. It never grants trust or bypasses Authenticode.
+                    UnsignedPreview = release.TryGetProperty("name", out var title)
+                        && title.ValueKind == JsonValueKind.String
+                        && title.GetString()!.Contains("Unsigned", StringComparison.OrdinalIgnoreCase)
+                };
         }
         return latest;
     }
@@ -107,7 +133,7 @@ public sealed class WindowsUpdateService : IDisposable
             throw new InvalidDataException("GitHub releases list is unexpectedly large.");
         var body = await response.Content.ReadAsStringAsync(ct);
         if (body.Length > 2_000_000) throw new InvalidDataException("GitHub response too long.");
-        return FindLatest(body, CurrentVersion, IsCombined);
+        return SelectUpdate(body, CurrentVersion, IsCombined);
     }
 
     public static string ParseChecksum(string text, string installerName)
@@ -218,7 +244,7 @@ public sealed class WindowsUpdateService : IDisposable
         var tag = $"windows-preview-v{item.Version}";
         var name = $"NoraProxy-Setup-{item.Version}-win-x64.exe";
         var prefix = $"https://github.com/{Repository}/releases/download/{tag}/";
-        return item.Version > new Version(0, 0, 0)
+        return !item.ReleasePageOnly && item.Version > new Version(0, 0, 0)
             && item.FileName == name
             && item.InstallerUrl.AbsoluteUri == prefix + name
             && item.ChecksumUrl.AbsoluteUri == prefix + name + ".sha256";

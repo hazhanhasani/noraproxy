@@ -11,22 +11,27 @@
 #ifdef DesktopSource
   #ifdef PreviewBundle
     #define ReviewName "NoraProxy with Xray (Preview)"
-    #define ReviewFile "NoraProxy-Xray-Setup-0.2.3-win-x64"
+    #define ReviewFile "NoraProxy-Xray-Setup-0.2.4-win-x64"
   #else
     #define ReviewName "NoraProxy with Xray (Review)"
     #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
   #endif
 #else
-  #define ReviewName "NoraProxy Tunnel Runtime (Review)"
-  #define ReviewFile "NoraProxy-TunnelRuntime-Review-win-x64"
+  #ifdef PreviewBundle
+    #define ReviewName "NoraProxy Tunnel Runtime (Preview)"
+    #define ReviewFile "NoraProxy-TunnelRuntime-Setup-win-x64"
+  #else
+    #define ReviewName "NoraProxy Tunnel Runtime (Review)"
+    #define ReviewFile "NoraProxy-TunnelRuntime-Review-win-x64"
+  #endif
 #endif
 [Setup]
 AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
 AppName={#ReviewName}
-AppVersion=0.2.3
+AppVersion=0.2.4
 AppPublisher=NoraProxy
 AppPublisherURL=https://github.com/hazhanhasani/noraproxy
-AppVerName={#ReviewName} 0.2.3
+AppVerName={#ReviewName} 0.2.4
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -71,5 +76,5 @@ begin
   else if CompareText(ExpandConstant('{app}'), Root + '\TunnelRuntime') <> 0 then
     Result := 'Only the protected default installation path is supported.'
   else if GetFileAttributesW(Root) <> $FFFFFFFF then
-    Result := 'An existing installation was found. Disconnect and remove the previous runtime in Windows Settings before installing this review build.';
+    Result := 'An existing installation was found. Disconnect, exit NoraProxy and remove the previous runtime or combined installation in Windows Settings first.';
 end;
