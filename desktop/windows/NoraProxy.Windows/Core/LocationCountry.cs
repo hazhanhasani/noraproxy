@@ -9,6 +9,14 @@ internal sealed record LocationCountry(string Code, string Name)
     private static readonly Regex Tokens = new(
         @"(?<![^\s|\[\]()_–—-])[A-Z]{2}(?![^\s|\[\]()_–—-])",
         RegexOptions.CultureInvariant);
+    // Whole labels only: a normal route called "GB London" or "GB" is not quota metadata.
+    private static readonly Regex ProviderCounter = new(
+        @"^(?:(?:GB|Days)\s+[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s+(?:GB|Days))$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    internal static bool IsProviderCounter(string label) =>
+        label.Length <= 80 && ProviderCounter.IsMatch(label.Trim());
+
     private static readonly Dictionary<string, string> LocalNames = new()
     {
         ["FR"] = "فرانسه", ["DE"] = "آلمان", ["GB"] = "بریتانیا", ["US"] = "ایالات متحده",
@@ -54,7 +62,8 @@ internal sealed record LocationCountry(string Code, string Name)
 
     public static LocationCountry? Identify(string label)
     {
-        if (string.IsNullOrWhiteSpace(label) || label.Length > 512 || label.Contains("://", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(label) || label.Length > 512 || label.Contains("://", StringComparison.Ordinal) ||
+            IsProviderCounter(label))
             return null;
         const int regionalIndicator = 0x1F1E6;
         LocationCountry? flag = null;

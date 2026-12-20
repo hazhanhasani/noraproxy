@@ -149,7 +149,17 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $helper).Hash.ToLowerInvariant()
           $broker = Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build'
           dotnet publish desktop/windows/NoraProxy.TunnelBroker/NoraProxy.TunnelBroker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true "-p:NoraXrayHelperSha256=$hash" -o $broker
-          if (!(Test-Path (Join-Path $broker 'NoraProxy.TunnelBroker.exe'))) { throw 'Broker output missing.' }
+          $brokerExe = Join-Path $broker 'NoraProxy.TunnelBroker.exe'
+          if (!(Test-Path $brokerExe)) { throw 'Broker output missing.' }
+          # PE Subsystem GUI (2) avoids the console even when ShellExecute uses runas.
+          # The installed end-to-end smoke below still exercises the protected IPC and engine.
+          $pe = [IO.File]::ReadAllBytes($brokerExe)
+          $start = [BitConverter]::ToInt32($pe, 0x3c)
+          if ($start -lt 64 -or $start -gt ($pe.Length - 96) -or
+              [BitConverter]::ToUInt32($pe, $start) -ne 0x00004550 -or
+              [BitConverter]::ToUInt16($pe, $start + 24 + 68) -ne 2) {
+            throw 'Tunnel broker must use the Windows GUI subsystem without a console.'
+          }
           # A default invocation must never start an engine or prompt for UAC.
           $p = Start-Process -FilePath (Join-Path $broker 'NoraProxy.TunnelBroker.exe') -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw 'Broker did not reject the missing session parameters.' }

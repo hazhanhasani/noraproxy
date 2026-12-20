@@ -22,6 +22,19 @@ internal static class RemoteSubscriptionTests
         Require(paused.Count == 1 && paused.Skipped == 1, "Archived profiles must not enter the active group.");
         static void Require(bool result, string failure) { if (!result) throw new Exception(failure); }
         Require(parsed.Count == 2 && parsed[0].DisplayName == "Germany" && parsed[1].DisplayName == "Netherlands", "Did not parse supported lines, names or deduplicate.");
+        var withProviderLabels = RemoteSubscription.ParsePayload(string.Join('\n', vless, "GB 141.24", "Days 4",
+            "vless://11111111-1111-4111-8111-111111111111@127.0.0.1:443#GB%20141.24",
+            "trojan://FIXTURE@0.0.0.0:443#Days%204",
+            "vless://11111111-1111-4111-8111-111111111111@edge.example.invalid:443#GB%20141.24",
+            "vless://11111111-1111-4111-8111-111111111111@localhost:443#GB%20Lab"));
+        Require(withProviderLabels.Count == 3 && withProviderLabels.Skipped == 0 &&
+            withProviderLabels.Any(e => e.DisplayName == "GB 141.24") &&
+            withProviderLabels.Any(e => e.DisplayName == "GB Lab"),
+            "Provider quota placeholders leaked into Locations, or real profiles were discarded.");
+        Require(LocationCountry.Identify("GB 141.24") == null &&
+            LocationCountry.Identify("Days 4") == null &&
+            LocationCountry.Identify("GB London")?.Code == "GB" &&
+            LocationCountry.Identify("GB")?.Code == "GB", "Quota text must not be interpreted as a UK flag.");
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Require(RemoteSubscription.ParsePayload(encoded).Count == 2, "URL-safe Base64 subscription failed.");
         var offline = Convert.ToBase64String(Encoding.UTF8.GetBytes(vless + "\n" + trojan));
