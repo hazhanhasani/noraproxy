@@ -112,6 +112,14 @@ internal static class RemoteSubscriptionTests
             Require(usage?.Traffic() == "۱٫۰ کیلوبایت باقی‌مانده" && usage.Percent == 50 &&
                 usage.Validity(1000) == "۲ روز باقی‌مانده" && usage.Validity(87401) == "منقضی شده",
                 "Quota, usage percentage, expiry or Persian formatting diverged from Android.");
+            var detail = usage!.Details("اشتراک آزمایشی", 2);
+            Require(usage.FetchedAt.HasValue && detail.Contains("بارگیری") &&
+                detail.Contains("بارگذاری") && detail.Contains("درصد مصرف: ۵۰٪") &&
+                detail.Contains("مسیر قابل‌انتخاب: ۲") && !detail.Contains("https://"),
+                "Subscription details were missing, fabricated, or contained a URL.");
+            Require(new SubscriptionUsage(null, null, null, long.MaxValue)
+                .Details("آزمایشی", 0).Contains("تاریخ انقضا: نامعتبر"),
+                "An out-of-range expiry must not crash the Home card.");
             Require(SubscriptionUsage.Parse(["total=1; total=2"]) == null &&
                 SubscriptionUsage.Parse(["expire=-10"]) == null && SubscriptionUsage.Parse(["total=1" + new string('0', 1100)]) == null,
                 "Malformed usage metadata accepted.");

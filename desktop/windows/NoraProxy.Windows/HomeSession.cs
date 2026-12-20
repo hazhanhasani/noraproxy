@@ -125,13 +125,28 @@ public partial class MainWindow
 
     private void RefreshUsageCard()
     {
-        var source = _selected?.SourceSubscriptionId;
-        var usage = source.HasValue ? Entries.FirstOrDefault(e => e.Id == source && e.Kind == "subscription")?.Usage : null;
-        UsageCard.Visibility = usage is null ? Visibility.Collapsed : Visibility.Visible;
-        if (usage is null) return;
+        var sourceId = _selected?.SourceSubscriptionId;
+        var source = sourceId.HasValue ? Entries.FirstOrDefault(e => e.Id == sourceId && e.Kind == "subscription") : null;
+        UsageCard.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
+        if (source is null)
+        {
+            UsageCard.ToolTip = null;
+            System.Windows.Automation.AutomationProperties.SetHelpText(UsageCard, string.Empty);
+            return;
+        }
+        var usage = source.Usage ?? new SubscriptionUsage(null, null, null, null);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         UsageTraffic.Text = usage.Traffic();
-        UsageValidity.Text = usage.Validity(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        UsageValidity.Text = usage.Validity(now);
         UsageMeter.Visibility = usage.Percent.HasValue ? Visibility.Visible : Visibility.Collapsed;
         UsageMeter.Value = usage.Percent ?? 0;
+        UsageMeter.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty,
+            usage.Percent >= 90 ? "DangerBrush" : "AccentBrush");
+        var details = usage.Details(source.DisplayName,
+            Entries.Count(e => e.SourceSubscriptionId == source.Id && e.CanTunnel));
+        if (usage.Expire is long expiry && expiry > now && expiry - now <= 3 * 86400)
+            details += Environment.NewLine + "اعتبار اشتراک به‌زودی تمام می‌شود.";
+        UsageCard.ToolTip = details;
+        System.Windows.Automation.AutomationProperties.SetHelpText(UsageCard, details);
     }
 }

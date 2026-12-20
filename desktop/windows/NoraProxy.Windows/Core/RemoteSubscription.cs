@@ -66,8 +66,10 @@ internal static class RemoteSubscription
                     data.Write(buffer, 0, size);
                 }
                 var parsed = ParsePayload(SafeUtf8.GetString(data.GetBuffer(), 0, (int)data.Length));
-                return parsed with { Usage = response.Headers.TryGetValues("subscription-userinfo", out var usage)
-                    ? SubscriptionUsage.Parse(usage) : null };
+                var usage = response.Headers.TryGetValues("subscription-userinfo", out var headers)
+                    ? SubscriptionUsage.Parse(headers) : null;
+                return parsed with { Usage = (usage ?? new SubscriptionUsage(null, null, null, null)) with
+                    { FetchedAt = DateTimeOffset.UtcNow } };
             }
             finally
             {
