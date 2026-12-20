@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -137,18 +139,20 @@ internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> U
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NoraSectionTitle(R.drawable.ic_check_update_24dp,
                 "نسخهٔ فعلی " + persianNumber(BuildConfig.VERSION_NAME))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            val betaLabel = "دریافت نسخه‌های آزمایشی (بتا)"
+            Row(Modifier.fillMaxWidth()
+                .toggleable(value = state.betaEnabled, enabled = !state.installing,
+                    role = Role.Switch, onValueChange = onBetaChange)
+                .semantics { contentDescription = betaLabel },
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("دریافت نسخه‌های آزمایشی (بتا)", color = colors.onSurface,
+                    Text(betaLabel, color = colors.onSurface,
                         style = MaterialTheme.typography.titleSmall)
                     Text("پیش‌فرض خاموش است. نصب بتا به تأیید شما نیاز دارد.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = state.betaEnabled, onCheckedChange = onBetaChange,
-                    enabled = !state.installing, modifier = Modifier.semantics {
-                        contentDescription = "دریافت نسخه‌های آزمایشی (بتا)"
-                    })
+                Switch(checked = state.betaEnabled, onCheckedChange = null, enabled = !state.installing)
             }
             if (state.available) {
                 Text(state.announcement().orEmpty(), color = colors.primary,

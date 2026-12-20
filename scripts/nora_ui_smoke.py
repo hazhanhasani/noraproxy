@@ -87,20 +87,48 @@ def find_any(*markers):
     raise AssertionError("Missing destination landmark: " + " / ".join(markers))
 
 
+def beta_setting_on_disk():
+    # Disposable debug APK only; inspect the dedicated updater preference, not other app data.
+    files = adb("exec-out", "run-as", APP, "ls", "shared_prefs").split()
+    if "nora_updates.xml" not in files:
+        return False
+    prefs = adb("exec-out", "run-as", APP, "cat", "shared_prefs/nora_updates.xml")
+    values = ElementTree.fromstring(prefs).findall("./boolean[@name='beta_updates_opt_in']")
+    assert len(values) <= 1, "Duplicate Beta preference"
+    if not values:
+        return False
+    assert values[0].get("value") in ("true", "false"), "Invalid Beta preference"
+    return values[0].get("value") == "true"
+
+
 def beta_switch(checked, tap=False):
     title = "دریافت نسخه‌های آزمایشی (بتا)"
-    for _ in range(6):
-        for node in screen_tree().iter("node"):
-            if (node.get("package") != APP or node.get("content-desc") != title or
-                    node.get("checkable") != "true" or node.get("checked") != str(checked).lower()):
-                continue
-            if tap:
-                x, y, u, v = map(int, re.findall(r"\d+", node.get("bounds")))
-                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
-            return
-        time.sleep(1)
-    raise AssertionError(f"Android Beta opt-in switch did not become {checked}")
 
+    def normalize(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    for _ in range(6):
+        if beta_setting_on_disk() == checked:
+            if not tap:
+                return
+            matches = []
+            for node in screen_tree().iter("node"):
+                if node.get("package") != APP or node.get("enabled") != "true":
+                    continue
+                names = (node.get("content-desc", ""), node.get("text", ""))
+                if any(normalize(title) in normalize(name) for name in names):
+                    bounds = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                    if len(bounds) == 4:
+                        left, top, right, bottom = bounds
+                        area = (right - left) * (bottom - top)
+                        if area > 0:
+                            matches.append((node.get("clickable") != "true", area, bounds))
+            if matches:
+                _, _, (x, y, u, v) = min(matches)
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                return
+        time.sleep(1)
+    raise AssertionError(f"Android Beta switch or its persisted state did not become {checked}")
 
 def launch():
     # The application ID is Nora's but the activity retains its upstream namespace.
