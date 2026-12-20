@@ -209,27 +209,31 @@ internal static partial class WindowsXrayProfile
         string security = Option("security", trojan ? "tls" : ""), transport = Option("type", "tcp");
         if (transport == "splithttp") transport = "xhttp";
         if (transport == "websocket") transport = "ws";
-        if (Option("encryption", "none") != "none" || security is not ("tls" or "reality") ||
-            (trojan && security != "tls") ||
-            transport is not ("tcp" or "raw" or "ws" or "grpc" or "xhttp" or "httpupgrade") ||
-            ((transport is "ws" or "httpupgrade") && security == "reality"))
-            throw Invalid();
+        if (Option("encryption", "none") != "none") throw Invalid(XrayCompatibilityIssue.Encryption);
+        if (security is not ("tls" or "reality") || (trojan && security != "tls"))
+            throw Invalid(XrayCompatibilityIssue.SecurityMode);
+        if (transport is not ("tcp" or "raw" or "ws" or "grpc" or "xhttp" or "httpupgrade"))
+            throw Invalid(XrayCompatibilityIssue.Transport);
+        if ((transport is "ws" or "httpupgrade") && security == "reality")
+            throw Invalid(XrayCompatibilityIssue.TransportSecurityPair);
         bool hasPath = transport is "ws" or "xhttp" or "httpupgrade", grpc = transport == "grpc";
         // Accept explicit safe defaults emitted by subscription exporters.
         foreach (var flag in new[] { "allowInsecure", "insecure", "skip-cert-verify" })
-            if (Option(flag, "0") is not ("0" or "false")) throw Invalid();
-        if (Option("headerType", "none") is not ("" or "none")) throw Invalid();
-        if (!hasPath && (Option("host").Length != 0 || Option("path").Length != 0)) throw Invalid();
+            if (Option(flag, "0") is not ("0" or "false")) throw Invalid(XrayCompatibilityIssue.CertificateVerification);
+        if (Option("headerType", "none") is not ("" or "none")) throw Invalid(XrayCompatibilityIssue.TransportParameters);
+        if (!hasPath && (Option("host").Length != 0 || Option("path").Length != 0))
+            throw Invalid(XrayCompatibilityIssue.TransportParameters);
         string flow = Option("flow");
-        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || hasPath || grpc || trojan)) throw Invalid();
+        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || hasPath || grpc || trojan))
+            throw Invalid(XrayCompatibilityIssue.TransportSecurityPair);
 
         string sni = Option("sni");
         if (sni.Length == 0 && security == "tls") sni = uri.IdnHost.Trim('[', ']');
-        if (!Host(sni)) throw Invalid();
+        if (!Host(sni)) throw Invalid(XrayCompatibilityIssue.SecurityParameters);
         string fp = Option("fp");
         if (fp.Length == 0 && security == "reality") fp = "chrome";
         if (fp.Length > 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge" or "random" or "randomized"))
-            throw Invalid();
+            throw Invalid(XrayCompatibilityIssue.SecurityParameters);
         var securityConfig = new JsonObject { ["serverName"] = sni };
         if (fp.Length > 0) securityConfig["fingerprint"] = fp;
         if (security == "reality")
@@ -238,7 +242,7 @@ internal static partial class WindowsXrayProfile
             if (Option("alpn").Length != 0 || key.Length != 43 || key.Any(x => !char.IsAsciiLetterOrDigit(x) && x is not ('-' or '_')) ||
                 shortId.Length > 16 || shortId.Length % 2 != 0 || shortId.Any(x => !Uri.IsHexDigit(x)) ||
                 !spider.StartsWith('/') || spider.Length > 1024)
-                throw Invalid();
+                throw Invalid(XrayCompatibilityIssue.SecurityParameters);
             securityConfig["password"] = key;
             securityConfig["shortId"] = shortId;
             securityConfig["spiderX"] = spider;
@@ -249,7 +253,8 @@ internal static partial class WindowsXrayProfile
             if (alpn.Length != 0)
             {
                 var values = alpn.Split(',');
-                if (values.Any(x => x is not ("h2" or "http/1.1")) || (grpc && !values.Contains("h2"))) throw Invalid();
+                if (values.Any(x => x is not ("h2" or "http/1.1")) || (grpc && !values.Contains("h2")))
+                    throw Invalid(XrayCompatibilityIssue.SecurityParameters);
                 securityConfig["alpn"] = JsonSerializer.SerializeToNode(values);
             }
         }
@@ -263,16 +268,18 @@ internal static partial class WindowsXrayProfile
             var path = Option("path", "/");
             var host = Option("host");
             if (path.Length == 0) path = "/";
-            if (path.Contains('\\') || !path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host))) throw Invalid();
+            if (path.Contains('\\') || !path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host)))
+                throw Invalid(XrayCompatibilityIssue.TransportParameters);
             var settings = new JsonObject { ["path"] = path };
             if (host.Length > 0) settings["host"] = host;
             if (transport == "xhttp")
             {
                 var mode = Option("mode");
-                if (mode is not ("" or "auto" or "packet-up" or "stream-up" or "stream-one")) throw Invalid();
+                if (mode is not ("" or "auto" or "packet-up" or "stream-up" or "stream-one"))
+                    throw Invalid(XrayCompatibilityIssue.TransportParameters);
                 settings["mode"] = mode.Length == 0 ? "auto" : mode;
                 // Do not import arbitrary nested routing or custom HTTP settings.
-                if (Option("extra") is not ("" or "{}")) throw Invalid();
+                if (Option("extra") is not ("" or "{}")) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
             }
             stream[transport + "Settings"] = settings;
         }
@@ -281,15 +288,16 @@ internal static partial class WindowsXrayProfile
             var service = Option("serviceName");
             if (service.Length is < 1 or > 128 ||
                 service.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
-                throw Invalid();
+                throw Invalid(XrayCompatibilityIssue.TransportParameters);
             var mode = Option("mode", "gun");
             var authority = Option("authority");
-            if (mode is not ("" or "gun" or "multi") || (authority.Length > 0 && !Host(authority))) throw Invalid();
+            if (mode is not ("" or "gun" or "multi") || (authority.Length > 0 && !Host(authority)))
+                throw Invalid(XrayCompatibilityIssue.TransportParameters);
             var settings = new JsonObject { ["serviceName"] = service, ["multiMode"] = mode == "multi" };
             if (authority.Length > 0) settings["authority"] = authority;
             stream["grpcSettings"] = settings;
         }
-        if (query.Count != 0) throw Invalid();
+        if (query.Count != 0) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
 
         if (trojan)
             return ServerOutbound("trojan", "password", password, uri, stream);
@@ -328,6 +336,40 @@ internal static partial class WindowsXrayProfile
         value.Length is > 0 and <= 253 && !value.Any(char.IsWhiteSpace) &&
         (Uri.CheckHostName(value) == UriHostNameType.Dns || IPAddress.TryParse(value, out _));
 
-    private static ArgumentException Invalid() =>
-        new("کانفیگ Xray یا تنظیمات انتقال آن در موتور ویندوز پشتیبانی نمی‌شود.");
+    private static XrayCompatibilityException Invalid(XrayCompatibilityIssue issue = XrayCompatibilityIssue.Malformed) =>
+        new(issue);
+}
+
+/// Fixed, local diagnostic categories; a broker exception never embeds profile values.
+internal enum XrayCompatibilityIssue
+{
+    Malformed,
+    Transport,
+    TransportParameters,
+    TransportSecurityPair,
+    SecurityMode,
+    SecurityParameters,
+    CertificateVerification,
+    Encryption,
+    UnsupportedOption,
+    Plugin
+}
+
+internal sealed class XrayCompatibilityException(XrayCompatibilityIssue issue) : ArgumentException(Describe(issue))
+{
+    internal XrayCompatibilityIssue Issue { get; } = issue;
+
+    internal static string Describe(XrayCompatibilityIssue issue) => issue switch
+    {
+        XrayCompatibilityIssue.Transport => "روش انتقال این لینک در مسیر Xray ویندوز پشتیبانی نمی‌شود.",
+        XrayCompatibilityIssue.TransportParameters => "پارامترهای روش انتقال با این لینک سازگار نیستند.",
+        XrayCompatibilityIssue.TransportSecurityPair => "ترکیب روش انتقال و تنظیم امنیتی در ویندوز پشتیبانی نمی‌شود.",
+        XrayCompatibilityIssue.SecurityMode => "حالت امنیتی این لینک در مسیر Xray ویندوز پشتیبانی نمی‌شود.",
+        XrayCompatibilityIssue.SecurityParameters => "پارامترهای TLS یا REALITY معتبر یا سازگار نیستند.",
+        XrayCompatibilityIssue.CertificateVerification => "لینک می‌خواهد بررسی گواهی را غیرفعال کند؛ این مجاز نیست.",
+        XrayCompatibilityIssue.Encryption => "روش رمزگذاری این لینک در مسیر Xray ویندوز پشتیبانی نمی‌شود.",
+        XrayCompatibilityIssue.UnsupportedOption => "لینک گزینه‌ای دارد که نورا نمی‌تواند با حفظ تنظیمات اعمال کند.",
+        XrayCompatibilityIssue.Plugin => "افزونه یا پارامتر بیرونی Shadowsocks در ویندوز اجرا نمی‌شود.",
+        _ => "ساختار لینک یا اطلاعات ضروری کانفیگ معتبر نیست."
+    };
 }

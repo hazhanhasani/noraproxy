@@ -26,10 +26,8 @@ public partial class MainWindow
         {
             get
             {
-                var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel ? "مسیر ذخیره‌شده" :
-                    Entry.Kind.StartsWith("json-", StringComparison.Ordinal) ? "برای اتصال، لینک اشتراک یا لینک تکی وارد کنید" :
-                    Entry.Kind is "vless" or "trojan" or "vmess" ? "تنظیمات انتقال یا امنیت این لینک سازگار نیست" :
-                    "این نوع کانفیگ در ویندوز پشتیبانی نمی‌شود";
+                var status = Entry.TunnelCompatibilityMessage ??
+                    (IsSelected ? "انتخاب شده" : "مسیر ذخیره‌شده");
                 return Country is { } country ? country.Name + " · " + status : status;
             }
         }
