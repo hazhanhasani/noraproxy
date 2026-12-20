@@ -72,7 +72,7 @@ internal static class RemoteSubscriptionTests
             refreshed.Single(e => e.SourceSubscriptionId == source.Id).Id == saved.Single(e => e.SourceSubscriptionId == source.Id && e.Kind == "vless").Id,
             "Refresh replaced a stable ID or touched a manually imported profile.");
         var edited = RemoteSubscription.ReplaceSource(saved, source, "نام تازه",
-            "https://new.example.invalid/config", parsed);
+            "https://new.example.invalid/config", RemoteSubscription.ParsePayload(vless + "\n" + trojan));
         Require(edited.Single(e => e.Id == source.Id) is { DisplayName: "نام تازه", Value: "https://new.example.invalid/config" } &&
             edited.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)
                 .SequenceEqual(saved.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)),
