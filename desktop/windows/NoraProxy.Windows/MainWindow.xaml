@@ -32,6 +32,9 @@
                     Background="Transparent" MouseLeftButtonDown="BrandCaption_MouseLeftButtonDown">
           <TextBlock Text="NoraProxy" FontSize="21" FontWeight="Bold" FlowDirection="LeftToRight"
                      HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+          <Button x:Name="WindowsUpdateNotice" Visibility="Collapsed" HorizontalAlignment="Left"
+                  FontSize="11" MinHeight="20" Padding="5,1" Margin="0,1,0,0"
+                  Click="WindowsUpdateNotice_Click" AutomationProperties.AutomationId="WindowsUpdateNotice"/>
         </StackPanel>
         <Button Grid.Column="2" Style="{StaticResource HeaderIconStyle}" Click="LocalDiagnostics_Click"
                 AutomationProperties.Name="عیب‌یابی اتصال" ToolTip="عیب‌یابی اتصال">
@@ -532,6 +535,14 @@
             <StackPanel>
               <TextBlock x:Name="CurrentWinVersion" Text="Windows Preview"
                          Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,7,0,10"/>
+              <CheckBox x:Name="IncludeWindowsBeta" Content="نمایش نسخه‌های بتای ویندوز"
+                        Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"
+                        AutomationProperties.AutomationId="IncludeWindowsBeta"
+                        Checked="IncludeWindowsBeta_Changed" Unchecked="IncludeWindowsBeta_Changed"/>
+              <TextBlock x:Name="CanonicalUpdateStatus" TextWrapping="Wrap" Visibility="Collapsed"
+                         Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,8"/>
+              <Button x:Name="OpenWindowsBetaRelease" Content="مشاهدهٔ نسخهٔ بتا در گیت‌هاب"
+                      Visibility="Collapsed" Click="OpenWindowsBetaRelease_Click" Margin="0,0,0,8"/>
               <TextBlock x:Name="UpdateStatus" Text="بررسی پیش‌نمایش‌های ویندوز در GitHub"
                          Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap"
                          Margin="0,0,0,10"/>

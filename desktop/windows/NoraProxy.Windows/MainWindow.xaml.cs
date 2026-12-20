@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
+        InitializeUpdateExperience();
         SetUpdateBusy(false);
         ShowPage(HomePage);
         Loaded += (_, _) =>

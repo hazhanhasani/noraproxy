@@ -268,6 +268,7 @@ string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool
             tag_name = tag, draft = false, prerelease = true, assets }
     });
 }
+WindowsReleaseCatalogTests.Run();
 var installed = WindowsUpdateService.CurrentVersion;
 var assemblyVersion = typeof(WindowsUpdateService).Assembly.GetName().Version!;
 Assert(installed == new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build),
