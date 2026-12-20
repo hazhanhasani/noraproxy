@@ -24,6 +24,7 @@ if (!portable) await WindowsXraySessionTests.RunAsync();
 if (!portable) await RemoteSubscriptionTests.RunAsync();
 ProxyOwnershipTests.Run();
 await WindowsTunnelCoordinatorTests.RunAsync();
+await WindowsQuickConnectTests.RunAsync();
 await WindowsRouteSwitchTests.RunAsync();
 WindowsDefaultRouteEvidenceTests.Run();
 
