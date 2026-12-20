@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../NoraProxy.Windows/Core/NativeProfile.cs" Link="Core/NativeProfile.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayProfile.cs" Link="Core/WindowsXrayProfile.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayOutbound.cs" Link="Core/WindowsXrayOutbound.cs" />
     <Compile Include="../NoraProxy.Windows/Core/WindowsXrayRuntime.cs" Link="Core/WindowsXrayRuntime.cs" />

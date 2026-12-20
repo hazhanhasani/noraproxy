@@ -23,6 +23,26 @@ internal static class WindowsXrayProfileTests
         Assert((string?)conf["inbounds"]![0]!["settings"]!["autoSystemRoutingTable"]![1] == "::/0");
         Assert((string?)conf["outbounds"]![0]!["streamSettings"]!["wsSettings"]!["path"] == "/nora");
         Assert(!json.Contains("allowInsecure") && !json.Contains("#Private") && !json.Contains("freedom"));
+        Assert(WindowsXrayProfile.LocalRequest(sample, false, "", "") == sample);
+        var strict = WindowsXrayProfile.BrokerConfig(WindowsXrayProfile.LocalRequest(sample, true, "", ""));
+        Assert(!strict.Contains("freedom") && strict.Contains("\"all\""));
+        var policy = JsonNode.Parse(WindowsXrayProfile.BrokerConfig(
+            WindowsXrayProfile.LocalRequest(sample, false, "example.org,edge.test", "firefox.exe")))!;
+        var rules = policy["routing"]!["rules"]!;
+        Assert((string?)rules[0]!["outboundTag"] == "vpn" && (string?)rules[1]!["outboundTag"] == "vpn");
+        Assert((string?)rules[2]!["domain"]![0] == "domain:example.org" && (string?)rules[3]!["process"]![0] == "firefox.exe");
+        foreach (var bad in new[] { "regexp:.*", "a..b", "example.com/path", "example.org\n1", "127.0.0.1" })
+        {
+            try { WindowsXrayProfile.LocalRequest(sample, false, bad, ""); throw new Exception("Invalid domain accepted"); }
+            catch (ArgumentException) { }
+        }
+        foreach (var bad in new[] { "self/", "*.exe", "../foo.exe", "cmd.exe,","firefox.exe\n" })
+        {
+            try { WindowsXrayProfile.LocalRequest(sample, false, "", bad); throw new Exception("Invalid process accepted"); }
+            catch (ArgumentException) { }
+        }
+        try { WindowsXrayProfile.LocalRequest(sample, true, "example.org", ""); throw new Exception("Guard conflict"); }
+        catch (ArgumentException) { }
         var ssh = JsonNode.Parse(WindowsXrayProfile.BrokerConfig("nora-ssh-tun:50701/192.0.2.53"))!;
         var server = ssh["outbounds"]![0]!["settings"]!["servers"]![0]!;
         Assert((string?)server["address"] == "127.0.0.1" && (int?)server["port"] == 50701);
@@ -46,6 +66,25 @@ internal static class WindowsXrayProfileTests
         Assert((bool?)JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc.Replace("mode=multi", "mode=gun")))!["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["multiMode"] == false);
         var reality = $"vless://{id}@{host}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni={host}&fp=chrome&pbk="+new string('A', 42)+"E&sid=1234";
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(reality))!["outbounds"]![0]!["streamSettings"]!["realitySettings"]!["shortId"] == "1234");
+        var xhttp = sample.Replace("type=ws", "type=xhttp&mode=stream-up&extra=%7B%7D");
+        var xreality = reality.Replace("type=tcp", "type=splithttp&path=%2Fedge").Replace("&flow=xtls-rprx-vision", "");
+        var upgrade = sample.Replace("type=ws", "type=httpupgrade");
+        var grpcReality = xreality.Replace("type=splithttp&path=%2Fedge", "type=grpc&serviceName=nora&authority=edge.example.invalid");
+        JsonNode StreamFor(string link) => JsonNode.Parse(WindowsXrayProfile.BuildTun(link))!["outbounds"]![0]!["streamSettings"]!;
+        Assert((string?)StreamFor(xhttp)["xhttpSettings"]!["mode"] == "stream-up");
+        Assert((string?)StreamFor(xreality)["xhttpSettings"]!["path"] == "/edge");
+        Assert((string?)StreamFor(grpcReality)["grpcSettings"]!["authority"] == host);
+        Assert((string?)StreamFor(upgrade)["httpupgradeSettings"]!["host"] == host);
+        Assert(SubscriptionImport.Parse(xhttp + "\n" + xreality + "\n" + upgrade).All(e => e.CanTunnel));
+        foreach (var bad in new[] {
+            xhttp.Replace("stream-up", "invalid"), xhttp.Replace("%7B%7D", "%7B%22foo%22%3A1%7D"),
+            xreality + "&flow=xtls-rprx-vision", xreality.Replace("splithttp", "httpupgrade"),
+            grpcReality.Replace("authority=edge", "authority=bad%0dedge"), upgrade.Replace("tls", "none")
+        })
+        {
+            try { WindowsXrayProfile.BuildTun(bad); throw new Exception("Invalid extended transport accepted"); }
+            catch (ArgumentException) { }
+        }
         static string Enc(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
         string rawVMess = "{\"v\":\"2\",\"add\":\"edge.example.invalid\",\"port\":443,\"id\":\"" + id +
             "\",\"aid\":0,\"net\":\"ws\",\"tls\":\"tls\",\"path\":\"/demo\",\"ps\":\"private-label\"}";

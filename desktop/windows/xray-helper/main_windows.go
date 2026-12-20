@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -16,7 +17,20 @@ func newCore(profile []byte) (tunnelCore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return core.New(config)
+	instance, err := core.New(config)
+	if err != nil {
+		return nil, err
+	}
+	// SSH, WireGuard and stand-alone runtime tests keep the original lifecycle.
+	var spec struct{ Outbounds []struct{ Protocol string } }
+	if len(config.Outbound) > 0 && config.Outbound[0].Tag == "vpn" &&
+		json.Unmarshal(profile, &spec) == nil && len(spec.Outbounds) != 0 {
+		switch spec.Outbounds[0].Protocol {
+		case "vless", "vmess", "trojan", "shadowsocks":
+			return attachRoute(instance)
+		}
+	}
+	return instance, nil
 }
 
 func main() {

@@ -13,7 +13,7 @@ internal sealed class TunnelError(string text, string code = "native_start_faile
 
 internal static class WindowsTunnel
 {
-    internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token)
+    internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token, string? localXrayRequest = null)
     {
         if (!entry.CanTunnel) throw new TunnelError("کانفیگ یا روش انتقال پشتیبانی نمی‌شود.", "invalid_configuration");
         if (!entry.CanUseXray) NativeProfile.Validate(entry.Kind, entry.Value);
@@ -21,23 +21,23 @@ internal static class WindowsTunnel
         Directory.CreateDirectory(directory);
         using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        await RunEngineAsync(entry, report, token, CreateEngine);
+        await RunEngineAsync(entry, report, token, item => CreateEngine(item, localXrayRequest), localXrayRequest != null);
     }
 
-    private static IVpnEngine CreateEngine(SubscriptionEntry entry)
+    private static IVpnEngine CreateEngine(SubscriptionEntry entry, string? localXrayRequest)
     {
         return entry.Kind switch {
-            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(entry.Value),
+            "vless" or "vmess" or "trojan" or "ss" when entry.CanUseXray => new WindowsXrayTunnel(localXrayRequest ?? entry.Value),
             "ssh" => new WindowsSshVpn(entry.Value),
+            "wireguard" when localXrayRequest != null => new WindowsXrayTunnel(localXrayRequest),
             "wireguard" => new WindowsWireGuard(entry.Value),
             _ => throw new TunnelError("موتور این پروتکل در دسترس نیست.")
         };
     }
 
-    // Only the engine boundary is substituted in tests; no route or privilege options
-    // are exposed to the desktop, installer or privileged broker.
+    // The test seam substitutes only the engine boundary.
     internal static async Task RunEngineAsync(SubscriptionEntry entry, Action<string,string> report,
-        CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine)
+        CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine, bool usesBroker = false)
     {
         int failures = 0;
         while (true)
@@ -71,7 +71,7 @@ internal static class WindowsTunnel
                         waiting ??= Environment.TickCount64;
                         if (Environment.TickCount64 - waiting >= 45000)
                         {
-                            if (entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("پاسخ امن از مسیر تونل تأیید نشد.", "active_route_probe_failed");
+                            if (usesBroker || entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("پاسخ امن از مسیر تونل تأیید نشد.", "active_route_probe_failed");
                             if (entry.Kind == "wireguard" && failures >= 3)
                                 throw new TunnelError("تبادل کلید همتاها تأیید نشد.", "wireguard_unconfirmed");
                             throw new TimeoutException();
@@ -94,7 +94,7 @@ internal static class WindowsTunnel
             {
                 // Do not loop consent prompts for privileged starts. The live broker
                 // already gets a bounded recovery window for interrupted connectivity.
-                if (entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("اتصال موتور برقرار نشد. دوباره تلاش کنید.", "confirmation_timeout");
+                if (usesBroker || entry.CanUseXray || entry.Kind == "ssh") throw new TunnelError("اتصال موتور برقرار نشد. دوباره تلاش کنید.", "confirmation_timeout");
                 if (++failures > 3) throw new TunnelError("تأیید اتصال ممکن نشد. شبکه و سرور را بررسی کنید.", "auto_recovery_failed");
                 report("بازیابی اتصال", entry.DisplayName);
                 await Task.Delay(TimeSpan.FromSeconds(1 << failures), token);
