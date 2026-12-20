@@ -71,7 +71,9 @@ internal object NoraProfileFormats {
             val codec = if ('-' in compact || '_' in compact) Base64.UrlSafe else Base64.Default
             codec.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
                 .decode(compact).decodeToString(throwOnInvalidSequence = true).trim()
-        }.getOrNull()?.takeIf { "://" in it }
+        }.getOrNull()?.removePrefix("\uFEFF")?.trimStart()?.takeIf {
+            "://" in it || it.startsWith("{") || it.startsWith("proxies:")
+        }
     }
 
     private fun JsonObject.only(vararg allowed: String) {
@@ -244,13 +246,14 @@ internal object NoraProfileFormats {
     // An unsupported provider list fails before any replacement of the cached group.
     fun subscriptionBody(body: String): String? {
         val text = body.trim().removePrefix("\uFEFF").trimStart()
-        if (text.startsWith("proxies:")) return convert(text)
-        if (!text.startsWith("{") || text.length > 65_536) return body
-        val root = try { JsonParser.parseString(text).asJsonObject } catch (_: Exception) { return body }
-        if (root.has("proxies")) return convert(text)
+        val provider = decodeList(text) ?: text
+        if (provider.startsWith("proxies:")) return convert(provider)
+        if (!provider.startsWith("{") || provider.length > 65_536) return body
+        val root = try { JsonParser.parseString(provider).asJsonObject } catch (_: Exception) { return body }
+        if (root.has("proxies")) return convert(provider)
         val rows = root.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray ?: return body
         return if (rows.any { it.isJsonObject && it.asJsonObject.has("type") &&
-                !it.asJsonObject.has("protocol") }) convert(text) else body
+                !it.asJsonObject.has("protocol") }) convert(provider) else body
     }
 
     fun convert(text: String): String? = try {

@@ -150,6 +150,13 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", self.ui)
         self.assertIn("probe.second.isNotEmpty()", self.ui)
 
+    def test_route_picker_waits_for_selection_and_refresh(self):
+        self.assertIn("if (chooseRoute(route, countryCode, manualServer = true)) {\n                            countryServerPicker = null", self.ui)
+        start = self.ui.index("val ready = withTimeoutOrNull")
+        read = self.ui.index("NoraRouteSelector.load(groupId, launchableOnly = true)", start)
+        self.assertIn("return@launch", self.ui[self.ui.index("if (ready == null)", start):read])
+        self.assertIn("NoraForegroundSubscriptions.mutateProfiles", self.ui[start:read])
+
     def test_location_tap_pins_the_visible_guid_until_native_start(self):
         for needle in ("chooseRoute(country, country.countryCode)", "pinnedRouteGuid = route.guid",
                        "NoraRouteSelector.forConnection(routes, country, pinnedGuid)",
