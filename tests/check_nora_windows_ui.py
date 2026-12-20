@@ -55,5 +55,32 @@ class WindowsNavigationParityTest(unittest.TestCase):
         self.assertTrue({"FavoriteLocation_Click", "ClearLocationFilters_Click",
                          "PasteImport_Click", "File_Click", "ClearImport_Click"} <= handlers)
 
+class WindowsCompactDesktopTest(unittest.TestCase):
+    def test_default_window_is_wider_than_the_old_mobile_shell_and_shorter(self):
+        root = ET.parse(BASE / "MainWindow.xaml").getroot()
+        self.assertGreaterEqual(float(root.get("Width")), 600)
+        self.assertLessEqual(float(root.get("Height")), 680)
+        ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+        xaml = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+        viewers = {e.get(xaml + "Name"): e for e in root.iter(ns + "ScrollViewer")}
+        self.assertEqual(viewers["HomePage"].get("VerticalScrollBarVisibility"), "Auto")
+        self.assertEqual(viewers["HomePage"].get("HorizontalScrollBarVisibility"), "Disabled")
+        actions = {e.get("AutomationProperties.AutomationId"): e for e in root.iter(ns + "Button")}
+        self.assertEqual(actions["ConnectButton"].get("Click"), "HomeAction_Click")
+        self.assertEqual(actions["HomeSubscriptionSummary"].get("Click"), "Subscriptions_Click")
+
+    def test_vertical_scrollbar_preserves_the_native_track_and_page_commands(self):
+        root = ET.parse(BASE / "MainWindow.xaml").getroot()
+        ns = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
+        xaml = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+        template = next(e for e in root.iter(ns + "ControlTemplate") if
+                        e.get(xaml + "Key") == "NoraVerticalScrollTemplate")
+        track = template.find(".//" + ns + "Track")
+        self.assertEqual(track.get(xaml + "Name"), "PART_Track")
+        self.assertEqual(track.get("IsDirectionReversed"), "True")
+        self.assertEqual({e.get("Command") for e in template.iter(ns + "RepeatButton")},
+                         {"ScrollBar.PageUpCommand", "ScrollBar.PageDownCommand"})
+        self.assertIn("TemplateBinding ViewportSize", track.get("ViewportSize"))
+
 if __name__ == "__main__":
     unittest.main()

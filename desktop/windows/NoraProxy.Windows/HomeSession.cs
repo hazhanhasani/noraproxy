@@ -57,17 +57,19 @@ public partial class MainWindow
 
     private void HomeBounds_Changed(object sender, SizeChangedEventArgs args)
     {
-        // Keep the primary action on screen at the minimum supported window size.
-        // Long, actionable error messages may still scroll.
+        // WPF reports the actual content viewport in device-independent units.
+        // Keep the primary action visible; long error messages may still scroll.
         if (HeroBody is null || HomeOrbit is null || ConnectButton is null) return;
-        var compact = args.NewSize.Height < 370;
-        var tiny = args.NewSize.Height < 265;
-        HeroBody.MinHeight = tiny ? 78 : compact ? 116 : 160;
-        HomeOrbit.Height = tiny ? 76 : compact ? 112 : 156;
-        HeroBody.Margin = new Thickness(0, 0, 0, tiny ? 4 : 12);
-        NoraHero.Padding = tiny ? new Thickness(12, 6, 12, 9) : new Thickness(20, 16, 20, 16);
-        ConnectButton.Height = tiny ? 44 : 56;
-        TunnelState.FontSize = tiny ? 17 : 22;
+        var viewport = args.NewSize;
+        var tiny = viewport.Height < 290;
+        var compact = tiny || viewport.Height < 490 || viewport.Width < 400;
+        HeroBody.MinHeight = tiny ? 70 : compact ? 91 : 115;
+        HomeOrbit.Height = tiny ? 66 : compact ? 86 : 112;
+        HeroBody.Margin = new Thickness(0, 0, 0, tiny ? 4 : 7);
+        NoraHero.Padding = tiny ? new Thickness(11, 6, 11, 8) :
+            compact ? new Thickness(14, 8, 14, 10) : new Thickness(17, 11, 17, 11);
+        ConnectButton.Height = tiny ? 42 : compact ? 45 : 49;
+        TunnelState.FontSize = tiny ? 17 : compact ? 20 : 22;
         TunnelInfo.FontSize = tiny ? 11 : 12;
         TunnelInfo.Margin = new Thickness(0, tiny ? 2 : 5, 0, 0);
     }

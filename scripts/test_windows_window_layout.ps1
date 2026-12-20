@@ -106,6 +106,16 @@ if (([NoraWindowSmoke]::Style($handle, -16) -band $nativeFlags) -ne $nativeFlags
     throw 'Native caption, resizing frame, or window buttons are missing.'
 }
 Start-Sleep -Milliseconds 550
+$homePrimary = Find-NoraElement 'ConnectButton'
+$homeSummary = Find-NoraElement 'HomeSubscriptionSummary'
+$homeNav = Find-NoraElement 'HomeNavButton'
+foreach ($action in @($homePrimary, $homeSummary)) {
+    if (!$action -or !$homeNav -or $action.Current.IsOffscreen -or
+        $action.Current.BoundingRectangle.Bottom -gt $homeNav.Current.BoundingRectangle.Top) {
+        throw 'A core Home action is outside the default work-area viewport.'
+    }
+}
+Write-Host 'Connect and subscription actions fit the default desktop viewport.'
 Save-EmptyWindow '02-home'
 Invoke-NoraButton 'LocationsNavButton'
 Save-EmptyWindow '03-locations'
