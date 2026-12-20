@@ -17,12 +17,14 @@ if (args is ["--openvpn-loopback", string binary])
     return;
 }
 WindowsXrayProfileTests.Run();
+WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
 
 if (!portable) await RemoteSubscriptionTests.RunAsync();
 ProxyOwnershipTests.Run();
 await WindowsTunnelCoordinatorTests.RunAsync();
+await WindowsRouteSwitchTests.RunAsync();
 WindowsDefaultRouteEvidenceTests.Run();
 
 static void Assert(bool value, string message)
@@ -114,6 +116,19 @@ var wg = $"[Interface]\nAddress=10.10.0.2/32,fd00::2/128\nPrivateKey={MakeKey()}
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0\nPersistentKeepalive=20\n" +
     $"[Peer]\nPublicKey={MakeKey()}\nEndpoint=[2001:db8::1]:51820\nAllowedIPs=::/0";
 var native = SubscriptionImport.Parse(wg).Single();
+var singlePeer = wg[..wg.LastIndexOf("[Peer]", StringComparison.Ordinal)].Trim();
+var embeddedConfig = System.Text.Json.Nodes.JsonNode.Parse(WindowsXrayProfile.BrokerConfig(
+    WindowsXrayProfile.WireRequest(singlePeer, true)))!;
+var embeddedOutbound = embeddedConfig["outbounds"]![0]!;
+Assert((string?)embeddedOutbound["protocol"] == "wireguard" &&
+    (int?)embeddedOutbound["settings"]!["peers"]![0]!["keepAlive"] == 20 &&
+    (string?)embeddedConfig["inbounds"]![0]!["settings"]!["autoSystemWfpBlockLeak"]![0] == "all",
+    "Embedded WireGuard profile mismatch");
+foreach (string incompatible in new[] { wg, singlePeer.Replace("0.0.0.0/0", "10.0.0.0/8"), singlePeer + "\nPostUp=invalid" })
+{
+    try { WindowsXrayProfile.WireRequest(incompatible, false); throw new Exception("Invalid embedded WireGuard input accepted"); }
+    catch (ArgumentException) { }
+}
 Assert(WindowsWireGuard.Confirmed("a\t999\r\nb\t820\r\n", 2, 1000), "Last valid peer handshake was rejected");
 foreach (string evidence in new[] {"", "a\t999", "a\t999\nb\t0", "a\t999\nb\t819", "a\t999\na\t999",
     "a\t999\nb\t1001", "a\t999\nb\tunknown"})
@@ -273,6 +288,14 @@ Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, tampered: true), install
     "Reject a release asset that points away from the official GitHub repository.");
 Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false), installed) is null,
     "Reject a release without an integrity manifest.");
+var combinedJson = Fixture(nextTag).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-");
+var combined = WindowsUpdateService.FindLatest(combinedJson, installed, combined: true);
+Assert(combined?.Version == nextVersion && !WindowsUpdateService.IsOfficialDownload(combined),
+    "Combined package must be discoverable but never eligible for in-place per-user execution.");
+Assert(WindowsUpdateService.FindLatest(combinedJson, installed) == null &&
+    WindowsUpdateService.FindLatest(Fixture(nextTag), installed, combined: true) == null &&
+    WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-"),
+        installed, combined: true) == null, "Combined channel isolation or integrity failed.");
 var official = WindowsUpdateService.FindLatest(Fixture(nextTag), installed)!;
 Assert(WindowsUpdateService.IsOfficialDownload(official), "Official release download locator.");
 var sha = new string('a', 64);

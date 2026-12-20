@@ -42,9 +42,20 @@ try
 
     // Parent death closes the pipe, which disposes the owned engine; never reconnect on its own.
     var request = new byte[1];
-    int count = await pipe.ReadAsync(request);
-    if (count == 0) return 0;
-    if (request[0] != WindowsXrayBrokerProtocol.Stop) return 5;
+    while (true)
+    {
+        int count = await pipe.ReadAsync(request);
+        if (count == 0) return 0;
+        if (request[0] == WindowsXrayBrokerProtocol.Stop) break;
+        if (request[0] != WindowsXrayBrokerProtocol.Switch || !WindowsXrayProfile.SupportsSwitch(share)) return 5;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        string candidate = await WindowsXrayBrokerProtocol.ReadShareAsync(pipe, deadline.Token);
+        // BuildTun accepts only supported share links, including when policy is enabled.
+        // The helper installs just the outbound, preserving the original policy.
+        var validated = WindowsXrayProfile.BuildTun(candidate);
+        bool changed = await engine.TrySwitchAsync(validated, deadline.Token);
+        await pipe.WriteAsync(new[] { changed ? WindowsXrayBrokerProtocol.Switched : WindowsXrayBrokerProtocol.Kept }, deadline.Token);
+    }
     await engine.DisposeAsync();
     using var reply = new CancellationTokenSource(TimeSpan.FromSeconds(3));
     await pipe.WriteAsync("BROKER_STOPPED\n"u8.ToArray(), reply.Token);

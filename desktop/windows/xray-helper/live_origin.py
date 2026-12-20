@@ -20,5 +20,10 @@ class Origin(BaseHTTPRequestHandler):
         pass
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as server:
-    Path(port_file).write_text(str(server.server_port), encoding="ascii")
+    # The PowerShell parent treats file existence as readiness. Publish only
+    # after the buffered text is flushed and the handle is closed.
+    ready = Path(port_file)
+    pending = ready.with_suffix(".tmp")
+    pending.write_text(str(server.server_port), encoding="ascii")
+    pending.replace(ready)
     server.serve_forever()

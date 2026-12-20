@@ -1,11 +1,15 @@
 # Trusted publisher for NoraProxy Windows
 
-The Windows release workflow prepares Authenticode for NoraProxy.exe and the setup
+The signed Windows release workflow prepares Authenticode for NoraProxy.exe and the setup
 EXE (SHA-256 with an RFC 3161 timestamp). Build-only CI does not receive signing
-credentials and cannot publish a public release. A public release signs the app
+credentials. A signed release signs the app
 before the installer is built, signs the installer, verifies both expected
 publisher subjects and timestamps, passes install/start/uninstall checks, then
 computes the updater hash from the final signed installer bytes.
+
+## Unsigned test distribution
+
+The owner can separately publish the 0.2.3 combined setup as an unsigned GitHub pre-release. The main branch push must explicitly contain the release marker from the workflow, or the owner must enter the matching preview tag in the manual unsigned input with signing off. The publication job consumes the tested artifact from that run, checks its SHA-256 again and refuses tag replacement. It cannot access signing credentials. Unsigned candidates do not qualify for the per-user in-app installer. Use a new version for a later signed build.
 
 ## Owner provisioning (required, not performed by the workflow)
 - Use a verified Azure Artifact Signing Public Trust profile, or adapt the

@@ -37,6 +37,12 @@ public partial class MainWindow : Window
         RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
+        if (WindowsUpdateService.IsCombined)
+        {
+            DownloadUpdateButton.Content = "مشاهدهٔ نسخهٔ جدید در گیت‌هاب";
+            InstallUpdateButton.Visibility = Visibility.Collapsed;
+            InstallUpdateInfo.Text = "بستهٔ یکپارچه را از صفحهٔ انتشار دریافت کنید. پیش از نصب، اتصال را قطع کنید و نسخهٔ ترکیبی قبلی را حذف کنید.";
+        }
         RefreshSettingsUpdateSummary();
         ShowPage(HomePage);
         Loaded += (_, _) =>
@@ -385,7 +391,7 @@ public partial class MainWindow : Window
     private async Task CheckAndDownloadAsync(CancellationToken ct, bool automatic = false)
     {
         if (_updateBusy || ct.IsCancellationRequested) return;
-        UpdateStatus.Text = "در حال بررسی آخرین نسخه رسمی ویندوز…";
+        UpdateStatus.Text = "در حال بررسی پیش‌نمایش‌های ویندوز…";
         UpdateProgress.Visibility = Visibility.Collapsed;
         SetUpdateBusy(true);
         try
@@ -399,7 +405,7 @@ public partial class MainWindow : Window
             }
             if (WindowsUpdateService.IsCombined && selected is not null)
             {
-                _availableUpdate = null;
+                _availableUpdate = selected;
                 _verifiedInstaller = null;
                 UpdateStatus.Text = $"نسخهٔ {selected.Version} منتشر شده است. بستهٔ Xray را از بخش Releases گیت‌هاب نورا بگیرید. ابتدا اتصال را قطع و نسخهٔ یکپارچهٔ قبلی را حذف کنید.";
                 return;
@@ -432,6 +438,16 @@ public partial class MainWindow : Window
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_updateBusy || _availableUpdate is not { } selected || _verifiedInstaller is not null) return;
+        if (WindowsUpdateService.IsCombined)
+        {
+            try
+            {
+                var url = $"https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v{selected.Version}";
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception) { UpdateStatus.Text = "باز کردن صفحهٔ انتشار در مرورگر ممکن نشد."; }
+            return;
+        }
         var ct = _updateCancellation.Token;
         SetUpdateBusy(true);
         try { await DownloadUpdateAsync(selected, ct); }

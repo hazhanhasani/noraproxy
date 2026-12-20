@@ -155,6 +155,25 @@
                          Background="{DynamicResource Surface2Brush}"/>
           </StackPanel>
         </Button>
+        <Border Grid.Row="8" x:Name="SpeedCard" Visibility="Collapsed" CornerRadius="18"
+                Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,10" Padding="14,11">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock Text="سرعت تونل" FontWeight="SemiBold" FontSize="12"/>
+              <StackPanel FlowDirection="LeftToRight" Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock x:Name="DownRate" Foreground="{DynamicResource VioletBrush}" FontSize="11" Margin="4,0,12,0"
+                           AutomationProperties.Name="سرعت دریافت"/>
+                <TextBlock x:Name="UpRate" Foreground="{DynamicResource AccentBrush}" FontSize="11"
+                           AutomationProperties.Name="سرعت ارسال"/>
+              </StackPanel>
+            </DockPanel>
+            <Grid x:Name="SpeedPlot" Height="40" Margin="0,7,0,0" FlowDirection="LeftToRight" ClipToBounds="True">
+              <Border BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,1,0,1"/>
+              <Polyline x:Name="DownTrace" Stroke="{DynamicResource VioletBrush}" StrokeThickness="2" StrokeLineJoin="Round"/>
+              <Polyline x:Name="UpTrace" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+            </Grid>
+          </StackPanel>
+        </Border>
         <Button Grid.Row="9" Click="Subscriptions_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
           <Grid Margin="12,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -228,6 +247,9 @@
                     Content="حذف فیلترها" Visibility="Collapsed" Style="{StaticResource FlatLinkStyle}"/>
             <TextBlock x:Name="LocationCounter" Style="{StaticResource MutedStyle}" VerticalAlignment="Center"/>
           </DockPanel>
+          <Button x:Name="QuickRoute" Click="QuickRoute_Click" Style="{StaticResource FlatLinkStyle}"
+                  Content="سنجش و اتصال به سریع‌ترین Xray این فهرست" HorizontalAlignment="Stretch"/>
+          <TextBlock x:Name="QuickRouteStatus" Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,8"/>
           <TextBlock x:Name="LocationEmpty" Text="مسیر قابل انتخابی پیدا نشد."
                      Style="{StaticResource MutedStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
           <ItemsControl x:Name="LocationEntries">
@@ -461,7 +483,7 @@
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                     <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                    <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="محافظت از پروفایل‌های ذخیره‌شده" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
+                    <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="حفاظت شبکه و مسیرهای مستقیم Xray" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
                   </DockPanel>
                 </Button>
                 <Button Click="SettingsReports_Click" AutomationProperties.Name="مرکز گزارش‌ها" AutomationProperties.AutomationId="ReportsNavButton" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
@@ -484,6 +506,21 @@
           <StackPanel x:Name="SettingsPrivacyPanel" Visibility="Collapsed">
           <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
             <StackPanel>
+              <StackPanel x:Name="XrayPolicyPanel">
+                <TextBlock Text="مسیریابی Xray" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Text="این تنظیمات تا بستن نورا باقی می‌مانند و برای اتصال بعدی اعمال می‌شوند." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
+                <CheckBox x:Name="AutoRecoverRoute" Content="تعویض خودکار سرور قطع‌شده" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="اگر اتصال تأییدشدهٔ Xray از کار افتاد، حداکثر سه سرور همان اشتراک بررسی می‌شود. تعویض فقط پس از پاسخ امن انجام می‌شود." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
+                <CheckBox x:Name="EmbeddedWire" Content="WireGuard داخلی با موتور Xray" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="آزمایشی، فقط یک همتا با مسیر پیش‌فرض IPv4 و بدون پورت شنود. نیازمند بستهٔ ترکیبی نورا است. DNS موتور جایگزین DNS فایل می‌شود. استثناهای دامنه و برنامه فقط برای پروفایل‌های عادی Xray هستند." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
+                <CheckBox x:Name="GuardTraffic" Content="محافظت هنگام اجرای تونل" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="در این حالت ترافیک خارج از تونل از جمله شبکهٔ محلی محدود می‌شود. با توقف موتور یا تغییر نوع اتصال، این محافظ برداشته می‌شود. فهرست‌های زیر باید خالی باشند." Style="{StaticResource MutedStyle}" TextWrapping="Wrap"/>
+                <TextBlock Text="دامنه‌های مستقیم و زیردامنه‌ها" Margin="0,12,0,4"/>
+                <TextBox x:Name="DirectSites" MaxLength="1024" FlowDirection="LeftToRight" Style="{StaticResource InputStyle}" AutomationProperties.Name="دامنه‌های مستقیم"/>
+                <TextBlock Text="برنامه‌های مستقیم" Margin="0,12,0,4"/>
+                <TextBox x:Name="DirectPrograms" MaxLength="1024" FlowDirection="LeftToRight" Style="{StaticResource InputStyle}" AutomationProperties.Name="برنامه‌های مستقیم"/>
+                <TextBlock Text="حداکثر ۳۲ مورد با ویرگول انگلیسی، مانند example.org یا firefox.exe. موارد منطبق از VPN خارج می‌شوند. اگر نام برنامه یا دامنه تشخیص داده نشود، مسیر VPN حفظ می‌شود." TextWrapping="Wrap" Style="{StaticResource MutedStyle}" Margin="0,6,0,8"/>
+              </StackPanel>
               <TextBlock Text="اشتراک‌ها با DPAPI روی حساب ویندوز شما رمزگذاری می‌شوند."
                          Style="{StaticResource MutedStyle}" FontSize="12" Margin="0,6,0,0"/>
             </StackPanel>
@@ -495,7 +532,7 @@
             <StackPanel>
               <TextBlock x:Name="CurrentWinVersion" Text="Windows Preview"
                          Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,7,0,10"/>
-              <TextBlock x:Name="UpdateStatus" Text="بررسی انتشارهای رسمی ویندوز در GitHub"
+              <TextBlock x:Name="UpdateStatus" Text="بررسی پیش‌نمایش‌های ویندوز در GitHub"
                          Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap"
                          Margin="0,0,0,10"/>
               <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100"
@@ -506,7 +543,7 @@
                       Click="DownloadUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
               <Button x:Name="InstallUpdateButton" Content="نصب نسخه دانلودشده"
                       Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
-              <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
+              <TextBlock x:Name="InstallUpdateInfo" TextWrapping="Wrap" Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
                          Style="{StaticResource MutedStyle}" FontSize="11"/>
               <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>

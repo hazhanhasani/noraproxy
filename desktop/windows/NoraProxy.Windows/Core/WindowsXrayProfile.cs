@@ -9,11 +9,133 @@ internal static partial class WindowsXrayProfile
 {
     internal const string CoreVersion = "26.11.9";
 
-    // Private broker request, never a profile import. Only a loopback TCP port and DNS IP
-    // crosses the authenticated pipe. SSH keys remain in the unprivileged client.
+    // The SSH broker request contains only a loopback TCP port and a DNS IP.
     internal const string SshPrefix = "nora-ssh-tun:";
+    // Only the local settings UI may supply these fields. A share link cannot opt into bypass.
+    private const string PolicyPrefix = "nora-policy-1:";
+    internal static string LocalRequest(string share, bool strict, string sites, string programs)
+    {
+        _ = BuildTun(share);
+        if (!strict && string.IsNullOrWhiteSpace(sites) && string.IsNullOrWhiteSpace(programs)) return share;
+        var request = PolicyPrefix + (strict ? "1" : "0") + "\n" + sites.Trim() + "\n" + programs.Trim() + "\n" + share;
+        if (sites.Any(char.IsControl) || programs.Any(char.IsControl) ||
+            System.Text.Encoding.UTF8.GetByteCount(request) > 8192) throw Invalid();
+        _ = BrokerConfig(request);
+        return request;
+    }
+
+    private static string WithPolicy(string body)
+    {
+        var fields = body.Split('\n');
+        if (fields.Length != 4 || fields[0] is not ("0" or "1") ||
+            fields[1].Length > 1024 || fields[2].Length > 1024) throw Invalid();
+        var config = JsonNode.Parse(BuildTun(fields[3]))!.AsObject();
+        var inbound = config["inbounds"]![0]!;
+        if (fields[0] == "1")
+        {
+            if (fields[1].Length != 0 || fields[2].Length != 0) throw Invalid();
+            inbound["settings"]!["autoSystemWfpBlockLeak"] = JsonSerializer.SerializeToNode(new[] { "all" });
+            return config.ToJsonString();
+        }
+        static string[] Names(string text) => text.Length == 0 ? [] :
+            text.Split(',', StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToArray();
+        var domains = Names(fields[1]);
+        var programs = Names(fields[2]);
+        if (domains.Length + programs.Length is < 1 or > 32) throw Invalid();
+        foreach (var name in domains)
+        {
+            if (name.Length > 253 || !name.Contains('.') || IPAddress.TryParse(name, out _) ||
+                name.Split('.').Any(part => part.Length is 0 or > 63 || part[0] == '-' || part[^1] == '-' ||
+                    part.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))) throw Invalid();
+        }
+        foreach (var name in programs)
+        {
+            if (name.Length is < 5 or > 100 || !name.EndsWith(".exe", StringComparison.Ordinal) ||
+                !char.IsAsciiLetterOrDigit(name[0]) ||
+                name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_'))) throw Invalid();
+        }
+        config["outbounds"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { protocol = "freedom", tag = "local-direct" }));
+        var rules = new JsonArray();
+        // Keep resolver and connectivity evidence inside the tunnel regardless of exclusions.
+        rules.Add(JsonSerializer.SerializeToNode(new { type = "field", port = "53,853", outboundTag = "vpn" }));
+        rules.Add(JsonSerializer.SerializeToNode(new { type = "field", ip = new[] { "1.1.1.1", "2606:4700:4700::1111" }, outboundTag = "vpn" }));
+        if (domains.Length > 0)
+        {
+            inbound["sniffing"] = JsonSerializer.SerializeToNode(new {
+                enabled = true, routeOnly = true, destOverride = new[] { "http", "tls", "quic" }
+            });
+            rules.Add(JsonSerializer.SerializeToNode(new {
+                type = "field", domain = domains.Select(d => "domain:" + d.ToLowerInvariant()).ToArray(), outboundTag = "local-direct"
+            }));
+        }
+        if (programs.Length > 0)
+            rules.Add(JsonSerializer.SerializeToNode(new { type = "field", process = programs, outboundTag = "local-direct" }));
+        config["routing"] = new JsonObject { ["domainStrategy"] = "AsIs", ["rules"] = rules };
+        return config.ToJsonString();
+    }
+
+    private const string WirePrefix = "nora-wire-1:";
+    internal static string WireRequest(string text, bool strict)
+    {
+        var request = WirePrefix + (strict ? "1" : "0") + "\n" + text;
+        if (System.Text.Encoding.UTF8.GetByteCount(request) > 8192) throw Invalid();
+        _ = BrokerConfig(request);
+        return request;
+    }
+
+    private static string WireConfig(string body)
+    {
+        if (body.Length < 3 || body[0] is not ('0' or '1') || body[1] != '\n') throw Invalid();
+        var text = body[2..];
+        NativeProfile.Validate("wireguard", text);
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int peers = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            string line = raw.Split('#')[0].Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith('['))
+            {
+                if (line.Equals("[Peer]", StringComparison.OrdinalIgnoreCase)) peers++;
+                continue;
+            }
+            var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            values[parts[0]] = values.TryGetValue(parts[0], out var old) ? old + "," + parts[1] : parts[1];
+        }
+        // Never widen split routes or reinterpret a listening or multi-peer profile.
+        var routes = values["AllowedIPs"].Split(',', StringSplitOptions.TrimEntries);
+        var addresses = values["Address"].Split(',', StringSplitOptions.TrimEntries);
+        if (peers != 1 || values.ContainsKey("ListenPort") ||
+            !routes.Contains("0.0.0.0/0") || routes.Any(r => r is not ("0.0.0.0/0" or "::/0")) ||
+            !addresses.Any(a => a.Contains('.')) || addresses.Any(a => a.Contains('%'))) throw Invalid();
+        int mtu = values.TryGetValue("MTU", out var m) ? int.Parse(m) : 1420;
+        if (mtu is < 1280 or > 1500) throw Invalid();
+        var peer = new JsonObject {
+            ["publicKey"] = values["PublicKey"], ["endpoint"] = values["Endpoint"],
+            ["allowedIPs"] = JsonSerializer.SerializeToNode(routes)
+        };
+        if (values.TryGetValue("PresharedKey", out var psk)) peer["preSharedKey"] = psk;
+        if (values.TryGetValue("PersistentKeepalive", out var interval)) peer["keepAlive"] = int.Parse(interval);
+        var outbound = new JsonObject {
+            ["protocol"] = "wireguard", ["tag"] = "vpn",
+            ["settings"] = new JsonObject {
+                ["secretKey"] = values["PrivateKey"], ["noKernelTun"] = true, ["mtu"] = mtu,
+                ["address"] = JsonSerializer.SerializeToNode(addresses), ["peers"] = new JsonArray(peer)
+            }
+        };
+        var config = JsonNode.Parse(BuildConfig(outbound))!;
+        if (body[0] == '1')
+            config["inbounds"]![0]!["settings"]!["autoSystemWfpBlockLeak"] = JsonSerializer.SerializeToNode(new[] { "all" });
+        return config.ToJsonString();
+    }
+
+    internal static bool SupportsSwitch(string request) =>
+        !request.StartsWith(SshPrefix, StringComparison.Ordinal) && !request.StartsWith(WirePrefix, StringComparison.Ordinal);
+
     internal static string BrokerConfig(string request)
     {
+        if (request.StartsWith(WirePrefix, StringComparison.Ordinal)) return WireConfig(request[WirePrefix.Length..]);
+        if (request.StartsWith(PolicyPrefix, StringComparison.Ordinal)) return WithPolicy(request[PolicyPrefix.Length..]);
         if (!request.StartsWith(SshPrefix, StringComparison.Ordinal)) return BuildTun(request);
         var parts = request[SshPrefix.Length..].Split('/');
         if (parts.Length != 2 || !IPAddress.TryParse(parts[1], out var resolver) ||
@@ -54,9 +176,11 @@ internal static partial class WindowsXrayProfile
 
     internal static string BuildTun(string shareLink)
     {
-        if (shareLink.Length > 8192 || shareLink.Any(char.IsControl)) throw Invalid();
+        if (System.Text.Encoding.UTF8.GetByteCount(shareLink) > WindowsXrayBrokerProtocol.MaxShare || shareLink.Any(char.IsControl)) throw Invalid();
         if (shareLink.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
-            return BuildConfig(BuildVMess(shareLink[8..]));
+            return BuildConfig(BuildVMess(shareLink[8..].Split('#', 2)[0]));
+        if (shareLink.StartsWith("shadowsocks://", StringComparison.OrdinalIgnoreCase))
+            return BuildConfig(BuildShadowsocks(shareLink["shadowsocks://".Length..]));
         if (shareLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
             return BuildConfig(BuildShadowsocks(shareLink[5..]));
         return BuildConfig(BuildTlsOutbound(shareLink));
@@ -83,23 +207,27 @@ internal static partial class WindowsXrayProfile
         }
         string Option(string key, string fallback = "") => query.Remove(key, out var value) ? value : fallback;
         string security = Option("security", trojan ? "tls" : ""), transport = Option("type", "tcp");
+        if (transport == "splithttp") transport = "xhttp";
+        if (transport == "websocket") transport = "ws";
         if (Option("encryption", "none") != "none" || security is not ("tls" or "reality") ||
             (trojan && security != "tls") ||
-            transport is not ("tcp" or "raw" or "ws" or "grpc") ||
-            ((transport is "ws" or "grpc") && security == "reality"))
+            transport is not ("tcp" or "raw" or "ws" or "grpc" or "xhttp" or "httpupgrade") ||
+            ((transport is "ws" or "httpupgrade") && security == "reality"))
             throw Invalid();
-        bool ws = transport == "ws", grpc = transport == "grpc";
+        bool hasPath = transport is "ws" or "xhttp" or "httpupgrade", grpc = transport == "grpc";
         // Accept explicit safe defaults emitted by subscription exporters.
         foreach (var flag in new[] { "allowInsecure", "insecure", "skip-cert-verify" })
             if (Option(flag, "0") is not ("0" or "false")) throw Invalid();
         if (Option("headerType", "none") is not ("" or "none")) throw Invalid();
-        if (!ws && (Option("host").Length != 0 || Option("path").Length != 0)) throw Invalid();
+        if (!hasPath && (Option("host").Length != 0 || Option("path").Length != 0)) throw Invalid();
         string flow = Option("flow");
-        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || grpc || trojan)) throw Invalid();
+        if (flow.Length != 0 && (flow != "xtls-rprx-vision" || hasPath || grpc || trojan)) throw Invalid();
 
-        string sni = Option("sni", security == "tls" ? uri.IdnHost : "");
+        string sni = Option("sni");
+        if (sni.Length == 0 && security == "tls") sni = uri.IdnHost.Trim('[', ']');
         if (!Host(sni)) throw Invalid();
-        string fp = Option("fp", security == "reality" ? "chrome" : "");
+        string fp = Option("fp");
+        if (fp.Length == 0 && security == "reality") fp = "chrome";
         if (fp.Length > 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge" or "random" or "randomized"))
             throw Invalid();
         var securityConfig = new JsonObject { ["serverName"] = sni };
@@ -107,7 +235,7 @@ internal static partial class WindowsXrayProfile
         if (security == "reality")
         {
             string key = Option("pbk"), shortId = Option("sid"), spider = Option("spx", "/");
-            if (key.Length != 43 || key.Any(x => !char.IsAsciiLetterOrDigit(x) && x is not ('-' or '_')) ||
+            if (Option("alpn").Length != 0 || key.Length != 43 || key.Any(x => !char.IsAsciiLetterOrDigit(x) && x is not ('-' or '_')) ||
                 shortId.Length > 16 || shortId.Length % 2 != 0 || shortId.Any(x => !Uri.IsHexDigit(x)) ||
                 !spider.StartsWith('/') || spider.Length > 1024)
                 throw Invalid();
@@ -127,17 +255,26 @@ internal static partial class WindowsXrayProfile
         }
 
         var stream = new JsonObject {
-            ["network"] = ws ? "ws" : grpc ? "grpc" : "raw", ["security"] = security,
+            ["network"] = transport == "tcp" ? "raw" : transport, ["security"] = security,
             [security + "Settings"] = securityConfig
         };
-        if (ws)
+        if (hasPath)
         {
             var path = Option("path", "/");
             var host = Option("host");
-            if (!path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host))) throw Invalid();
+            if (path.Length == 0) path = "/";
+            if (path.Contains('\\') || !path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host))) throw Invalid();
             var settings = new JsonObject { ["path"] = path };
             if (host.Length > 0) settings["host"] = host;
-            stream["wsSettings"] = settings;
+            if (transport == "xhttp")
+            {
+                var mode = Option("mode");
+                if (mode is not ("" or "auto" or "packet-up" or "stream-up" or "stream-one")) throw Invalid();
+                settings["mode"] = mode.Length == 0 ? "auto" : mode;
+                // Do not import arbitrary nested routing or custom HTTP settings.
+                if (Option("extra") is not ("" or "{}")) throw Invalid();
+            }
+            stream[transport + "Settings"] = settings;
         }
         if (grpc)
         {
@@ -146,8 +283,11 @@ internal static partial class WindowsXrayProfile
                 service.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
                 throw Invalid();
             var mode = Option("mode", "gun");
-            if (mode is not ("gun" or "multi")) throw Invalid();
-            stream["grpcSettings"] = new JsonObject { ["serviceName"] = service, ["multiMode"] = mode == "multi" };
+            var authority = Option("authority");
+            if (mode is not ("" or "gun" or "multi") || (authority.Length > 0 && !Host(authority))) throw Invalid();
+            var settings = new JsonObject { ["serviceName"] = service, ["multiMode"] = mode == "multi" };
+            if (authority.Length > 0) settings["authority"] = authority;
+            stream["grpcSettings"] = settings;
         }
         if (query.Count != 0) throw Invalid();
 

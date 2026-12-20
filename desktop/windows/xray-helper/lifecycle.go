@@ -48,12 +48,38 @@ func ownTunnel(input io.Reader, status io.Writer, create factory) error {
 	if _, err := io.WriteString(status, "ENGINE_STARTED\n"); err != nil {
 		return errors.New("controller disconnected")
 	}
-	// EOF is the only orderly shutdown request. Parent death also closes the pipe.
-	// Any additional input is a protocol violation, not a second profile or a command.
-	var stop [1]byte
-	n, err := io.ReadFull(input, stop[:])
-	if n != 0 || err != io.EOF {
-		return errors.New("invalid shutdown frame")
+	// EOF still means stop. The only other allowed message is one bounded
+	// switch frame on an Xray session with a live route.
+	var command [1]byte
+	for {
+		n, err := io.ReadFull(input, command[:])
+		if n == 0 && err == io.EOF {
+			break
+		}
+		live, ok := engine.(interface{ switchProfile([]byte) (bool, error) })
+		if err != nil || command[0] != 'S' || !ok {
+			return errors.New("invalid session command")
+		}
+		if err := binary.Read(input, binary.LittleEndian, &size); err != nil || size == 0 || size > maxConfig {
+			return errors.New("invalid switch size")
+		}
+		next := make([]byte, size)
+		if _, err := io.ReadFull(input, next); err != nil || !json.Valid(next) {
+			clear(next)
+			return errors.New("invalid switch frame")
+		}
+		switched, err := live.switchProfile(next)
+		clear(next)
+		if err != nil {
+			return errors.New("route change failed")
+		}
+		marker := "KEPT\n"
+		if switched {
+			marker = "SWITCHED\n"
+		}
+		if _, err := io.WriteString(status, marker); err != nil {
+			return errors.New("controller disconnected")
+		}
 	}
 	toClose := engine
 	engine = nil

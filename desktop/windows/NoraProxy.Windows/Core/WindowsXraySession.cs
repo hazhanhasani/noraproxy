@@ -93,6 +93,26 @@ internal sealed class WindowsXraySession : IAsyncDisposable
         }
     }
 
+    // A single broker loop serializes commands. Only send the validated outbound
+    // profile and never change the TUN, DNS or routing policy once started.
+    internal async Task<bool> TrySwitchAsync(string config, CancellationToken token)
+    {
+        if (!IsRunning) throw new IOException("Engine is not running.");
+        var input = _process.StandardInput.BaseStream;
+        await input.WriteAsync(new byte[] { (byte)'S' }, token);
+        await WriteProfileAsync(input, config, token);
+        var output = _process.StandardOutput.BaseStream;
+        var marker = new byte[1];
+        await output.ReadExactlyAsync(marker, token);
+        bool changed = marker[0] switch {
+            (byte)'S' => true,
+            (byte)'K' => false,
+            _ => throw new IOException("Unexpected route reply.")
+        };
+        await ExpectStatusAsync(output, changed ? "WITCHED\n" : "EPT\n", token);
+        return changed;
+    }
+
     internal bool IsRunning
     {
         get

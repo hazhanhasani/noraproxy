@@ -11,7 +11,7 @@
 #ifdef DesktopSource
   #ifdef PreviewBundle
     #define ReviewName "NoraProxy with Xray (Preview)"
-    #define ReviewFile "NoraProxy-Xray-Setup-0.2.2-win-x64"
+    #define ReviewFile "NoraProxy-Xray-Setup-0.2.3-win-x64"
   #else
     #define ReviewName "NoraProxy with Xray (Review)"
     #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
@@ -23,10 +23,10 @@
 [Setup]
 AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
 AppName={#ReviewName}
-AppVersion=0.2.2
+AppVersion=0.2.3
 AppPublisher=NoraProxy
 AppPublisherURL=https://github.com/hazhanhasani/noraproxy
-AppVerName={#ReviewName} 0.2.2
+AppVerName={#ReviewName} 0.2.3
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin

@@ -26,8 +26,10 @@ public partial class MainWindow
         {
             get
             {
-                var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel
-                    ? "مسیر ذخیره‌شده" : "تنظیمات این مسیر در ویندوز پشتیبانی نمی‌شود";
+                var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel ? "مسیر ذخیره‌شده" :
+                    Entry.Kind.StartsWith("json-", StringComparison.Ordinal) ? "برای اتصال، لینک اشتراک یا لینک تکی وارد کنید" :
+                    Entry.Kind is "vless" or "trojan" or "vmess" ? "تنظیمات انتقال یا امنیت این لینک سازگار نیست" :
+                    "این نوع کانفیگ در ویندوز پشتیبانی نمی‌شود";
                 return Country is { } country ? country.Name + " · " + status : status;
             }
         }
@@ -70,6 +72,71 @@ public partial class MainWindow
         _recentLocations.Insert(0, entry.Id);
         if (_recentLocations.Count > 30) _recentLocations.RemoveAt(30);
         SaveLocationPreferences();
+    }
+
+    private CancellationTokenSource? _quickTest;
+
+    private async void QuickRoute_Click(object sender, RoutedEventArgs e)
+    {
+        if (_quickTest != null) { _quickTest.Cancel(); return; }
+        if (_session != null)
+        {
+            QuickRouteStatus.Text = "سنجش مستقیم به اتصال خاموش نیاز دارد. برای تعویض، روی مقصد بزنید.";
+            return;
+        }
+        var snapshot = LocationEntries.ItemsSource;
+        if (snapshot is not LocationCard[] cards) return;
+        var candidates = cards.Where(c => c.Entry.CanUseXray).Select(c => c.Entry).ToArray();
+        if (candidates.Length == 0) { QuickRouteStatus.Text = "در این فهرست مسیر Xray وجود ندارد."; return; }
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_subscriptionLifetime.Token);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+        budget.CancelAfter(TimeSpan.FromSeconds(30));
+        _quickTest = cancel;
+        var original = QuickRoute.Content;
+        QuickRoute.Content = "لغو سنجش";
+        QuickRouteStatus.Text = $"سنجش TCP برای {PersianCount(candidates.Length)} سرور روی شبکهٔ فعلی…";
+        var results = new System.Collections.Concurrent.ConcurrentDictionary<Guid, long>();
+        try
+        {
+            try
+            {
+                await Parallel.ForEachAsync(candidates, new ParallelOptions {
+                    MaxDegreeOfParallelism = 6, CancellationToken = budget.Token
+                }, async (entry, token) => {
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    limit.CancelAfter(TimeSpan.FromSeconds(4));
+                    try
+                    {
+                        var (host, port) = WindowsXrayProfile.Endpoint(entry.Value);
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        using var stream = await RemoteSubscription.ConnectEndpointAsync(host, port, limit.Token);
+                        results[entry.Id] = timer.ElapsedMilliseconds;
+                    }
+                    catch (Exception ex) when (ex is IOException or OperationCanceledException or
+                        System.Net.Sockets.SocketException or System.Net.Http.HttpRequestException or TunnelError) { }
+                });
+            }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested && results.Count != 0)
+            {
+                // Pick from the completed probes when the overall budget runs out.
+            }
+            cancel.Token.ThrowIfCancellationRequested();
+            if (_session != null || _closeAfterStop || !ReferenceEquals(snapshot, LocationEntries.ItemsSource))
+            {
+                QuickRouteStatus.Text = "فهرست یا وضعیت اتصال تغییر کرد. سنجش را دوباره اجرا کنید.";
+                return;
+            }
+            var best = candidates.Where(c => results.ContainsKey(c.Id)).MinBy(c => results[c.Id]);
+            if (best == null) { QuickRouteStatus.Text = "هیچ سروری پاسخ نداد."; return; }
+            QuickRouteStatus.Text = $"{best.DisplayName} · {results[best.Id]} ms · فقط زمان اتصال TCP";
+            RememberLocation(best);
+            SelectProfile(best);
+            ShowPage(HomePage);
+            Toggle_Click(sender, e);
+        }
+        catch (OperationCanceledException) { QuickRouteStatus.Text = "سنجش لغو شد یا زمان آن تمام شد."; }
+        catch (Exception) { QuickRouteStatus.Text = "سنجش انجام نشد. سرور را دستی انتخاب کنید."; }
+        finally { _quickTest = null; QuickRoute.Content = original; }
     }
 
     private async void MeasureLocation_Click(object sender, RoutedEventArgs e)

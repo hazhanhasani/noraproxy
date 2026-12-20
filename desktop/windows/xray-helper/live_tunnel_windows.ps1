@@ -58,7 +58,7 @@ function Wait-TunAddress {
 }
 
 function New-VlessOutbound([string]$Id) {
-    return @{protocol = 'vless'; settings = @{vnext = @(@{
+    return @{tag = 'vpn'; protocol = 'vless'; settings = @{vnext = @(@{
         address = '127.0.0.1'; port = $peerPort; users = @(@{id = $Id; encryption = 'none'})
     })}}
 }
@@ -185,6 +185,22 @@ try {
 
     $tunnel = Start-Helper $userId
     if ((Read-ThroughTunnel) -cne $marker) { throw 'Wrong HTTP response through the Nora TUN.' }
+    $beforeTrial = (Get-NetAdapter -Name $adapterName).ifIndex
+    # The deliberately wrong ID can only reach the local VLESS peer. A trial
+    # must leave both the old peer and the original adapter in service.
+    $bad = @{log = @{loglevel = 'none'}; outbounds = @((New-VlessOutbound ([Guid]::NewGuid().ToString('D'))))} | ConvertTo-Json -Depth 15 -Compress
+    $trial = $utf8.GetBytes($bad)
+    $stream = $tunnel.StandardInput.BaseStream
+    $stream.WriteByte(83)
+    $stream.Write([BitConverter]::GetBytes([uint32]$trial.Length), 0, 4)
+    $stream.Write($trial, 0, $trial.Length)
+    $stream.Flush()
+    $decision = $tunnel.StandardOutput.ReadLineAsync()
+    if (!$decision.Wait(14000) -or $decision.Result -ne 'KEPT') { throw 'Expected a failed trial.' }
+    if ((Get-NetAdapter -Name $adapterName).ifIndex -ne $beforeTrial -or (Read-ThroughTunnel) -cne $marker) {
+        throw 'Rejected trial disrupted the active tunnel.'
+    }
+    Write-Host 'Rejected live switch retained the adapter and the original HTTP path.'
     Close-Helper $tunnel
     $tunnel.Dispose()
     $tunnel = $null
