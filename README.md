@@ -7,7 +7,7 @@
 
 <a href="https://github.com/hazhanhasani/noraproxy/releases/latest"><img src="assets/readme/download-android.svg" alt="آخرین نسخهٔ رسمی اندروید" width="174" height="48"></a>
 &nbsp;
-<a href="https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۱ برای x64" width="174" height="48"></a>
+<a href="https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.3/NoraProxy-Xray-Setup-0.2.3-win-x64.exe"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۳ برای x64" width="174" height="48"></a>
 
 [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [نسخه‌های منتشرشده](https://github.com/hazhanhasani/noraproxy/releases) · [گزارش مشکل](https://github.com/hazhanhasani/noraproxy/issues/new)
 
@@ -18,7 +18,7 @@
 ## دانلود
 
 - **اندروید · آخرین نسخهٔ رسمی** | برای اندروید ۷ به بالا. اگر نمی‌دونی کدوم فایل مناسب گوشیته، از صفحهٔ انتشار، بستهٔ جامع رو بگیر. [بسته‌های کم‌حجم‌تر](https://hazhanhasani.github.io/noraproxy/#download) · [یادداشت نسخه و فایل SHA‑256](https://github.com/hazhanhasani/noraproxy/releases/latest)
-- **ویندوز · پیش‌نمایش ۰٫۲٫۱** | برای ویندوز ۶۴ بیتی (x64). امکاناتش هنوز با اندروید یکسان نیست و اتصال Xray در این نسخه فعال نیست. نصاب امضای دیجیتال ناشر نداره و ممکنه ویندوز هشدار بده. [راهنمای ویندوز](docs/WINDOWS.md) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.1) · [بررسی فایل (SHA‑256)](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe.sha256)
+- **ویندوز · پیش‌نمایش ۰٫۲٫۳** | برای ویندوز ۱۰ و ۱۱ (x64). نصاب یکپارچه شامل Xray، اتصال SSH و گزینهٔ آزمایشی WireGuard داخلی است. می‌توانید هنگام اتصال، سرور Xray را عوض کنید. **نصاب امضای ناشر ندارد** و به دسترسی مدیر نیاز دارد. قبل از نصب، نسخهٔ ترکیبی قبلی را حذف کنید. [راهنمای ویندوز](docs/WINDOWS.md) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.3) · [بررسی فایل (SHA‑256)](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.3/NoraProxy-Xray-Setup-0.2.3-win-x64.exe.sha256)
 
 خود برنامه رایگان و متن‌بازه. لینک اشتراک یا تنظیمات اتصال رو باید از ارائه‌دهندهٔ خودت بگیری.
 
