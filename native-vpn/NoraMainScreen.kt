@@ -1284,7 +1284,7 @@ fun MainScreen(
                         usage = usageByGroup[appState.selectedGroupId].takeIf { nativeRow == null },
                         usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]).takeIf { nativeRow == null },
                         testing = appState.isTesting,
-                        hasUpdate = updateState.available,
+                        updateAnnouncement = updateState.announcement(),
                         onToggle = startOrStop,
                         onChooseLocation = { tab = NoraTab.Locations },
                         onOpenUpdate = { openSettings(); settingsPage = NoraSettingsPage.Update },
@@ -1753,7 +1753,7 @@ fun MainScreen(
                                         NoraActionRow(R.drawable.ic_check_update_24dp, "به‌روزرسانی برنامه",
                                             when {
                                                 updateState.downloaded -> "آمادهٔ نصب"
-                                                updateState.available -> "نسخهٔ جدید موجود است"
+                                                updateState.available -> updateState.announcement().orEmpty()
                                                 else -> "نسخهٔ " + com.v2ray.ang.BuildConfig.VERSION_NAME
                                             }, { settingsPage = NoraSettingsPage.Update }, cyan)
                                     }
@@ -1763,7 +1763,7 @@ fun MainScreen(
                                 item { NoraSettingsBanner("نسخه و به‌روزرسانی",
                                     "نسخهٔ فعلی، دانلود و تغییرات نورا را یک‌جا ببین.") }
                                 item {
-                                    NoraUpdateCard(updateState, onAction = {
+                                    NoraUpdateCard(updateState, onBetaChange = updater::setBetaEnabled, onAction = {
                                         if (updateState.downloaded) updater.install()
                                         else if (updateState.available) updater.download()
                                         else updater.check()
@@ -2238,7 +2238,7 @@ private fun NoraHomeContent(
     usage: NoraSubscriptionUsage?,
     usageAlert: NoraSubscriptionAlert?,
     testing: Boolean,
-    hasUpdate: Boolean,
+    updateAnnouncement: String?,
     onToggle: () -> Unit,
     onChooseLocation: () -> Unit,
     onOpenUpdate: () -> Unit,
@@ -2420,8 +2420,8 @@ private fun NoraHomeContent(
                     }
                 }
             }
-            if (hasUpdate) {
-                NoraActionRow(R.drawable.ic_check_update_24dp, "نسخهٔ جدید آماده است",
+            if (updateAnnouncement != null) {
+                NoraActionRow(R.drawable.ic_check_update_24dp, updateAnnouncement,
                     "مشاهدهٔ به‌روزرسانی", onOpenUpdate, cyan, Modifier.clip(corner).background(surface))
             }
             if (hasProfiles || connected) {
