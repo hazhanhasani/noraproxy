@@ -1,0 +1,41 @@
+name: Capture exact Windows combined Preview 0.2.4 baseline
+on:
+  push:
+    branches: [diagnostic/windows-public-combined-024]
+    paths:
+      - .github/workflows/windows-public-combined-baseline.yml
+      - tests/windows_capture_public_combined_024.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/diagnostic/windows-public-combined-024'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture the fixed historical package on a disposable host
+        shell: pwsh
+        run: ./tests/windows_capture_public_combined_024.ps1
+      - name: Verify the ownership evidence and report only a summary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $env:RUNNER_TEMP 'nora-public-combined-0.2.4.json'
+          $capture = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+          if ($capture.release.tag -cne 'windows-preview-v0.2.4' -or
+              $capture.registration.view -ne 64 -or
+              $capture.registration.values.DisplayVersion -cne '0.2.4' -or
+              @($capture.inventory).Count -lt 3) { throw 'Baseline identity does not match.' }
+          $appName = $capture.registration.values.DisplayName
+          $publisher = $capture.registration.values.Publisher
+          if ($appName -notmatch '^[a-zA-Z0-9 .()_-]{1,85}$' -or
+              $publisher -notmatch '^[a-zA-Z0-9 .()_-]{1,85}$') { throw 'Unexpected metadata format.' }
+          "Observed app name: $appName"
+          "Observed publisher: $publisher"
+          "Owned inventory entries: $(@($capture.inventory).Count)"
+          "Private full-capture SHA-256: $((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)"
