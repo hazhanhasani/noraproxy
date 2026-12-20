@@ -15,6 +15,7 @@ on:
     paths:
       - ".github/workflows/android-signed-upgrade.yml"
       - "scripts/nora_signed_pause_ui.py"
+      - "scripts/nora_signed_current_upgrade.py"
       - "tests/test_nora_signed_pause_ui.py"
 
 permissions:
@@ -77,7 +78,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Exercise signed acceptance fixture sequencing
-        run: python3 -m unittest discover -s tests -p test_nora_signed_pause_ui.py
+        run: |
+          python3 -m py_compile scripts/nora_signed_current_upgrade.py
+          python3 -m unittest discover -s tests -p test_nora_signed_pause_ui.py
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -196,6 +199,10 @@ jobs:
             python3 -u scripts/nora_emulator_tunnels.py "candidate/NoraLite-$CANDIDATE_VERSION-x86_64.apk"
           fi
           if [[ "$PUBLISH_PROOF" == 'true' ]]; then
+            sdkmanager --install "build-tools;37.0.0"
+            apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+            test -x "$apksigner"
+            python3 -u scripts/nora_signed_current_upgrade.py candidate "$CANDIDATE_VERSION" "$apksigner"
             python3 scripts/nora_paused_release.py record \
               --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --version "$CANDIDATE_VERSION" \
               --apk-dir candidate --proof paused-android-proof.json
