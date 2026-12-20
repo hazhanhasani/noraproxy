@@ -1,0 +1,147 @@
+name: Public Windows 0.2.5 unsigned Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_unsigned_preview:
+        description: Authorize only the tested public unsigned Preview, never Stable
+        type: boolean
+        default: false
+      confirm_tag:
+        description: Type windows-preview-v0.2.5
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-preview-v0.2.5
+  cancel-in-progress: false
+
+jobs:
+  tested-runtime:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/main' && inputs.publish_unsigned_preview && inputs.confirm_tag == 'windows-preview-v0.2.5' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    uses: ./.github/workflows/windows-xray-helper.yml
+    with:
+      combined_upgrade_proof: true
+
+  combined-acceptance:
+    needs: tested-runtime
+    runs-on: windows-2022
+    timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.accept.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-x64-runtime
+          path: out/combined-proof-runtime
+      - name: Verify combined policy fixtures
+        run: python -m unittest discover -s desktop/windows/installer/combined-upgrade -p "test_*.py"
+      - name: Accept exact combined candidate
+        id: accept
+        shell: pwsh
+        env:
+          NORA_UNSIGNED_PREVIEW_RELEASE_STAGE: 'true'
+        run: "& './tests/windows_public_combined_upgrade.ps1'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-025-combined-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/combined-preview-candidate/
+          if-no-files-found: error
+          retention-days: 1
+
+  per-user-acceptance:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/main' && inputs.publish_unsigned_preview && inputs.confirm_tag == 'windows-preview-v0.2.5' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      sha256: ${{ steps.accept.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify unsigned updates remain outside automatic execution
+        run: python -m unittest discover -s tests -p test_windows_update_presentation.py
+      - name: Build exact per-user successor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build desktop/windows/NoraProxy.Windows.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compile failed.' }
+          dotnet publish desktop/windows/NoraProxy.Windows -c Release -r win-x64 --self-contained true `
+            -p:Version=0.2.5 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:PublishTrimmed=false -o out/windows/win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed.' }
+          $programFilesX86 = ${env:ProgramFiles(x86)}
+          $possible = @(
+            (Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $programFilesX86 'Inno Setup 7\ISCC.exe')
+          )
+          $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed.' }
+            $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler missing.' }
+          $output = Join-Path (Get-Location) 'out\windows\upgrade-proof'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          & $iscc /Q '/DMyAppVersion=0.2.5' "/O$output" 'desktop/windows/installer/NoraProxy.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned test installer build failed.' }
+      - name: Accept exact per-user candidate
+        id: accept
+        shell: pwsh
+        run: |
+          $setup = 'out/windows/upgrade-proof/NoraProxy-Setup-0.2.5-win-x64.exe'
+          $before = (Get-FileHash -LiteralPath $setup).Hash
+          & './tests/windows_public_upgrade.ps1' -Candidate $setup -DesktopPayload 'out/windows/win-x64/NoraProxy.exe'
+          . './tests/stage_windows_unsigned_preview.ps1'
+          Stage-UnsignedPreviewCandidate $setup $before (Join-Path $env:RUNNER_TEMP 'per-user-preview-candidate') 'NoraProxy-Setup-0.2.5-win-x64.exe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-025-per-user-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/per-user-preview-candidate/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-unsigned-preview:
+    needs: [combined-acceptance, per-user-acceptance]
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/main' && inputs.publish_unsigned_preview && inputs.confirm_tag == 'windows-preview-v0.2.5' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-025-per-user-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-025-combined-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: candidates
+      - name: Verify accepted bytes and publish only the 0.2.5 Preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVE_UNSIGNED_PREVIEW: ${{ inputs.publish_unsigned_preview }}
+          CONFIRM_UNSIGNED_PREVIEW: ${{ inputs.confirm_tag }}
+          PER_USER_SHA256: ${{ needs.per-user-acceptance.outputs.sha256 }}
+          COMBINED_SHA256: ${{ needs.combined-acceptance.outputs.sha256 }}
+        run: python scripts/publish_windows_unsigned_preview_025.py candidates

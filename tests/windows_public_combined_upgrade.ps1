@@ -73,6 +73,7 @@ $arguments = @('/Q', '/DPreviewBundle', '/DNoraCombinedVersion=0.2.5', "/DDeskto
     "/DRuntimeSource=$runtime", "/DBrokerSource=$runtime", "/DOutputPath=$setupDir", "/DNoraCombinedUpgradeGuard=$guard")
 & $iscc @arguments "/DNoraCombinedUpgradeGuardSha256=$guardHash" 'desktop/windows/installer/NoraTunnelRuntime.iss'
 Assert-Exit 'Inno protected Preview fixture compile'
+$candidateBeforeTests = (Get-FileHash -LiteralPath $setup).Hash
 
 function Invoke-State([string] $mode) {
     dotnet run --project desktop/windows/NoraProxy.Windows.Tests -c Release --no-build -- --public-upgrade-state $mode
@@ -151,6 +152,11 @@ try {
         throw 'Same version was not refused intact.'
     }
     Assert-DataUnchanged
+    if ($env:NORA_UNSIGNED_PREVIEW_RELEASE_STAGE -ceq 'true') {
+        if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch') { throw 'Release staging is restricted to main manual dispatch.' }
+        . './tests/stage_windows_unsigned_preview.ps1'
+        Stage-UnsignedPreviewCandidate $setup $candidateBeforeTests (Join-Path $env:RUNNER_TEMP 'combined-preview-candidate') 'NoraProxy-Xray-Setup-0.2.5-win-x64.exe'
+    }
     'Exact public combined 0.2.4 → unpublished 0.2.5 fixture: protected in-place setup, same HKLM64 AppId, verified runtime bytes, DPAPI profile/subscription round-trip and appearance preserved. Foreign-file and same-version refusal confirmed. No installer published.' |
         Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 } finally {
