@@ -98,7 +98,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertNotIn("eval(", self.js)
 
     def test_separate_public_windows_installer(self):
-        installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.1/NoraProxy-Setup-0.2.1-win-x64.exe"
+        installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.3/NoraProxy-Xray-Setup-0.2.3-win-x64.exe"
         self.assertIn("windows-download", self.parser.ids)
         self.assertIn("windows-installer", self.parser.ids)
         self.assertIn("#windows-download", self.parser.links)
