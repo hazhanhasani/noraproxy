@@ -189,6 +189,9 @@
       stable = { file, checksum, tag: match[0], version: match[1], parts };
     }
     if (!stable) return;
+    document.getElementById("windows-desktop-upgrade").hidden = true;
+    document.getElementById("windows-download-label").textContent = "دانلود نصاب ویندوز";
+    document.getElementById("windows-checksum").textContent = "بررسی SHA-256";
     document.getElementById("windows-kicker").textContent = "نسخهٔ عمومی پایدار ویندوز";
     document.getElementById("windows-release-detail").textContent = "نسخهٔ پایدار برای ویندوز ۶۴ بیتی (x64).";
     document.getElementById("windows-version").textContent = "نسخهٔ پایدار " +
