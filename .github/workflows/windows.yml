@@ -62,6 +62,19 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build native connection tests
         run: dotnet build desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release
+      - name: Check pinned sing-box Hysteria2 schema without installing a runtime
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/windows-upgrade-prereqs'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sing-box-1.14.10-windows-amd64.zip'
+          try {
+            Invoke-WebRequest 'https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-windows-amd64.zip' -OutFile $archive -TimeoutSec 120
+            & 'scripts/check_windows_sing_box_schema.ps1' -Archive $archive
+          } finally {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+          }
+      - name: Test build-time combined installer manifest policy
+        run: python -m unittest discover -s desktop/windows/installer/combined-upgrade -p 'test_emit_combined_public_manifest.py'
       - name: Check real OpenVPN TLS over TCP and UDP without changing routes
         shell: pwsh
         run: |

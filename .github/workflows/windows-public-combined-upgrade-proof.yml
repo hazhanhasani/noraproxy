@@ -1,0 +1,50 @@
+name: Windows exact public combined upgrade proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/windows-upgrade-prereqs]
+    paths:
+      - '.github/workflows/windows-public-combined-upgrade-proof.yml'
+      - 'tests/windows_public_combined_upgrade.ps1'
+      - 'desktop/windows/installer/combined-upgrade/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-exact-public-combined-upgrade-proof
+  cancel-in-progress: false
+
+jobs:
+  tested-runtime:
+    if: github.repository == 'hazhanhasani/noraproxy' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/windows-upgrade-prereqs')
+    uses: ./.github/workflows/windows-xray-helper.yml
+    with:
+      combined_upgrade_proof: true
+
+  combined-upgrade:
+    needs: tested-runtime
+    if: github.repository == 'hazhanhasani/noraproxy' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/windows-upgrade-prereqs')
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-x64-runtime
+          path: out/combined-proof-runtime
+      - name: Test build-time manifest policy
+        shell: pwsh
+        run: python -m unittest discover -s desktop/windows/installer/combined-upgrade -p "test_*.py"
+      - name: Test exact public installation in-place in an isolated VM
+        shell: pwsh
+        run: "& './tests/windows_public_combined_upgrade.ps1'"

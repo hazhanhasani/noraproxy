@@ -106,6 +106,20 @@ public partial class MainWindow : Window
             ShowSettingsDetail(null);
             e.Handled = true;
         }
+        else if (SettingsPage.IsVisible && ImportDialog.Visibility != Visibility.Visible &&
+                 e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (!SettingsIndex.IsVisible) ShowSettingsDetail(null);
+            SettingsSearchBox.BringIntoView();
+            Keyboard.Focus(SettingsSearchBox);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && SettingsPage.IsVisible && SettingsSearchBox.IsKeyboardFocused &&
+                 SettingsSearchBox.Text.Length > 0)
+        {
+            ClearSettingsQuery();
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape && _fullScreen)
         {
             SetFullScreen(false);

@@ -535,7 +535,22 @@
                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <StackPanel x:Name="SettingsIndex">
-          <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
+            <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,0">
+              <StackPanel>
+                <TextBlock Text="جست‌وجو در تنظیمات" FontSize="16" FontWeight="Bold"/>
+                <DockPanel Margin="0,8,0,0" LastChildFill="True">
+                  <Button x:Name="ClearSettingsSearch" DockPanel.Dock="Right" Content="پاک کردن"
+                          IsEnabled="False" Click="ClearSettingsSearch_Click"
+                          AutomationProperties.AutomationId="ClearSettingsSearch" Margin="6,0,0,0"/>
+                  <TextBox x:Name="SettingsSearchBox" MaxLength="120" TextChanged="SettingsSearch_TextChanged"
+                           KeyDown="SettingsSearch_KeyDown" AutomationProperties.Name="جست‌وجو در تنظیمات"
+                           AutomationProperties.AutomationId="SettingsSearchBox"/>
+                </DockPanel>
+                <TextBlock x:Name="SettingsSearchEmpty" Text="تنظیمی با این عبارت پیدا نشد." Visibility="Collapsed"
+                           Style="{StaticResource MutedStyle}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
+          <Border x:Name="SettingsAppearanceCard" CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
             <StackPanel>
               <TextBlock Text="ظاهر برنامه" FontSize="16" FontWeight="Bold"/>
               <UniformGrid Columns="3" Margin="0,5,0,0" AutomationProperties.Name="ظاهر برنامه">
@@ -548,7 +563,7 @@
               </UniformGrid>
             </StackPanel>
           </Border>
-          <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
+          <Border x:Name="SettingsGeneralCard" CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,10,0,12">
             <StackPanel>
               <TextBlock Text="عمومی" FontSize="16" FontWeight="Bold"/>
               <CheckBox x:Name="StartMinimized" Content="شروع با پنجرهٔ کمینه‌شده" Padding="6,0"
@@ -559,25 +574,25 @@
                          Text="در اجرای بعدی، نورا در نوار وظیفه شروع می‌شود. اتصال خودکار فعال نمی‌شود."/>
             </StackPanel>
           </Border>
-            <Border CornerRadius="21" Background="{DynamicResource SurfaceBrush}" Padding="8">
+            <Border x:Name="SettingsActionCard" CornerRadius="21" Background="{DynamicResource SurfaceBrush}" Padding="8">
               <StackPanel>
                 <Button x:Name="FullScreenButton" Click="FullScreen_Click" Content="تمام‌صفحه (F11)"
                         AutomationProperties.Name="تمام‌صفحه" HorizontalAlignment="Stretch"/>
-                <Button Click="SettingsPrivacy_Click" AutomationProperties.Name="حریم خصوصی" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                <Button x:Name="SettingsPrivacySearchLink" Click="SettingsPrivacy_Click" AutomationProperties.Name="حریم خصوصی" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                     <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                     <StackPanel><TextBlock Text="حریم خصوصی" FontWeight="SemiBold"/><TextBlock Text="حفاظت شبکه و مسیرهای مستقیم Xray" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
                   </DockPanel>
                 </Button>
-                <Button Click="SettingsReports_Click" AutomationProperties.Name="مرکز گزارش‌ها" AutomationProperties.AutomationId="ReportsNavButton" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
+                <Button x:Name="SettingsReportsSearchLink" Click="SettingsReports_Click" AutomationProperties.Name="مرکز گزارش‌ها" AutomationProperties.AutomationId="ReportsNavButton" HorizontalContentAlignment="Stretch" Margin="0,0,0,3">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                     <TextBlock DockPanel.Dock="Left" Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                     <StackPanel><TextBlock Text="مرکز گزارش‌ها" FontWeight="SemiBold"/><TextBlock x:Name="ReportSummary" Style="{StaticResource MutedStyle}" FontSize="11"/></StackPanel>
                   </DockPanel>
                 </Button>
-                <Button Click="SettingsUpdate_Click" AutomationProperties.Name="به‌روزرسانی برنامه" HorizontalContentAlignment="Stretch">
+                <Button x:Name="SettingsUpdateSearchLink" Click="SettingsUpdate_Click" AutomationProperties.Name="به‌روزرسانی برنامه" HorizontalContentAlignment="Stretch">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Right" Text="‹" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                     <TextBlock DockPanel.Dock="Left" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}" Margin="0,0,12,0" VerticalAlignment="Center"/>

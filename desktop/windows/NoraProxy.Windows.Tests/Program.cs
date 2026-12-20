@@ -1,6 +1,11 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+if (args is ["--sing-box-schema-fixture"])
+{
+    Console.Write(WindowsSingBoxHysteria2CheckTests.SyntheticConfig());
+    return;
+}
 if (args is ["--xray-owner-smoke", string testDirectory])
 {
     await WindowsXraySessionTests.SmokeAsync(testDirectory);
@@ -49,6 +54,7 @@ if (args is ["--public-upgrade-state", string mode])
 }
 WindowsXrayProfileTests.Run();
 WindowsXrayCompatibilityTests.Run();
+WindowsSingBoxHysteria2CheckTests.Run();
 WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
@@ -61,6 +67,7 @@ await WindowsRouteSwitchTests.RunAsync();
 WindowsDefaultRouteEvidenceTests.Run();
 WindowPlacementPolicyTests.Run();
 WindowsLaunchPreferencesTests.Run();
+WindowsSettingsSearchTests.Run();
 
 static void Assert(bool value, string message)
 {

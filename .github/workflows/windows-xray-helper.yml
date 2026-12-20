@@ -2,6 +2,11 @@ name: Validate Nora Windows Xray helper
 
 on:
   workflow_call:
+    inputs:
+      combined_upgrade_proof:
+        description: Stage same-run integration-tested runtime for the manual combined upgrade proof
+        type: boolean
+        default: false
   push:
     branches: [feat/nora-cross-platform-integration, feat/windows-xray-tun, feat/windows-xray-owned-engine, feat/windows-combined-next, feat/windows-protected-runtime-smoke, feat/windows-private-runtime-package]
     paths:
@@ -178,7 +183,7 @@ jobs:
             -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') `
             -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-xray-private-installer')
       - name: Install and validate the combined x64 desktop and protected Xray review package
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/nora-cross-platform-integration'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/nora-cross-platform-integration' || (inputs.combined_upgrade_proof == true && github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/integration/windows-upgrade-prereqs')))
         shell: pwsh
         run: |
           & 'desktop/windows/xray-helper/build_review_runtime.ps1' -VerifiedRuntime (Join-Path $env:RUNNER_TEMP 'nora-xray-stage') -Broker (Join-Path $env:RUNNER_TEMP 'nora-xray-broker-build') -OutputPath (Join-Path $env:RUNNER_TEMP 'nora-runtime-review') -CoreSource (Join-Path $env:GITHUB_WORKSPACE 'upstream-xray') -CombinedDesktop
@@ -199,14 +204,14 @@ jobs:
           retention-days: 7
 
       - name: Stage only the integration-tested runtime for the same run
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (inputs.combined_upgrade_proof == true && github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/integration/windows-upgrade-prereqs')))
         shell: pwsh
         run: |
           $stage = Join-Path $env:RUNNER_TEMP 'nora-xray-stage'
           Copy-Item "$env:RUNNER_TEMP/nora-xray-broker-build/NoraProxy.TunnelBroker.exe" $stage
           if (!(Test-Path "$stage/notices/Wintun.txt")) { throw 'Required license missing.' }
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (inputs.combined_upgrade_proof == true && github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/integration/windows-upgrade-prereqs')))
         with:
           name: verified-x64-runtime
           path: ${{ runner.temp }}/nora-xray-stage/
