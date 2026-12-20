@@ -31,15 +31,17 @@ internal object NoraImportRouter {
 
     // Chat and QR apps may wrap a URI in BOM/bidi controls. Strip only edge
     // characters and lowercase only the scheme, never credentials or URL paths.
+    private fun trimEdges(line: String) = line.trim { it.isWhitespace() || it in "\uFEFF\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069" }
+
     private fun cleanLine(line: String): String {
-        val clean = line.trim { it.isWhitespace() || it in "\uFEFF\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069" }
+        val clean = trimEdges(line)
         val delimiter = clean.indexOf("://")
         if (delimiter <= 0) return clean
         return clean.substring(0, delimiter).lowercase(Locale.ROOT) + clean.substring(delimiter)
     }
 
     fun classify(value: String): NoraImportPayload {
-        val text = value.trim().removePrefix("\uFEFF").trimStart()
+        val text = trimEdges(value)
         if (text.isEmpty()) return NoraImportPayload.Invalid("ابتدا لینک یا کانفیگ را وارد کنید")
         if (text.length > 65_536) return NoraImportPayload.Invalid("متن بیش از حد طولانی است")
 

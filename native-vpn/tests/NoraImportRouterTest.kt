@@ -4,6 +4,11 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraImportRouterTest {
+    @Test fun bidiWrappedBase64PreservesTokenCase() {
+        val input = NoraImportRouter.classify("\u2067aHR0cHM6Ly9zdWIuZXhhbXBsZS5jb20vYT90b2tlbj1BYkM=\u2069")
+        assertEquals(listOf("https://sub.example.com/a?token=AbC"), (input as NoraImportPayload.Subscriptions).urls)
+    }
+
     @Test fun oneSubscriptionCreatesOneAutomaticGroupInput() {
         val input = NoraImportRouter.classify("https://sub.example.com/a?token=123")
         assertTrue(input is NoraImportPayload.Subscriptions)

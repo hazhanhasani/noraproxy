@@ -89,6 +89,11 @@ internal static partial class WindowsXrayProfile
             ((transport is "ws" or "grpc") && security == "reality"))
             throw Invalid();
         bool ws = transport == "ws", grpc = transport == "grpc";
+        // Accept explicit safe defaults emitted by subscription exporters.
+        foreach (var flag in new[] { "allowInsecure", "insecure", "skip-cert-verify" })
+            if (Option(flag, "0") is not ("0" or "false")) throw Invalid();
+        if (Option("headerType", "none") is not ("" or "none")) throw Invalid();
+        if (!ws && (Option("host").Length != 0 || Option("path").Length != 0)) throw Invalid();
         string flow = Option("flow");
         if (flow.Length != 0 && (flow != "xtls-rprx-vision" || ws || grpc || trojan)) throw Invalid();
 
