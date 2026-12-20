@@ -93,6 +93,7 @@ Assert(WindowsXrayTunnel.OwnedRoutes(10,10,20,20), "Dual-stack TUN evidence");
 Assert(!WindowsXrayTunnel.ValidAnswer("{}"u8.ToArray()), "HTTP success without DNS response");
 Assert(!WindowsXrayTunnel.ValidAnswer("""{"Status":3,"Answer":[]}"""u8.ToArray()), "NXDOMAIN is not connection evidence");
 Assert(WindowsXrayTunnel.ValidAnswer("""{"Status":0,"Answer":[{"name":"example.com.","type":1,"data":"192.0.2.1"}]}"""u8.ToArray()), "Confirmed DNS response");
+WindowsLocalDiagnosticsTests.Run();
 var batch = new WindowsReportBatch();
 batch.Record("invalid_configuration");
 Assert(batch.Count == 0, "Default report collection must be off");
