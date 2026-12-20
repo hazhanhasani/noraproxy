@@ -38,4 +38,8 @@ jobs:
           "Observed app name: $appName"
           "Observed publisher: $publisher"
           "Owned inventory entries: $(@($capture.inventory).Count)"
-          "Private full-capture SHA-256: $((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)"
+          $captureHash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          if ($captureHash -cne 'C8BFA98961AB72A165363E201213FB36DC57364CBFF8F22C586C3451AD953CF5') {
+            throw 'Second clean Windows capture did not match the first verified manifest.'
+          }
+          "Independent capture agrees with the first verified manifest: $captureHash"
