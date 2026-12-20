@@ -171,11 +171,12 @@ public partial class MainWindow
     private async void StartConnection(SubscriptionEntry entry)
     {
         _quickTest?.Cancel();
-        bool stopped = false;
+        bool stopped = false, verified = false;
         using var session = new CancellationTokenSource();
         _session = session;
         XrayPolicyPanel.IsEnabled = false;
         Present("در حال اتصال", entry.DisplayName);
+        RecordLocalDiagnostic("connection_requested");
         try
         {
             var request = RequestFor(entry);
@@ -204,7 +205,15 @@ public partial class MainWindow
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
                 Dispatcher.Invoke(() =>
                 {
-                    if (!session.IsCancellationRequested && _liveDestination == null) Present(title, text);
+                    if (!session.IsCancellationRequested && _liveDestination == null)
+                    {
+                        if (!verified && title == "VPN متصل")
+                        {
+                            verified = true;
+                            RecordLocalDiagnostic("connection_verified");
+                        }
+                        Present(title, text);
+                    }
                 }), session.Token, request, _routes));
             stopped = true;
             Present("خاموش", "اتصال قطع شد.");
@@ -214,6 +223,7 @@ public partial class MainWindow
         catch (Exception) { TrackWindowsError("native_start_failed"); Present("خطای اتصال", "دسترسی، تنظیمات، نصب موتور و وضعیت شبکه را بررسی کنید."); }
         finally
         {
+            if (stopped) RecordLocalDiagnostic("connection_stopped");
             var next = _pendingDestination;
             _pendingDestination = null;
             _routes?.Dispose();

@@ -19,8 +19,107 @@ public partial class MainWindow
     private CancellationTokenSource? _sendingWindowsReport;
     private readonly WindowsReportBatch _reports = new();
 
+
+    private readonly WindowsLocalDiagnostics _localDiagnostics = new(System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "local-diagnostics.json"));
+    private bool _syncLocalMode;
+    private static readonly WindowsDiagnosticMode[] LocalModes =
+        [WindowsDiagnosticMode.Off, WindowsDiagnosticMode.Launch, WindowsDiagnosticMode.Always];
+
+    private void RecordLocalDiagnostic(string code)
+    {
+        if (!_localDiagnostics.Record(code, DateTimeOffset.UtcNow) && LocalDiagnosticsFeedback is not null)
+            LocalDiagnosticsFeedback.Text = "ذخیرهٔ گزارش محلی انجام نشد؛ رخداد در حافظهٔ این اجرا باقی ماند.";
+        if (_localDiagnostics.Mode != WindowsDiagnosticMode.Off) RefreshLocalDiagnostics();
+    }
+
+    private IReadOnlyList<WindowsDiagnosticEvent> VisibleLocalDiagnostics() =>
+        _localDiagnostics.Snapshot(DateTimeOffset.UtcNow,
+            LocalDiagnosticsLevel?.SelectedIndex is > 0 and <= 4
+                ? (WindowsDiagnosticLevel)(LocalDiagnosticsLevel.SelectedIndex - 1) : null,
+            LocalDiagnosticsSearch?.Text.Trim());
+
+    private void RefreshLocalDiagnostics()
+    {
+        if (LocalDiagnosticsMode is null || LocalDiagnosticsEntries is null || LocalDiagnosticsSummary is null ||
+            ExportLocalDiagnostics is null || CopyLocalDiagnostics is null || ClearLocalDiagnostics is null) return;
+        try
+        {
+            _syncLocalMode = true;
+            LocalDiagnosticsMode.SelectedIndex = Array.IndexOf(LocalModes, _localDiagnostics.Mode);
+        }
+        finally { _syncLocalMode = false; }
+        var entries = VisibleLocalDiagnostics();
+        LocalDiagnosticsEntries.ItemsSource = entries.Select(e => WindowsLocalDiagnostics.FormatLine(e, local: true)).ToArray();
+        LocalDiagnosticsSummary.Text = _localDiagnostics.Mode == WindowsDiagnosticMode.Off
+            ? "ثبت محلی خاموش است" : PersianCount(entries.Count) + " رخداد در این نما";
+        ExportLocalDiagnostics.IsEnabled = CopyLocalDiagnostics.IsEnabled = entries.Count > 0;
+        ClearLocalDiagnostics.IsEnabled = _localDiagnostics.Mode != WindowsDiagnosticMode.Off;
+    }
+
+    private void LocalDiagnosticsMode_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_syncLocalMode || LocalDiagnosticsFeedback is null ||
+            LocalDiagnosticsMode?.SelectedIndex is not (>= 0 and < 3)) return;
+        LocalDiagnosticsFeedback.Text = _localDiagnostics.TrySetMode(
+            LocalModes[LocalDiagnosticsMode.SelectedIndex], DateTimeOffset.UtcNow)
+            ? "" : "تغییر حالت ثبت محلی ذخیره نشد.";
+        RefreshLocalDiagnostics();
+    }
+
+    private void LocalDiagnosticsFilter_Changed(object sender, RoutedEventArgs e) => RefreshLocalDiagnostics();
+
+    private string LocalDiagnosticsText() => string.Join(Environment.NewLine,
+        VisibleLocalDiagnostics().Select(e => WindowsLocalDiagnostics.FormatLine(e, local: false)));
+
+    private void CopyLocalDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        string content = LocalDiagnosticsText();
+        if (content.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(content);
+            LocalDiagnosticsFeedback.Text = "رخدادهای قابل‌مشاهده کپی شدند.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            LocalDiagnosticsFeedback.Text = "کپی در کلیپ‌بورد انجام نشد.";
+        }
+    }
+
+    private async void ExportLocalDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        string content = LocalDiagnosticsText();
+        if (content.Length == 0) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = "nora-local-diagnostics.txt", DefaultExt = ".txt", Filter = "Text (*.txt)|*.txt",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            await System.IO.File.WriteAllTextAsync(dialog.FileName, content, new UTF8Encoding(false));
+            LocalDiagnosticsFeedback.Text = "رخدادهای قابل‌مشاهده در فایل ذخیره شدند.";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            LocalDiagnosticsFeedback.Text = "ذخیرهٔ فایل انجام نشد.";
+        }
+    }
+
+    private void ClearLocalDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "همهٔ رخدادهای محلی پاک شوند؟ این کار آمار ارسال اختیاری را تغییر نمی‌دهد.",
+            "پاک کردن گزارش محلی", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        LocalDiagnosticsFeedback.Text = _localDiagnostics.TryClear()
+            ? "همهٔ رخدادهای محلی پاک شدند." : "پاک کردن گزارش محلی انجام نشد.";
+        RefreshLocalDiagnostics();
+    }
+
     private void TrackWindowsError(string code)
     {
+        RecordLocalDiagnostic(code);
         if (!_reports.Consented) return;
         _reports.Record(code);
         RefreshReportCenter();
@@ -28,8 +127,9 @@ public partial class MainWindow
 
     private void RefreshReportCenter()
     {
+        RefreshLocalDiagnostics();
         if (ReportConsent is null || ReportCount is null || SendReport is null || ClearReports is null) return;
-        ConsentHeading.Text = _reports.Consented ? "ثبت خطا در این اجرا فعال است" : "گزارش‌دهی خاموش است";
+        ConsentHeading.Text = _reports.Consented ? "آمار ارسال اختیاری در این اجرا فعال است" : "گزارش‌دهی خاموش است";
         ReportSummary.Text = !_reports.Consented ? "گزارش‌دهی خاموش است" :
             _reports.Count == 0 ? "خطایی ثبت نشده" : PersianCount(_reports.Count) + " رخداد در انتظار ارسال";
         ReportCount.Text = _reports.Count == 0 ? ReportSummary.Text : _reports.Summary();
