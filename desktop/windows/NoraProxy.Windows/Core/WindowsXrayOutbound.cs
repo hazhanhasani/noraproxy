@@ -50,31 +50,38 @@ internal static partial class WindowsXrayProfile
             var id = UserId(Take("id"));
             _ = Take("ps"); // Display data does not enter the core config.
             if (version != "2" || !Host(host) || !int.TryParse(Take("port"), out var port) ||
-                port is < 1 or > 65535 || Take("aid", "0") != "0" || Take("type", "none") is not ("none" or "") ||
-                cipher is not ("auto" or "aes-128-gcm" or "chacha20-poly1305") ||
-                transport is not ("tcp" or "raw" or "ws") || tls != "tls" || fields.Count != 0)
+                port is < 1 or > 65535 || Take("aid", "0") != "0")
                 throw Invalid();
+            if (Take("type", "none") is not ("none" or "")) throw Invalid(XrayCompatibilityIssue.TransportParameters);
+            if (cipher is not ("auto" or "aes-128-gcm" or "chacha20-poly1305")) throw Invalid(XrayCompatibilityIssue.Encryption);
+            if (transport is not ("tcp" or "raw" or "ws")) throw Invalid(XrayCompatibilityIssue.Transport);
+            if (tls != "tls") throw Invalid(XrayCompatibilityIssue.SecurityMode);
+            foreach (var flag in new[] { "allowInsecure", "insecure", "skip-cert-verify" })
+                if (fields.TryGetValue(flag, out var value) && value is not ("0" or "false"))
+                    throw Invalid(XrayCompatibilityIssue.CertificateVerification);
+            if (fields.Count != 0) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
             if (sni.Length == 0) sni = host;
             if (!Host(sni) || (fp.Length != 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge")))
-                throw Invalid();
+                throw Invalid(XrayCompatibilityIssue.SecurityParameters);
             var tlsSettings = new JsonObject { ["serverName"] = sni };
             if (fp.Length > 0) tlsSettings["fingerprint"] = fp;
             if (alpn.Length > 0)
             {
                 var values = alpn.Split(',');
-                if (values.Any(x => x is not ("h2" or "http/1.1"))) throw Invalid();
+                if (values.Any(x => x is not ("h2" or "http/1.1"))) throw Invalid(XrayCompatibilityIssue.SecurityParameters);
                 tlsSettings["alpn"] = JsonSerializer.SerializeToNode(values);
             }
             var stream = new JsonObject { ["network"] = transport == "ws" ? "ws" : "raw", ["security"] = "tls", ["tlsSettings"] = tlsSettings };
             if (transport == "ws")
             {
                 if (path.Length == 0) path = "/";
-                if (!path.StartsWith('/') || path.Length > 2048 || (outerHost.Length != 0 && !Host(outerHost))) throw Invalid();
+                if (!path.StartsWith('/') || path.Length > 2048 || (outerHost.Length != 0 && !Host(outerHost)))
+                    throw Invalid(XrayCompatibilityIssue.TransportParameters);
                 var ws = new JsonObject { ["path"] = path };
                 if (outerHost.Length > 0) ws["host"] = outerHost;
                 stream["wsSettings"] = ws;
             }
-            else if (path.Length != 0 || outerHost.Length != 0) throw Invalid();
+            else if (path.Length != 0 || outerHost.Length != 0) throw Invalid(XrayCompatibilityIssue.TransportParameters);
             return new JsonObject {
                 ["protocol"] = "vmess", ["tag"] = "vpn", ["streamSettings"] = stream,
                 ["settings"] = new JsonObject { ["vnext"] = new JsonArray(new JsonObject {
@@ -90,7 +97,7 @@ internal static partial class WindowsXrayProfile
     private static JsonObject BuildShadowsocks(string raw)
     {
         raw = raw.Split('#', 2)[0];
-        if (raw.Contains('?')) throw Invalid(); // SIP002 plugins not executable here.
+        if (raw.Contains('?')) throw Invalid(XrayCompatibilityIssue.Plugin); // SIP002 plugins are not executed.
         int at = raw.LastIndexOf('@');
         string userInfo;
         string endpoint;
@@ -109,8 +116,10 @@ internal static partial class WindowsXrayProfile
             endpoint = raw[(at + 1)..];
         }
         var fields = userInfo.Split(':', 2);
-        if (fields.Length != 2 || fields[0] is not ("aes-128-gcm" or "aes-256-gcm" or "chacha20-ietf-poly1305") ||
-            !Uri.TryCreate("ss://" + endpoint, UriKind.Absolute, out var uri) ||
+        if (fields.Length != 2) throw Invalid();
+        if (fields[0] is not ("aes-128-gcm" or "aes-256-gcm" or "chacha20-ietf-poly1305"))
+            throw Invalid(XrayCompatibilityIssue.Encryption);
+        if (!Uri.TryCreate("ss://" + endpoint, UriKind.Absolute, out var uri) ||
             uri.UserInfo.Length != 0 || uri.Port is < 1 or > 65535 || !Host(uri.IdnHost.Trim('[', ']')) ||
             uri.AbsolutePath is not ("" or "/") || uri.Query.Length != 0 || uri.Fragment.Length != 0)
             throw Invalid();

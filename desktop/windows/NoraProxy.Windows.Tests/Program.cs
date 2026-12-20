@@ -17,6 +17,7 @@ if (args is ["--openvpn-loopback", string binary])
     return;
 }
 WindowsXrayProfileTests.Run();
+WindowsXrayCompatibilityTests.Run();
 WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
