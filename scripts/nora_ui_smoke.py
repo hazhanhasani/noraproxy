@@ -39,7 +39,7 @@ def capture(name):
     (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
-def screen(include_system=False):
+def screen_tree():
     for attempt in range(3):
         status = adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
         if "dumped" in status.lower():
@@ -47,7 +47,12 @@ def screen(include_system=False):
         time.sleep(1)
     else:
         raise AssertionError("Android did not return a view hierarchy")
-    nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
+    return ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
+
+
+def screen(include_system=False):
+    nodes = screen_tree()
+
     def label(node):
         if node.get("class") == "android.widget.EditText":
             return "android.widget.EditText"
@@ -80,6 +85,21 @@ def find_any(*markers):
             return
         time.sleep(1)
     raise AssertionError("Missing destination landmark: " + " / ".join(markers))
+
+
+def beta_switch(checked, tap=False):
+    title = "دریافت نسخه‌های آزمایشی (بتا)"
+    for _ in range(6):
+        for node in screen_tree().iter("node"):
+            if (node.get("package") != APP or node.get("content-desc") != title or
+                    node.get("checkable") != "true" or node.get("checked") != str(checked).lower()):
+                continue
+            if tap:
+                x, y, u, v = map(int, re.findall(r"\d+", node.get("bounds")))
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+            return
+        time.sleep(1)
+    raise AssertionError(f"Android Beta opt-in switch did not become {checked}")
 
 
 def launch():
@@ -367,6 +387,9 @@ def run():
     find("عیب‌یابی و نگهداری")
     reveal_setting("به‌روزرسانی برنامه")
     find("نسخه و به‌روزرسانی")
+    beta_switch(False, tap=True)
+    beta_switch(True, tap=True)
+    beta_switch(False)
     capture("06-update-settings")
     reveal_setting("تاریخچهٔ تغییرات")
     find("نسخهٔ")
