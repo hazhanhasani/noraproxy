@@ -39,7 +39,7 @@ def capture(name):
     (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
-def screen(include_system=False):
+def screen_tree():
     for attempt in range(3):
         status = adb("shell", "uiautomator", "dump", "/sdcard/nora-test.xml")
         if "dumped" in status.lower():
@@ -47,7 +47,12 @@ def screen(include_system=False):
         time.sleep(1)
     else:
         raise AssertionError("Android did not return a view hierarchy")
-    nodes = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
+    return ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-test.xml"))
+
+
+def screen(include_system=False):
+    nodes = screen_tree()
+
     def label(node):
         if node.get("class") == "android.widget.EditText":
             return "android.widget.EditText"
@@ -81,6 +86,49 @@ def find_any(*markers):
         time.sleep(1)
     raise AssertionError("Missing destination landmark: " + " / ".join(markers))
 
+
+def beta_setting_on_disk():
+    # Disposable debug APK only; inspect the dedicated updater preference, not other app data.
+    files = adb("exec-out", "run-as", APP, "ls", "shared_prefs").split()
+    if "nora_updates.xml" not in files:
+        return False
+    prefs = adb("exec-out", "run-as", APP, "cat", "shared_prefs/nora_updates.xml")
+    values = ElementTree.fromstring(prefs).findall("./boolean[@name='beta_updates_opt_in']")
+    assert len(values) <= 1, "Duplicate Beta preference"
+    if not values:
+        return False
+    assert values[0].get("value") in ("true", "false"), "Invalid Beta preference"
+    return values[0].get("value") == "true"
+
+
+def beta_switch(checked, tap=False):
+    title = "دریافت نسخه‌های آزمایشی (بتا)"
+
+    def normalize(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    for _ in range(6):
+        if beta_setting_on_disk() == checked:
+            if not tap:
+                return
+            matches = []
+            for node in screen_tree().iter("node"):
+                if node.get("package") != APP or node.get("enabled") != "true":
+                    continue
+                names = (node.get("content-desc", ""), node.get("text", ""))
+                if any(normalize(title) in normalize(name) for name in names):
+                    bounds = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                    if len(bounds) == 4:
+                        left, top, right, bottom = bounds
+                        area = (right - left) * (bottom - top)
+                        if area > 0:
+                            matches.append((node.get("clickable") != "true", area, bounds))
+            if matches:
+                _, _, (x, y, u, v) = min(matches)
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                return
+        time.sleep(1)
+    raise AssertionError(f"Android Beta switch or its persisted state did not become {checked}")
 
 def launch():
     # The application ID is Nora's but the activity retains its upstream namespace.
@@ -367,6 +415,9 @@ def run():
     find("عیب‌یابی و نگهداری")
     reveal_setting("به‌روزرسانی برنامه")
     find("نسخه و به‌روزرسانی")
+    beta_switch(False, tap=True)
+    beta_switch(True, tap=True)
+    beta_switch(False)
     capture("06-update-settings")
     reveal_setting("تاریخچهٔ تغییرات")
     find("نسخهٔ")

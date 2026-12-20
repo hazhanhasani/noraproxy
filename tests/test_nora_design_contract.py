@@ -25,6 +25,40 @@ class NoraDesignContractTest(unittest.TestCase):
         cls.ads = ADS.read_text(encoding="utf-8")
         cls.visuals = MAIN.with_name("NoraVisuals.kt").read_text(encoding="utf-8")
 
+    def test_beta_update_opt_in_revokes_stale_candidates_and_confirmation(self):
+        updater = MAIN.with_name("NoraUpdater.kt").read_text(encoding="utf-8")
+        callback = MAIN.with_name("NoraInstallResultActivity.kt").read_text(encoding="utf-8")
+        notes = MAIN.with_name("NoraReleaseNotes.kt").read_text(encoding="utf-8")
+        self.assertIn("getBoolean(NoraBetaInstall.OPT_IN, false)", updater)
+        self.assertIn("onBetaChange = updater::setBetaEnabled", self.ui)
+        self.assertIn("Switch(checked = state.betaEnabled", notes)
+        changed = updater.split("fun setBetaEnabled", 1)[1].split("fun check", 1)[0]
+        self.assertIn("operation?.cancel()", changed)
+        self.assertIn("clearCandidate()", changed)
+        self.assertIn("NoraBetaInstall.revoke(context)", changed)
+        install = updater.split("fun install()", 1)[1].split("private suspend fun stageInstall", 1)[0]
+        self.assertIn("!allowed(release, data.value.betaEnabled)", install)
+        self.assertIn("require(hash == release.sha)", install)
+        self.assertIn("verifyPackage(file, release)", install)
+        self.assertLess(callback.index("!NoraBetaInstall.allowed(this, sessionId)"),
+                        callback.index("startActivity(confirmation)"))
+        for gate in ("apk.packageName == own.packageName", "newCode > oldCode",
+                     "apk.versionName == release.version", "certs(own) == certs(apk)"):
+            self.assertIn(gate, updater)
+
+
+    def test_download_preserves_exact_apk_variant_and_exposes_a_versioned_notice(self):
+        updater = MAIN.with_name("NoraUpdater.kt").read_text(encoding="utf-8")
+        notes = MAIN.with_name("NoraReleaseNotes.kt").read_text(encoding="utf-8")
+        self.assertIn("nativeAbis(context.applicationInfo.sourceDir)", updater)
+        self.assertIn("NoraReleasePolicy.updatePackageName(version, installedAbis)", updater)
+        self.assertIn("nativeAbis(file.absolutePath) == release.abis", updater)
+        self.assertNotIn("Build.SUPPORTED_ABIS", updater)
+        self.assertIn("updateAnnouncement = updateState.announcement()", self.ui)
+        self.assertIn("نسخهٔ جدید نورا منتشر شد", notes)
+        self.assertIn("نسخهٔ آزمایشی نورا منتشر شد", notes)
+        self.assertIn("persianNumber(version)", notes)
+
     def test_native_vpn_service_stays_authoritative(self):
         for expected in (
             "connected = appState.isRunning",
