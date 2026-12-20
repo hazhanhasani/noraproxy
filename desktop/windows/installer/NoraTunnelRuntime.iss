@@ -8,10 +8,27 @@
 #ifndef OutputPath
   #error OutputPath is required
 #endif
+#ifndef NoraCombinedVersion
+  #define NoraCombinedVersion "0.2.4"
+#endif
+#ifdef NoraCombinedUpgradeGuard
+  #ifndef DesktopSource
+    #error Protected upgrade requires a combined desktop setup
+  #endif
+  #ifndef PreviewBundle
+    #error Protected upgrade is restricted to public Preview lineage
+  #endif
+  #ifndef NoraCombinedUpgradeGuardSha256
+    #error Protected upgrade requires an explicitly pinned guard hash
+  #endif
+  #if LowerCase(GetSHA256OfFile(NoraCombinedUpgradeGuard)) != LowerCase(NoraCombinedUpgradeGuardSha256)
+    #error Embedded protected upgrade guard digest mismatch
+  #endif
+#endif
 #ifdef DesktopSource
   #ifdef PreviewBundle
     #define ReviewName "NoraProxy with Xray (Preview)"
-    #define ReviewFile "NoraProxy-Xray-Setup-0.2.4-win-x64"
+    #define ReviewFile "NoraProxy-Xray-Setup-" + NoraCombinedVersion + "-win-x64"
   #else
     #define ReviewName "NoraProxy with Xray (Review)"
     #define ReviewFile "NoraProxy-Xray-Combined-Review-win-x64"
@@ -28,10 +45,10 @@
 [Setup]
 AppId={{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}
 AppName={#ReviewName}
-AppVersion=0.2.4
+AppVersion={#NoraCombinedVersion}
 AppPublisher=NoraProxy
 AppPublisherURL=https://github.com/hazhanhasani/noraproxy
-AppVerName={#ReviewName} 0.2.4
+AppVerName={#ReviewName} {#NoraCombinedVersion}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -49,6 +66,9 @@ Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\NoraProxy.TunnelBroker.exe
 [Files]
+#ifdef NoraCombinedUpgradeGuard
+Source: "{#NoraCombinedUpgradeGuard}"; DestName: "nora-public-combined-upgrade-guard.exe"; Flags: dontcopy noencryption
+#endif
 Source: "{#BrokerSource}\NoraProxy.TunnelBroker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RuntimeSource}\nora-xray-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RuntimeSource}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -63,10 +83,49 @@ Type: dirifempty; Name: "{commonpf64}\NoraProxy"
 [Code]
 function GetFileAttributesW(lpFileName: string): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
+#ifdef NoraCombinedUpgradeGuard
+function OpenPinnedFile(lpFileName: string; dwDesiredAccess, dwShareMode: LongWord;
+  lpSecurityAttributes: LongWord; dwCreationDisposition, dwFlagsAndAttributes,
+  hTemplateFile: LongWord): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function ClosePinnedFile(hObject: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+function AllowOwnedUpgrade(const Root: String): Boolean;
+var
+  Guard: String;
+  Pinned: THandle;
+  Status: Integer;
+begin
+  Result := False;
+  try
+    Guard := ExpandConstant('{tmp}\nora-public-combined-upgrade-guard.exe');
+    ExtractTemporaryFile('nora-public-combined-upgrade-guard.exe');
+    { Hold an ordinary read-only handle denying writes and deletes through validation and execution. }
+    Pinned := OpenPinnedFile(Guard, $80000000, 1, 0, 3, $00200000, 0);
+    if Pinned = THandle(-1) then
+      exit;
+    try
+      if (GetFileAttributesW(Guard) and ($400 or $10)) <> 0 then
+        exit;
+      if CompareText(GetSHA256OfFile(Guard), '{#NoraCombinedUpgradeGuardSha256}') <> 0 then
+        exit;
+      Status := 1;
+      Result := Exec(Guard, '"' + Root + '" "0.2.4" "{#NoraCombinedVersion}" "prepare"',
+        ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) and (Status = 0);
+      Log('Protected public combined ownership check status: ' + IntToStr(Status));
+    finally
+      ClosePinnedFile(Pinned);
+    end;
+  except
+    Result := False;
+  end;
+end;
+#endif
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Root: String;
   Attr: LongWord;
+  ErrorCode: LongInt;
 begin
   Result := '';
   Root := ExpandConstant('{commonpf64}\NoraProxy');
@@ -75,6 +134,20 @@ begin
     Result := 'Program Files was unavailable or redirected.'
   else if CompareText(ExpandConstant('{app}'), Root + '\TunnelRuntime') <> 0 then
     Result := 'Only the protected default installation path is supported.'
-  else if GetFileAttributesW(Root) <> $FFFFFFFF then
-    Result := 'An existing installation was found. Disconnect, exit NoraProxy and remove the previous runtime or combined installation in Windows Settings first.';
+  else
+  begin
+    Attr := GetFileAttributesW(Root);
+    ErrorCode := DLLGetLastError;
+    if Attr <> $FFFFFFFF then
+    begin
+#ifdef NoraCombinedUpgradeGuard
+      if not AllowOwnedUpgrade(Root) then
+        Result := 'This installer could not verify an eligible older combined NoraProxy installation. No files have been replaced.';
+#else
+      Result := 'An existing installation was found. This package cannot verify an in-place upgrade. No files have been replaced.';
+#endif
+    end
+    else if (ErrorCode <> 2) and (ErrorCode <> 3) then
+      Result := 'The existing installation path could not be verified. No files have been replaced.';
+  end;
 end;

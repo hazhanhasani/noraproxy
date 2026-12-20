@@ -12,13 +12,19 @@ class WindowsReleaseTests(unittest.TestCase):
         version = ElementTree.parse(WIN / "NoraProxy.Windows/NoraProxy.Windows.csproj").findtext(".//Version")
         self.assertRegex(version, r"^[0-9]+\.[0-9]\.[0-9]$")
         setup = (WIN / "installer/NoraTunnelRuntime.iss").read_text(encoding="utf-8")
-        self.assertIn(f"AppVersion={version}\n", setup)
+        defaults = re.findall(r'^\s*#define NoraCombinedVersion "([^"]+)"$', setup, re.MULTILINE)
+        self.assertEqual(defaults, [version])
+        self.assertRegex(setup, r'(?m)^#ifndef NoraCombinedVersion\n[ \t]+#define NoraCombinedVersion "[^"]+"\n#endif$')
+        self.assertEqual(re.findall(r"^AppVersion=(.+)$", setup, re.MULTILINE), ["{#NoraCombinedVersion}"])
         self.assertIn(f'#define MyAppVersion "{version}"', (WIN / "installer/NoraProxy.iss").read_text())
         workflow = (ROOT / ".github/workflows/windows.yml").read_text(encoding="utf-8")
         versions = set(re.findall(r"NoraProxy-(?:Xray-)?Setup-([0-9.]+)-win-x64", workflow))
         self.assertEqual(versions, {version, "0.2.1"})  # pinned upgrade baseline
         name = f"NoraProxy-Xray-Setup-{version}-win-x64"
-        self.assertIn(f'#define ReviewFile "{name}"', setup)
+        self.assertRegex(
+            setup,
+            r'(?m)^    #define ReviewFile "NoraProxy-Xray-Setup-" \+ NoraCombinedVersion \+ "-win-x64"$',
+        )
         notes = (WIN / f"windows-preview-v{version}.md").read_text(encoding="utf-8")
         self.assertIn(name + ".exe", notes)
         self.assertIn(f"NoraProxy-Setup-{version}-win-x64.exe", notes)
