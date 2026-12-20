@@ -23,6 +23,7 @@ if (!portable) await WindowsXraySessionTests.RunAsync();
 if (!portable) await RemoteSubscriptionTests.RunAsync();
 ProxyOwnershipTests.Run();
 await WindowsTunnelCoordinatorTests.RunAsync();
+await WindowsRouteSwitchTests.RunAsync();
 WindowsDefaultRouteEvidenceTests.Run();
 
 static void Assert(bool value, string message)

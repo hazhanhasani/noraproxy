@@ -16,6 +16,9 @@ internal static class WindowsXrayBrokerProtocol
     private const string Prefix = "NoraProxy-Tun-";
     internal const string BrokerExe = "NoraProxy.TunnelBroker.exe";
     internal const byte Stop = 1;
+    internal const byte Switch = 2;
+    internal const byte Kept = 3;
+    internal const byte Switched = 4;
     internal const int MaxShare = 8192;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 

@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace NoraProxy.Windows.Core;
 
-internal sealed class WindowsXrayTunnel(string share) : IVpnEngine
+internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
 {
     private WindowsXrayBrokerClient? _broker;
     private uint? _lastVerified;
@@ -117,6 +117,15 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
         catch (Exception e) when (e is IOException or HttpRequestException or SocketException) { return false; }
+    }
+
+    public async Task<bool> TrySwitchAsync(SubscriptionEntry next, CancellationToken token)
+    {
+        if (!next.CanUseXray || !WindowsXrayProfile.SupportsSwitch(share) ||
+            _broker?.IsRunning != true || OwnedInterface() == null) return false;
+        _lastVerified = null;
+        _nextProbe = 0;
+        return await _broker.TrySwitchAsync(next.Value, token);
     }
 
     public async Task<string?> ObserveAsync(CancellationToken cancellation)

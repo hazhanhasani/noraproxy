@@ -44,6 +44,24 @@ internal sealed class WindowsXrayBrokerClient(NamedPipeServerStream pipe, Proces
         }
     }
 
+    internal async Task<bool> TrySwitchAsync(string share, CancellationToken token)
+    {
+        _ = WindowsXrayProfile.BuildTun(share);
+        token.ThrowIfCancellationRequested();
+        // Drain this transaction before sending Stop, even if the UI cancels it.
+        // Mixing the two replies could turn an unconfirmed stop into a success.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(14));
+        await pipe.WriteAsync(new[] { WindowsXrayBrokerProtocol.Switch }, limit.Token);
+        await WindowsXrayBrokerProtocol.WriteShareAsync(pipe, share, limit.Token);
+        var result = new byte[1];
+        await pipe.ReadExactlyAsync(result, limit.Token);
+        return result[0] switch {
+            WindowsXrayBrokerProtocol.Switched => true,
+            WindowsXrayBrokerProtocol.Kept => false,
+            _ => throw new IOException("Unexpected broker reply.")
+        };
+    }
+
     internal bool IsRunning => Volatile.Read(ref _stopping) == 0 && pipe.IsConnected && !broker.HasExited;
 
     public ValueTask DisposeAsync()

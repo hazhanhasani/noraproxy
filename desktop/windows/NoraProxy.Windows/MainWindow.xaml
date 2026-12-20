@@ -490,10 +490,12 @@
               <StackPanel x:Name="XrayPolicyPanel">
                 <TextBlock Text="مسیریابی Xray" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <TextBlock Text="این تنظیمات تا بستن نورا باقی می‌مانند و برای اتصال بعدی اعمال می‌شوند." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
+                <CheckBox x:Name="AutoRecoverRoute" Content="تعویض خودکار سرور قطع‌شده" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="اگر اتصال تأییدشدهٔ Xray از کار افتاد، حداکثر سه سرور همان اشتراک بررسی می‌شود. تعویض فقط پس از پاسخ امن انجام می‌شود." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
                 <CheckBox x:Name="EmbeddedWire" Content="WireGuard داخلی با موتور Xray" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
                 <TextBlock Text="آزمایشی، فقط یک همتا با مسیر پیش‌فرض IPv4 و بدون پورت شنود. نیازمند بستهٔ ترکیبی نورا است. DNS موتور جایگزین DNS فایل می‌شود. استثناهای دامنه و برنامه فقط برای پروفایل‌های عادی Xray هستند." TextWrapping="Wrap" Style="{StaticResource MutedStyle}"/>
                 <CheckBox x:Name="GuardTraffic" Content="محافظت هنگام اجرای تونل" Margin="0,10,0,4" Foreground="{DynamicResource TextBrush}"/>
-                <TextBlock Text="در این حالت ترافیک خارج از تونل از جمله شبکهٔ محلی محدود می‌شود. با توقف موتور یا تعویض سرور این محافظ برداشته می‌شود. فهرست‌های زیر باید خالی باشند." Style="{StaticResource MutedStyle}" TextWrapping="Wrap"/>
+                <TextBlock Text="در این حالت ترافیک خارج از تونل از جمله شبکهٔ محلی محدود می‌شود. با توقف موتور یا تغییر نوع اتصال، این محافظ برداشته می‌شود. فهرست‌های زیر باید خالی باشند." Style="{StaticResource MutedStyle}" TextWrapping="Wrap"/>
                 <TextBlock Text="دامنه‌های مستقیم و زیردامنه‌ها" Margin="0,12,0,4"/>
                 <TextBox x:Name="DirectSites" MaxLength="1024" FlowDirection="LeftToRight" Style="{StaticResource InputStyle}" AutomationProperties.Name="دامنه‌های مستقیم"/>
                 <TextBlock Text="برنامه‌های مستقیم" Margin="0,12,0,4"/>

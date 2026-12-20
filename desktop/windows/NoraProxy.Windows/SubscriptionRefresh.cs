@@ -63,7 +63,9 @@ public partial class MainWindow
 
     private async Task<ParsedSubscription?> RefreshSubscriptionAsync(SubscriptionEntry source, CancellationToken cancellation)
     {
-        if (_session is not null && _selected?.SourceSubscriptionId == source.Id)
+        bool InUse() => _session is not null && (_selected?.SourceSubscriptionId == source.Id ||
+            _liveDestination?.SourceSubscriptionId == source.Id || _pendingDestination?.SourceSubscriptionId == source.Id);
+        if (InUse())
         {
             SubscriptionFeedback.Text = "برای تازه‌سازی اشتراکِ در حال اتصال، ابتدا اتصال را قطع کنید.";
             return null;
@@ -75,7 +77,7 @@ public partial class MainWindow
             cancellation.ThrowIfCancellationRequested();
             var stillSaved = Entries.FirstOrDefault(e => e.Id == source.Id);
             if (stillSaved?.Kind != "subscription" || stillSaved.Value != source.Value) return null;
-            if (_session is not null && _selected?.SourceSubscriptionId == source.Id)
+            if (InUse())
             {
                 SubscriptionFeedback.Text = "اتصال فعال است؛ این تازه‌سازی اعمال نشد.";
                 return null;

@@ -129,6 +129,9 @@ internal static partial class WindowsXrayProfile
         return config.ToJsonString();
     }
 
+    internal static bool SupportsSwitch(string request) =>
+        !request.StartsWith(SshPrefix, StringComparison.Ordinal) && !request.StartsWith(WirePrefix, StringComparison.Ordinal);
+
     internal static string BrokerConfig(string request)
     {
         if (request.StartsWith(WirePrefix, StringComparison.Ordinal)) return WireConfig(request[WirePrefix.Length..]);

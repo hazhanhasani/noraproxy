@@ -16,7 +16,7 @@ public partial class MainWindow
         _animatedStatus = status;
         bool warning = status is "نیاز به بررسی" or "خطای اتصال";
         bool active = status is "VPN متصل" or "تونل SSH";
-        bool busy = status is "در حال اتصال" or "در حال قطع" or "بازیابی اتصال";
+        bool busy = status is "در حال اتصال" or "در حال قطع" or "بازیابی اتصال" or "در حال تعویض" or "بررسی مسیر";
         var sky = warning ? Color.FromRgb(114, 65, 44) : active ?
             Color.FromRgb(6, 87, 106) : Color.FromRgb(21, 75, 151);
         var accent = warning ? Color.FromRgb(255, 207, 132) : active ?

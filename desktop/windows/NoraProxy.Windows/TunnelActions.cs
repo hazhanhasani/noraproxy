@@ -14,6 +14,8 @@ public partial class MainWindow
     private CancellationTokenSource? _session;
     private bool _closeAfterStop;
     private SubscriptionEntry? _pendingDestination;
+    private SubscriptionEntry? _liveDestination;
+    private WindowsRouteSwitch? _routes;
 
     private void Present(string state, string detail)
     {
@@ -39,7 +41,7 @@ public partial class MainWindow
         StopTunnel();
     }
 
-    private void SelectProfile(SubscriptionEntry? profile)
+    private void SelectProfile(SubscriptionEntry? profile, bool live = false)
     {
         if (profile?.IsArchived == true) return;
         _selected = profile;
@@ -48,6 +50,7 @@ public partial class MainWindow
         SelectedKind.Text = profile?.Kind ?? "مسیر انتخاب‌نشده";
         HomeProtocol.Text = profile?.Kind.ToUpperInvariant() ?? "شبکهٔ دستگاه";
         RefreshUsageCard();
+        if (live) return;
 
         Present("خاموش", profile?.Kind switch {
             "ssh" => "VPN با SSH · نیازمند بستهٔ ترکیبی نورا و مجوز ویندوز",
@@ -63,6 +66,15 @@ public partial class MainWindow
         if (_session is { } current)
         {
             if (current.IsCancellationRequested || entry.Id == _selected?.Id) { ShowPage(HomePage); return; }
+            if (_liveDestination != null) { ShowPage(HomePage); return; }
+            if (_routes != null && entry.CanUseXray)
+            {
+                if (!Entries.Contains(entry) || !_routes.Request(entry)) return;
+                _liveDestination = entry;
+                ShowPage(HomePage);
+                Present("در حال تعویض", "بررسی سرور جدید از داخل موتور اتصال…");
+                return;
+            }
             // Ask before stopping the working tunnel. The modal dialog can pump dispatcher events.
             if (!ConfirmConnection(entry, true) || _session != current || current.IsCancellationRequested ||
                 _closeAfterStop || !Entries.Contains(entry)) return;
@@ -82,7 +94,7 @@ public partial class MainWindow
     {
         ConnectButton.Content = _session is not null ? TunnelState.Text switch {
             "در حال اتصال" or "بازیابی اتصال" => "لغو اتصال",
-            "در حال تعویض" => "لغو تعویض",
+            "در حال تعویض" => _liveDestination != null ? "قطع اتصال" : "لغو تعویض",
             "در حال قطع" => "در حال قطع",
             _ => "قطع اتصال"
         } : _selected is not null ? "اتصال" :
@@ -141,6 +153,8 @@ public partial class MainWindow
                 MessageBox.Show(this, "فهرست مسیرهای مستقیم را در حریم خصوصی بررسی کنید. محافظ شبکه با استثناها قابل ترکیب نیست.");
                 return false;
             }
+            if (AutoRecoverRoute.IsChecked == true && entry.SourceSubscriptionId != null)
+                warning += "\nدر صورت قطع ارتباط، سرورهای جایگزین همین اشتراک بررسی می‌شوند.";
             if (!string.IsNullOrWhiteSpace(DirectSites.Text) || !string.IsNullOrWhiteSpace(DirectPrograms.Text))
                 warning += "\nبرنامه‌ها و دامنه‌های فهرست مستقیم خارج از VPN خواهند بود.";
         }
@@ -165,8 +179,33 @@ public partial class MainWindow
         try
         {
             var request = RequestFor(entry);
+            if (entry.CanUseXray)
+            {
+                _routes = new WindowsRouteSwitch(
+                    target => Dispatcher.Invoke(() =>
+                    {
+                        if (session.IsCancellationRequested || !Entries.Contains(target) ||
+                            (_liveDestination != null && _liveDestination != target)) return false;
+                        _liveDestination = target;
+                        Present("در حال تعویض", "سنجش مسیر " + target.DisplayName);
+                        return true;
+                    }),
+                    (target, ok) => Dispatcher.Invoke(() =>
+                    {
+                        _liveDestination = null;
+                        if (!ok || session.IsCancellationRequested) return;
+                        RememberLocation(target);
+                        SelectProfile(target, live: true);
+                    }),
+                    AutoRecoverRoute.IsChecked == true
+                        ? active => Dispatcher.Invoke(() => Entries.Where(x => x.SourceSubscriptionId == active.SourceSubscriptionId).ToArray())
+                        : null);
+            }
             await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
-                Dispatcher.Invoke(() => { if (!session.IsCancellationRequested) Present(title, text); }), session.Token, request));
+                Dispatcher.Invoke(() =>
+                {
+                    if (!session.IsCancellationRequested && _liveDestination == null) Present(title, text);
+                }), session.Token, request, _routes));
             stopped = true;
             Present("خاموش", "اتصال قطع شد.");
         }
@@ -177,6 +216,9 @@ public partial class MainWindow
         {
             var next = _pendingDestination;
             _pendingDestination = null;
+            _routes?.Dispose();
+            _routes = null;
+            _liveDestination = null;
             _session = null;
             XrayPolicyPanel.IsEnabled = true;
             ConnectButton.IsEnabled = true;
