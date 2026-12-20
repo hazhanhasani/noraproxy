@@ -16,6 +16,37 @@ if (args is ["--openvpn-loopback", string binary])
     await WindowsOpenVpnLoopback.RunAsync(binary);
     return;
 }
+if (args is ["--public-upgrade-state", string mode])
+{
+    if (!OperatingSystem.IsWindows() ||
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        throw new InvalidOperationException("Use only on a disposable GitHub-hosted Windows runner.");
+    var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy");
+    var storePath = Path.Combine(root, "profiles.dpapi");
+    var theme = Path.Combine(root, "appearance.txt");
+    var store = new UserSecretStore(storePath);
+    // Reserved local values only; no real user URLs, profiles or connections.
+    var expected = SubscriptionImport.Parse("https://subscription.invalid/windows-upgrade-fixture\nvless://43f8f6e8-e4fd-4c7a-9c19-180096309877@127.0.0.1:443?security=tls&type=tcp#UpgradeFixture");
+    if (expected.Count != 2 || !expected.Any(x => x.Kind == "subscription") || !expected.Any(x => x.Kind == "vless"))
+        throw new InvalidOperationException("Upgrade fixture input is no longer accepted.");
+    if (mode == "seed")
+    {
+        if (File.Exists(storePath) || File.Exists(theme))
+            throw new InvalidOperationException("The update fixture requires a clean profile store.");
+        store.Save(expected);
+        File.WriteAllText(theme, "dark");
+    }
+    else if (mode == "verify")
+    {
+        var actual = store.Load();
+        if (actual.Count != expected.Count || !actual.Select(x => (x.Kind, x.Value))
+                .SequenceEqual(expected.Select(x => (x.Kind, x.Value))) || File.ReadAllText(theme) != "dark")
+            throw new InvalidOperationException("Saved profile, subscription or appearance was not preserved.");
+    }
+    else throw new ArgumentException("Expected seed or verify.");
+    return;
+}
 WindowsXrayProfileTests.Run();
 WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
