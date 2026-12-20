@@ -9,6 +9,51 @@ public partial class MainWindow
     private readonly DispatcherTimer _connectionClock = new(DispatcherPriority.Background)
         { Interval = TimeSpan.FromSeconds(1) };
     private long _verifiedAt;
+    private readonly WindowsTunnelRate _rates = new();
+    private bool _readingRate;
+    private int _rateSession;
+
+    private async void RefreshRates()
+    {
+        if (_readingRate || _session == null || _session.IsCancellationRequested ||
+            (_selected?.Kind == "wireguard" && EmbeddedWire.IsChecked != true)) return;
+        var generation = _rateSession;
+        _readingRate = true;
+        try
+        {
+            var sample = await Task.Run(WindowsTunnelRate.Read);
+            if (generation != _rateSession || !_connectionClock.IsEnabled) return;
+            if (_rates.Add(sample) is not { } rate)
+            {
+                SpeedCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+            static string Format(double bytes)
+            {
+                var value = bytes >= 1048576 ? bytes / 1048576 : bytes / 1024;
+                return value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) +
+                    (bytes >= 1048576 ? " MiB/s" : " KiB/s");
+            }
+            DownRate.Text = "↓ " + Format(rate.Down);
+            UpRate.Text = "↑ " + Format(rate.Up);
+            SpeedCard.Visibility = Visibility.Visible;
+            double scale = 36 / Math.Max(1024, _rates.History.Max(r => Math.Max(r.Down, r.Up)));
+            double step = SpeedPlot.ActualWidth / (WindowsTunnelRate.Capacity - 1);
+            int i = WindowsTunnelRate.Capacity - _rates.History.Count;
+            var down = new System.Windows.Media.PointCollection();
+            var up = new System.Windows.Media.PointCollection();
+            foreach (var r in _rates.History)
+            {
+                down.Add(new Point(i * step, 38 - r.Down * scale));
+                up.Add(new Point(i * step, 38 - r.Up * scale));
+                i++;
+            }
+            DownTrace.Points = down;
+            UpTrace.Points = up;
+        }
+        catch (Exception) { SpeedCard.Visibility = Visibility.Collapsed; }
+        finally { _readingRate = false; }
+    }
 
     private void HomeBounds_Changed(object sender, SizeChangedEventArgs args)
     {
@@ -62,6 +107,9 @@ public partial class MainWindow
         else
         {
             _connectionClock.Stop();
+            _rateSession++;
+            _rates.Add(null);
+            SpeedCard.Visibility = Visibility.Collapsed;
             SessionDuration.Visibility = Visibility.Collapsed;
         }
     }
@@ -72,6 +120,7 @@ public partial class MainWindow
         ElapsedLabel.Text = SubscriptionUsage.Persian(FormattableString.Invariant(
             $"{(long)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"));
         if (elapsed.Seconds == 0) RefreshUsageCard();
+        RefreshRates();
     }
 
     private void RefreshUsageCard()

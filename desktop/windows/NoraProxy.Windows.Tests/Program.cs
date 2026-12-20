@@ -17,6 +17,7 @@ if (args is ["--openvpn-loopback", string binary])
     return;
 }
 WindowsXrayProfileTests.Run();
+WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
 
@@ -287,6 +288,14 @@ Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, tampered: true), install
     "Reject a release asset that points away from the official GitHub repository.");
 Assert(WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false), installed) is null,
     "Reject a release without an integrity manifest.");
+var combinedJson = Fixture(nextTag).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-");
+var combined = WindowsUpdateService.FindLatest(combinedJson, installed, combined: true);
+Assert(combined?.Version == nextVersion && !WindowsUpdateService.IsOfficialDownload(combined),
+    "Combined package must be discoverable but never eligible for in-place per-user execution.");
+Assert(WindowsUpdateService.FindLatest(combinedJson, installed) == null &&
+    WindowsUpdateService.FindLatest(Fixture(nextTag), installed, combined: true) == null &&
+    WindowsUpdateService.FindLatest(Fixture(nextTag, withHash: false).Replace("NoraProxy-Setup-", "NoraProxy-Xray-Setup-"),
+        installed, combined: true) == null, "Combined channel isolation or integrity failed.");
 var official = WindowsUpdateService.FindLatest(Fixture(nextTag), installed)!;
 Assert(WindowsUpdateService.IsOfficialDownload(official), "Official release download locator.");
 var sha = new string('a', 64);

@@ -18,7 +18,7 @@ class WindowsReleaseTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"NoraProxy-(?:Xray-)?Setup-([0-9.]+)-win-x64", workflow)), {version})
         name = f"NoraProxy-Xray-Setup-{version}-win-x64"
         self.assertIn(f'#define ReviewFile "{name}"', setup)
-        notes = (ROOT / f"release-notes/windows-preview-v{version}.md").read_text(encoding="utf-8")
+        notes = (WIN / f"windows-preview-v{version}.md").read_text(encoding="utf-8")
         self.assertIn(name + ".exe", notes)
         self.assertIn("Unsigned", notes)
 

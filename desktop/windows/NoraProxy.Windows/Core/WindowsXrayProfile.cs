@@ -178,7 +178,9 @@ internal static partial class WindowsXrayProfile
     {
         if (System.Text.Encoding.UTF8.GetByteCount(shareLink) > WindowsXrayBrokerProtocol.MaxShare || shareLink.Any(char.IsControl)) throw Invalid();
         if (shareLink.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
-            return BuildConfig(BuildVMess(shareLink[8..]));
+            return BuildConfig(BuildVMess(shareLink[8..].Split('#', 2)[0]));
+        if (shareLink.StartsWith("shadowsocks://", StringComparison.OrdinalIgnoreCase))
+            return BuildConfig(BuildShadowsocks(shareLink["shadowsocks://".Length..]));
         if (shareLink.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
             return BuildConfig(BuildShadowsocks(shareLink[5..]));
         return BuildConfig(BuildTlsOutbound(shareLink));
@@ -261,7 +263,7 @@ internal static partial class WindowsXrayProfile
             var path = Option("path", "/");
             var host = Option("host");
             if (path.Length == 0) path = "/";
-            if (path.Contains('\\') || path.Any(char.IsWhiteSpace) || !path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host))) throw Invalid();
+            if (path.Contains('\\') || !path.StartsWith('/') || path.Length > 2048 || (host.Length != 0 && !Host(host))) throw Invalid();
             var settings = new JsonObject { ["path"] = path };
             if (host.Length > 0) settings["host"] = host;
             if (transport == "xhttp")

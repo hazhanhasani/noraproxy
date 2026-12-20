@@ -1,12 +1,26 @@
 # NoraProxy for Windows — multi-protocol preview
 
+## Windows 0.2.3 preview
+
+Use the combined x64 installer and its SHA-256 file from the Windows preview release. Windows may show **Unknown publisher** because this candidate has no Authenticode signature. Keep Windows security enabled. Disconnect, exit and uninstall a prior combined build first. Check the release and checksum before accepting the UAC prompt. Start NoraProxy normally from the Start menu.
+
+### Choosing a location
+
+- While disconnected, the Locations page can compare TCP connection times for the visible Xray list. Six requests run at a time for up to 30 seconds. Only public endpoints qualify. The fastest completed response is offered for a normal, verified connection. A TCP response alone cannot confirm a VPN.
+- During an Xray connection, select a different eligible Xray location. The broker validates the share link again. The helper keeps the adapter, DNS, protection and routing rules, and tests the candidate with a separate HTTPS DNS request for example.com via Cloudflare. A failed trial leaves the current outbound in place. Successful handoff closes old flows, so applications may reconnect. The app checks both route families and performs a fresh tunnel probe before showing a connected state. Changing engine families still requires confirmation and can leave a gap in VPN protection.
+- Under Settings → Privacy you can opt into recovery after two missed checks of a previously working Xray connection. Nora tries up to three other profiles in that subscription only. Closing the app or disconnecting cancels the session. A network change invalidates the last verification.
+- The Home chart samples the NoraProxy adapter while verified. It keeps at most 40 samples in memory. It does not show system-wide traffic or provider billing.
+- Local domain and process exclusions apply to ordinary Xray profiles. Matching traffic can leave the tunnel. Do not combine exclusions with the optional stronger WFP policy. Protection lasts only while that engine is running. Settings in this panel last for the current launch.
+
+The [TunRay 0.2.11 release](https://github.com/Mahan-Imanian/tunray/releases/tag/v0.2.11) informed the switching, recovery, traffic display and packaging design. This implementation uses NoraProxy's own Windows client and pinned Xray core. It does not include TunRay code or binaries.
+
 ## Current status
 
 The native WPF x64 preview handles three connection families. Production signing and Android releases are separate.
 
-- **Xray** supports the validated subset of VLESS, VMess, Trojan and Shadowsocks. Choose the combined x64 installer. The per-user desktop alone has no tunnel runtime. The desktop asks for UAC consent for the protected broker. The broker checks the helper and Wintun digests. Connection requires adapter ownership, IPv4 and IPv6 routes, expected resolvers and a successful DNS-over-HTTPS A query for example.com via Cloudflare on the tunnel. A blocked probe or missing IPv6 can prevent confirmation. For stop confirmation, Nora checks that the tunnel adapter is no longer active and compares Windows' IPv4/IPv6 default routes and ordered per-adapter resolvers against the pre-start snapshot. A concurrent network change can make the result unconfirmed; Nora warns rather than asserting restoration or changing another application's routes. This is not a DNS-leak test. Select the compatible filter for links the parser can handle. The filter cannot verify local prerequisites.
+- **Xray** supports the validated subset of VLESS, VMess, Trojan and Shadowsocks. VLESS now includes XHTTP and gRPC with TLS or REALITY and HTTPUpgrade with TLS. Arbitrary nested XHTTP configuration remains unsupported. Choose the combined x64 installer. The per-user desktop alone has no tunnel runtime. The desktop asks for UAC consent for the protected broker. The broker checks the helper and Wintun digests. Connection requires adapter ownership, IPv4 and IPv6 routes, expected resolvers and a successful DNS-over-HTTPS A query for example.com via Cloudflare on the tunnel. A blocked probe or missing IPv6 can prevent confirmation. For stop confirmation, Nora checks that the tunnel adapter is no longer active and compares Windows' IPv4/IPv6 default routes and ordered per-adapter resolvers against the pre-start snapshot. A concurrent network change can make the result unconfirmed; Nora warns rather than asserting restoration or changing another application's routes. This is not a DNS-leak test. Select the compatible filter for links the parser can handle. The filter cannot verify local prerequisites.
 - **SSH VPN (experimental)** requires the matching combined desktop and broker. A pinned SSH transport starts before the dual-stack TUN. The broker receives only the local SOCKS port. TCP uses this SSH transport and the DNS resolver uses TCP through it. Other UDP is blocked. A working SSH handshake alone is insufficient to mark the VPN connected. Validate on a disposable Windows machine before relying on it.
-- **WireGuard:** uses the official WireGuard for Windows manager and wg.exe under %ProgramFiles%\\WireGuard. A temporary configuration is handed to the manager's protected configuration directory for DPAPI conversion, then a tunnel service is installed and peer handshakes are monitored. Administrative rights are required.
+- **WireGuard** has an experimental embedded option in Settings → Privacy. It requires the combined package, one peer with a default IPv4 route, optional IPv6 default, no listening port and MTU 1280–1500. It uses the engine DNS instead of profile DNS, and IPv6 may be unavailable on IPv4-only profiles. The separate manager mode uses the official WireGuard for Windows manager and wg.exe under %ProgramFiles%\\WireGuard. A temporary configuration is handed to the manager's protected configuration directory for DPAPI conversion, then a tunnel service is installed and peer handshakes are monitored. Administrative rights are required.
 
 
 ## What is implemented
@@ -24,13 +38,13 @@ The native WPF x64 preview handles three connection families. Production signing
 
 ## Installer choices
 
-The main Windows job tests two setups. The per-user setup is for desktop-only updates. The combined NoraProxy-Xray-Setup preview includes the protected broker, tested helper, Wintun and desktop. It is a fresh install and requires administrator consent. Disconnect and remove a previous combined installation before replacing it. The combined client checks for releases but does not install a per-user update over its protected directory. Public publication requires publisher verification on both setups, the desktop and broker.
+The main Windows job tests two setups. The per-user setup is for desktop-only updates. The combined NoraProxy-Xray-Setup preview includes the protected broker, tested helper, Wintun and desktop. It is a fresh install and requires administrator consent. Disconnect and remove a previous combined installation before replacing it. The combined client looks for a matching combined installer and checksum, then offers the release page for manual download. It never executes a per-user update over its protected directory. Signed publication requires publisher verification on both setups, the desktop and broker. The separate, explicitly authorized unsigned pre-release publishes only the tested combined setup and its SHA-256. It never becomes the latest Android release.
 
 ## Required software and privileges
 
 1. Install the matching protected runtime for Xray.
-2. Install the official **WireGuard for Windows** client for WireGuard profiles.
-3. Run NoraProxy elevated when connecting WireGuard profiles; the installed services and routes require administrator privileges.
+2. Use the embedded option for compatible WireGuard profiles or install the official **WireGuard for Windows** client for manager mode.
+3. Only for manager mode, run NoraProxy elevated when connecting WireGuard profiles; the installed services and routes require administrator privileges.
 4. For SSH VPN, install the matching combined review package and accept the Windows consent prompt. No shell or manual application proxy setting is involved.
 5. The `NoraProxy-Xray-Combined-Review-win-x64` PR artifact is a fresh-install-only, unsigned x64 review package for an isolated Windows VM. Its single elevated setup places the desktop in `%ProgramFiles%\NoraProxy\Desktop` and the broker, pinned Xray helper and Wintun in `%ProgramFiles%\NoraProxy\TunnelRuntime`. Start the app normally from its review Start menu shortcut after setup; setup never launches the app as admin. Remove the previous review install in Windows Settings before replacing it. The portable and per-user desktop packages still do not install this runtime. CI checks the installed files and scoped test routes, not end-to-end routing or DNS in a production installation.
 
@@ -67,6 +81,6 @@ The CI workflow additionally compiles the Inno Setup per-user installer and smok
 
 ## Security
 
-Treat imported subscription URLs, SSH credentials and WireGuard private keys as bearer credentials. DPAPI protects saved Windows profiles for the current user. WireGuard writes a short-lived plaintext file under the official manager's protected configuration directory for DPAPI conversion. An interrupted or crashed session may require manual service cleanup. Do not publish profile contents, passwords, private keys, host addresses or screenshots containing them.
+Treat imported subscription URLs, SSH credentials and WireGuard private keys as bearer credentials. DPAPI protects saved Windows profiles for the current user. WireGuard manager mode writes a short-lived plaintext file under the official manager's protected configuration directory for DPAPI conversion. An interrupted or crashed session may require manual service cleanup. Do not publish profile contents, passwords, private keys, host addresses or screenshots containing them.
 
 A passing CI build proves compilation and the tests listed above. It does not prove a connection to an arbitrary third-party VPN server or system-wide leak protection.

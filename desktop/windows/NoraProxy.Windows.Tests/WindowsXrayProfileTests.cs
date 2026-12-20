@@ -89,8 +89,10 @@ internal static class WindowsXrayProfileTests
         string rawVMess = "{\"v\":\"2\",\"add\":\"edge.example.invalid\",\"port\":443,\"id\":\"" + id +
             "\",\"aid\":0,\"net\":\"ws\",\"tls\":\"tls\",\"path\":\"/demo\",\"ps\":\"private-label\"}";
         var vmess = "vmess://" + Enc(rawVMess);
+        Assert(WindowsXrayProfile.BuildTun(vmess + "#label") == WindowsXrayProfile.BuildTun(vmess));
         var trojan = $"trojan://fixture%3Apassword@{host}:443?security=tls&type=ws&path=%2Fdemo";
         var ss = "ss://" + Enc("aes-128-gcm:fixture") + $"@{host}:8388#Private";
+        Assert(WindowsXrayProfile.BuildTun(ss.Replace("ss://", "shadowsocks://")) == WindowsXrayProfile.BuildTun(ss));
         var oldSs = "ss://" + Enc($"aes-128-gcm:fixture@{host}:8388");
         foreach (var (link, protocol) in new[] { (vmess, "vmess"), (trojan, "trojan"), (ss, "shadowsocks"), (oldSs, "shadowsocks") })
         {

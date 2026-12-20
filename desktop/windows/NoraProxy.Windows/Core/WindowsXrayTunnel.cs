@@ -11,8 +11,9 @@ namespace NoraProxy.Windows.Core;
 internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
 {
     private WindowsXrayBrokerClient? _broker;
-    private uint? _lastVerified;
-    private long _nextProbe;
+    private readonly WindowsXrayVerification _verification = new();
+    private bool _watchingAddresses;
+    private bool _watchingAvailability;
     private WindowsDefaultRouteEvidence.Snapshot? _beforeStart;
 
     private static readonly IPAddress Target = IPAddress.Parse("1.1.1.1");
@@ -31,9 +32,17 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
             throw new TunnelError("موتور امن نصب یا تأیید نشد. بستهٔ موتور ویندوز همین نسخه را بررسی کنید.", "runtime_unavailable");
         }
         // Capture existing host state before asking for UAC or starting the protected broker.
-        try { _beforeStart = WindowsDefaultRouteEvidence.Capture("NoraProxy"); }
+        try
+        {
+            _beforeStart = WindowsDefaultRouteEvidence.Capture("NoraProxy");
+            NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+            _watchingAddresses = true;
+            NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+            _watchingAvailability = true;
+        }
         catch (Exception ex) when (ex is IOException or NetworkInformationException or PlatformNotSupportedException)
         {
+            StopWatchingNetwork();
             throw new TunnelError("وضعیت اولیهٔ مسیر و DNS قابل بررسی نیست.", "preparation_failed");
         }
         try { _broker = await WindowsXrayBrokerClient.StartAsync(share, cancellation); }
@@ -51,7 +60,19 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
     internal static bool OwnedRoutes(uint? v4, uint? best4, uint? v6, uint? best6) =>
         v4 is > 0 && v4 == best4 && v6 is > 0 && v6 == best6;
 
-    private static uint? OwnedInterface()
+    private void OnNetworkAddressChanged(object? sender, EventArgs args) => _verification.NetworkChanged();
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args) => _verification.NetworkChanged();
+
+    private void StopWatchingNetwork()
+    {
+        try { if (_watchingAddresses) NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException) { }
+        try { if (_watchingAvailability) NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged; }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException) { }
+        _watchingAddresses = _watchingAvailability = false;
+    }
+
+    private static WindowsXrayVerification.Route? OwnedInterface()
     {
         var index = WindowsTunRouteEvidence.AdapterInterface("NoraProxy", AddressFamily.InterNetwork);
         var index6 = WindowsTunRouteEvidence.AdapterInterface("NoraProxy", AddressFamily.InterNetworkV6);
@@ -59,8 +80,13 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
             return null;
         var adapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n =>
             n.OperationalStatus == OperationalStatus.Up && string.Equals(n.Name, "NoraProxy", StringComparison.OrdinalIgnoreCase));
-        var dns = adapter?.GetIPProperties().DnsAddresses;
-        return dns != null && dns.Contains(Target) && dns.Contains(V6) ? index : null;
+        if (adapter is null || index is null || index6 is null) return null;
+        var properties = adapter.GetIPProperties();
+        // Bind both observed indices to the same named adapter identity, not to
+        // a merely matching index discovered before a network transition.
+        if (properties.GetIPv4Properties()?.Index != index || properties.GetIPv6Properties()?.Index != index6 ||
+            !properties.DnsAddresses.Contains(Target) || !properties.DnsAddresses.Contains(V6)) return null;
+        return new WindowsXrayVerification.Route(index.Value, index6.Value, adapter.Id);
     }
 
     internal static bool ValidAnswer(ReadOnlyMemory<byte> response)
@@ -123,31 +149,32 @@ internal sealed class WindowsXrayTunnel(string share) : IVpnEngine, ILiveXray
     {
         if (!next.CanUseXray || !WindowsXrayProfile.SupportsSwitch(share) ||
             _broker?.IsRunning != true || OwnedInterface() == null) return false;
-        _lastVerified = null;
-        _nextProbe = 0;
+        _verification.Clear();
         return await _broker.TrySwitchAsync(next.Value, token);
     }
 
     public async Task<string?> ObserveAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (_broker?.IsRunning != true)
+        var broker = _broker;
+        if (broker?.IsRunning != true)
             throw new TunnelError("ارتباط با موتور قطع شد. اتصال را دوباره برقرار کنید.", "underlying_network_lost");
-        var index = OwnedInterface();
-        if (!index.HasValue) { _lastVerified = null; return null; }
-        if (_lastVerified == index && Environment.TickCount64 < _nextProbe) return "Xray · مسیر و پاسخ تأیید شد";
-        if (!await ProbeAsync(index.Value, cancellation) || _broker.IsRunning != true || index != OwnedInterface())
+        var before = _verification.Capture(OwnedInterface());
+        if (before.Route is not { } route) { _verification.Clear(); return null; }
+        if (_verification.CanReuse(before, Environment.TickCount64)) return "Xray · مسیر و پاسخ تأیید شد";
+        if (!await ProbeAsync(route.IPv4, cancellation) || broker.IsRunning != true ||
+            !_verification.Record(before, _verification.Capture(OwnedInterface()), Environment.TickCount64))
         {
-            _lastVerified = null;
+            _verification.Clear();
             return null;
         }
-        _lastVerified = index;
-        _nextProbe = Environment.TickCount64 + 45000;
         return "Xray · مسیر و پاسخ تأیید شد";
     }
 
     public async ValueTask DisposeAsync()
     {
+        StopWatchingNetwork();
+        _verification.Clear();
         var broker = Interlocked.Exchange(ref _broker, null);
         if (broker == null) return;
         try

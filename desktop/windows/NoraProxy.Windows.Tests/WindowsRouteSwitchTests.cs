@@ -4,6 +4,14 @@ internal static class WindowsRouteSwitchTests
 {
     internal static async Task RunAsync()
     {
+        var meter = new WindowsTunnelRate();
+        if (meter.Add(new WindowsTunnelRate.Sample("a", 0, 0, 0)) != null ||
+            meter.Add(new WindowsTunnelRate.Sample("a", 200, 400, 2000)) != new WindowsTunnelRate.Rate(100, 200) ||
+            meter.Add(new WindowsTunnelRate.Sample("a", 1, 0, 3000)) != null ||
+            meter.Add(new WindowsTunnelRate.Sample("b", 200, 400, 4000)) != null || meter.History.Count != 0)
+            throw new Exception("Traffic counters used an invalid interval or another interface");
+        for (int i = 1; i <= 50; i++) meter.Add(new WindowsTunnelRate.Sample("b", 200 + i, 400 + i, 4000 + i * 1000));
+        if (meter.History.Count != 40) throw new Exception("Unbounded rate history");
         var source = Guid.NewGuid();
         SubscriptionEntry Location(string host) => SubscriptionImport.Parse(
             $"vless://11111111-1111-4111-8111-111111111111@{host}.invalid:443?security=tls").Single()
@@ -36,8 +44,11 @@ internal static class WindowsRouteSwitchTests
                 throw new Exception("Expected one engine, one trial and fresh evidence after each decision");
         }
 
+        var third = Location("three");
+        var fourth = Location("four");
+        var fifth = Location("five");
         using var auto = new WindowsRouteSwitch(_ => true, (_, _) => { },
-            _ => [first, other, disabled, second, Location("three"), Location("four"), Location("five")]);
+            _ => [first, other, disabled, second, third, fourth, fifth]);
         var token = CancellationToken.None;
         if (await auto.NextAsync(first, 0, 1, token) != null ||
             await auto.NextAsync(first with { SourceSubscriptionId = null }, 0, 2, token) != null ||

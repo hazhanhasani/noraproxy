@@ -55,7 +55,7 @@ public sealed class WindowsUpdateService : IDisposable
     }
 
     /// <summary>Only Windows preview tags with matching installer AND hash files.</summary>
-    public static WindowsUpdate? FindLatest(string json, Version installed)
+    public static WindowsUpdate? FindLatest(string json, Version installed, bool combined = false)
     {
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -75,14 +75,15 @@ public sealed class WindowsUpdateService : IDisposable
             if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
             if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) continue;
 
-            string installer = $"NoraProxy-Setup-{version}-win-x64.exe";
+            string installer = combined ? $"NoraProxy-Xray-Setup-{version}-win-x64.exe"
+                : $"NoraProxy-Setup-{version}-win-x64.exe";
             string checksum = installer + ".sha256";
             string baseUrl = $"https://github.com/{Repository}/releases/download/{tag}/";
             var seenInstaller = false;
             var seenChecksum = false;
             foreach (var asset in assets.EnumerateArray())
             {
-                if (!asset.TryGetProperty("name", out var nameValue)
+                if (asset.ValueKind != JsonValueKind.Object || !asset.TryGetProperty("name", out var nameValue)
                     || !asset.TryGetProperty("browser_download_url", out var urlValue)
                     || nameValue.ValueKind != JsonValueKind.String
                     || urlValue.ValueKind != JsonValueKind.String) continue;
@@ -106,7 +107,7 @@ public sealed class WindowsUpdateService : IDisposable
             throw new InvalidDataException("GitHub releases list is unexpectedly large.");
         var body = await response.Content.ReadAsStringAsync(ct);
         if (body.Length > 2_000_000) throw new InvalidDataException("GitHub response too long.");
-        return FindLatest(body, CurrentVersion);
+        return FindLatest(body, CurrentVersion, IsCombined);
     }
 
     public static string ParseChecksum(string text, string installerName)

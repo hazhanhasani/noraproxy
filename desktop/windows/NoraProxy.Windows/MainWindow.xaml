@@ -155,6 +155,25 @@
                          Background="{DynamicResource Surface2Brush}"/>
           </StackPanel>
         </Button>
+        <Border Grid.Row="8" x:Name="SpeedCard" Visibility="Collapsed" CornerRadius="18"
+                Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,10" Padding="14,11">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock Text="سرعت تونل" FontWeight="SemiBold" FontSize="12"/>
+              <StackPanel FlowDirection="LeftToRight" Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock x:Name="DownRate" Foreground="{DynamicResource VioletBrush}" FontSize="11" Margin="4,0,12,0"
+                           AutomationProperties.Name="سرعت دریافت"/>
+                <TextBlock x:Name="UpRate" Foreground="{DynamicResource AccentBrush}" FontSize="11"
+                           AutomationProperties.Name="سرعت ارسال"/>
+              </StackPanel>
+            </DockPanel>
+            <Grid x:Name="SpeedPlot" Height="40" Margin="0,7,0,0" FlowDirection="LeftToRight" ClipToBounds="True">
+              <Border BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,1,0,1"/>
+              <Polyline x:Name="DownTrace" Stroke="{DynamicResource VioletBrush}" StrokeThickness="2" StrokeLineJoin="Round"/>
+              <Polyline x:Name="UpTrace" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+            </Grid>
+          </StackPanel>
+        </Border>
         <Button Grid.Row="9" Click="Subscriptions_Click" Style="{StaticResource CardButtonStyle}" Margin="0,0,0,10">
           <Grid Margin="12,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -513,7 +532,7 @@
             <StackPanel>
               <TextBlock x:Name="CurrentWinVersion" Text="Windows Preview"
                          Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,7,0,10"/>
-              <TextBlock x:Name="UpdateStatus" Text="بررسی انتشارهای رسمی ویندوز در GitHub"
+              <TextBlock x:Name="UpdateStatus" Text="بررسی پیش‌نمایش‌های ویندوز در GitHub"
                          Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap"
                          Margin="0,0,0,10"/>
               <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100"
@@ -524,7 +543,7 @@
                       Click="DownloadUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
               <Button x:Name="InstallUpdateButton" Content="نصب نسخه دانلودشده"
                       Click="InstallUpdate_Click" IsEnabled="False" Margin="0,0,0,9"/>
-              <TextBlock Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
+              <TextBlock x:Name="InstallUpdateInfo" TextWrapping="Wrap" Text="فایل نصب با SHA-256 بررسی می‌شود و فقط با تأیید شما نصب خواهد شد."
                          Style="{StaticResource MutedStyle}" FontSize="11"/>
               <TextBlock Text="SHA-256 درست‌بودن دانلود را می‌سنجد؛ ویندوز امضای ناشر را جداگانه بررسی می‌کند."
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>

@@ -6,6 +6,7 @@ on:
     paths:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
+      - "tests/test_windows_release.py"
       - "scripts/verify_windows_publisher.ps1"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
@@ -18,6 +19,7 @@ on:
     paths:
       - "desktop/windows/**"
       - "tests/check_nora_windows_ui.py"
+      - "tests/test_windows_release.py"
       - "scripts/verify_windows_publisher.ps1"
       - "scripts/nora_release_version.py"
       - "tests/test_nora_release_version.py"
@@ -494,4 +496,4 @@ jobs:
           gh release create "$tag" "candidate/$file" "candidate/$file.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NoraProxy Windows 0.2.3 • Unsigned Preview (x64)" \
-            --notes-file release-notes/windows-preview-v0.2.3.md
+            --notes-file desktop/windows/windows-preview-v0.2.3.md
