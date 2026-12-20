@@ -26,10 +26,8 @@ public partial class MainWindow
         {
             get
             {
-                var status = IsSelected ? "انتخاب شده" : Entry.CanTunnel ? "مسیر ذخیره‌شده" :
-                    Entry.Kind.StartsWith("json-", StringComparison.Ordinal) ? "برای اتصال، لینک اشتراک یا لینک تکی وارد کنید" :
-                    Entry.Kind is "vless" or "trojan" or "vmess" ? "تنظیمات انتقال یا امنیت این لینک سازگار نیست" :
-                    "این نوع کانفیگ در ویندوز پشتیبانی نمی‌شود";
+                var status = Entry.TunnelCompatibilityMessage ??
+                    (IsSelected ? "انتخاب شده" : "مسیر ذخیره‌شده");
                 return Country is { } country ? country.Name + " · " + status : status;
             }
         }
@@ -126,13 +124,18 @@ public partial class MainWindow
                 QuickRouteStatus.Text = "فهرست یا وضعیت اتصال تغییر کرد. سنجش را دوباره اجرا کنید.";
                 return;
             }
-            var best = candidates.Where(c => results.ContainsKey(c.Id)).MinBy(c => results[c.Id]);
-            if (best == null) { QuickRouteStatus.Text = "هیچ سروری پاسخ نداد."; return; }
+            var ranked = candidates.Where(c => results.ContainsKey(c.Id)).OrderBy(c => results[c.Id])
+                .Take(WindowsQuickConnect.MaximumAttempts).ToArray();
+            if (ranked.Length == 0) { QuickRouteStatus.Text = "هیچ سروری به سنجش TCP پاسخ نداد."; return; }
+            var best = ranked[0];
             QuickRouteStatus.Text = $"{best.DisplayName} · {results[best.Id]} ms · فقط زمان اتصال TCP";
+            if (!ConfirmConnection(best, false, ranked.Length) || cancel.IsCancellationRequested ||
+                _session != null || _closeAfterStop || !ReferenceEquals(snapshot, LocationEntries.ItemsSource) ||
+                !Entries.Contains(best)) return;
             RememberLocation(best);
             SelectProfile(best);
             ShowPage(HomePage);
-            Toggle_Click(sender, e);
+            StartConnection(best, ranked);
         }
         catch (OperationCanceledException) { QuickRouteStatus.Text = "سنجش لغو شد یا زمان آن تمام شد."; }
         catch (Exception) { QuickRouteStatus.Text = "سنجش انجام نشد. سرور را دستی انتخاب کنید."; }

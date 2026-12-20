@@ -18,7 +18,6 @@ public partial class MainWindow : Window
     private string? _verifiedInstaller;
     private bool _updateBusy;
     private bool _automaticUpdatesStarted;
-    private int _automaticDownloadAttempts;
     private bool _storageAvailable = true;
     public ObservableCollection<SubscriptionEntry> Entries { get; } = new();
 
@@ -28,8 +27,10 @@ public partial class MainWindow : Window
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, workArea.Width - 24));
         Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, workArea.Height - 24));
+        InitializeWindowPlacement();
         DataContext = this;
         InitializeAppearance();
+        InitializeGeneralSettings();
         _connectionClock.Tick += (_, _) => RenderSessionClock();
         Closed += (_, _) => _connectionClock.Stop();
         ReportHost.Text = WindowsReportsEndpoint.Host;
@@ -37,6 +38,7 @@ public partial class MainWindow : Window
         RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
+        InitializeUpdateExperience();
         SetUpdateBusy(false);
         ShowPage(HomePage);
         Loaded += (_, _) =>
@@ -364,7 +366,7 @@ public partial class MainWindow : Window
         DownloadUpdateButton.Content = manual ? "مشاهدهٔ نسخهٔ جدید در گیت‌هاب" : "دانلود نسخه جدید";
         InstallUpdateButton.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
         InstallUpdateInfo.Text = WindowsUpdateService.IsCombined
-            ? "بستهٔ یکپارچهٔ Xray را بگیرید. پیش از جایگزینی، اتصال را قطع کنید و نسخهٔ یکپارچهٔ قبلی را حذف کنید."
+            ? "ارتقای درجا برای بستهٔ یکپارچه هنوز تأیید نشده است. برای دیدن نوع بسته و روش نصب، توضیحات انتشار را بخوانید."
             : _availableUpdate?.IsBundle == true
                 ? "این بستهٔ یکپارچه با دسترسی مدیر جداگانه نصب می‌شود. پس از نصب از منوی Start گزینهٔ NoraProxy with Xray را باز کنید."
                 : manual ? "فایل NoraProxy-Setup را از گیت‌هاب بگیرید و پیش از اجرا هش آن را بررسی کنید."
@@ -380,18 +382,18 @@ public partial class MainWindow : Window
     {
         try
         {
-            await CheckAndDownloadAsync(ct, automatic: true);
+            await CheckForUpdateAsync(ct);
             using var interval = new PeriodicTimer(TimeSpan.FromHours(2));
             while (await interval.WaitForNextTickAsync(ct))
-                await CheckAndDownloadAsync(ct, automatic: true);
+                await CheckForUpdateAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
-        await CheckAndDownloadAsync(_updateCancellation.Token);
+        await CheckForUpdateAsync(_updateCancellation.Token);
 
-    private async Task CheckAndDownloadAsync(CancellationToken ct, bool automatic = false)
+    private async Task CheckForUpdateAsync(CancellationToken ct)
     {
         if (_updateBusy || ct.IsCancellationRequested) return;
         UpdateStatus.Text = "در حال بررسی پیش‌نمایش‌های ویندوز…";
@@ -402,10 +404,7 @@ public partial class MainWindow : Window
             var selected = await _updates.CheckAsync(ct);
             if (ct.IsCancellationRequested) return;
             if (_availableUpdate != selected)
-            {
                 _verifiedInstaller = null;
-                _automaticDownloadAttempts = 0;
-            }
             _availableUpdate = selected;
             if (selected is { ReleasePageOnly: true })
             {
@@ -417,15 +416,7 @@ public partial class MainWindow : Window
             if (selected is null)
                 UpdateStatus.Text = "در گیت‌هاب بستهٔ سازگار جدیدتری برای ویندوز پیدا نشد.";
             else if (_verifiedInstaller is null)
-            {
-                if (automatic && _automaticDownloadAttempts >= 3)
-                {
-                    UpdateStatus.Text = "دانلود خودکار کامل نشد؛ دانلود دستی در دسترس است.";
-                    return;
-                }
-                if (automatic) _automaticDownloadAttempts++;
-                await DownloadUpdateAsync(selected, ct);
-            }
+                UpdateStatus.Text = $"نسخهٔ {selected.Version} آمادهٔ دانلود است. دانلود و نصب به تأیید شما نیاز دارد.";
             else
                 UpdateStatus.Text = "فایل نصب آماده است؛ نصب نیاز به تأیید شما دارد.";
         }

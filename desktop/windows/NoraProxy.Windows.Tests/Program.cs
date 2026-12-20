@@ -16,7 +16,39 @@ if (args is ["--openvpn-loopback", string binary])
     await WindowsOpenVpnLoopback.RunAsync(binary);
     return;
 }
+if (args is ["--public-upgrade-state", string mode])
+{
+    if (!OperatingSystem.IsWindows() ||
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        throw new InvalidOperationException("Use only on a disposable GitHub-hosted Windows runner.");
+    var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy");
+    var storePath = Path.Combine(root, "profiles.dpapi");
+    var theme = Path.Combine(root, "appearance.txt");
+    var store = new UserSecretStore(storePath);
+    // Reserved local values only; no real user URLs, profiles or connections.
+    var expected = SubscriptionImport.Parse("https://subscription.invalid/windows-upgrade-fixture\nvless://43f8f6e8-e4fd-4c7a-9c19-180096309877@127.0.0.1:443?security=tls&type=tcp#UpgradeFixture");
+    if (expected.Count != 2 || !expected.Any(x => x.Kind == "subscription") || !expected.Any(x => x.Kind == "vless"))
+        throw new InvalidOperationException("Upgrade fixture input is no longer accepted.");
+    if (mode == "seed")
+    {
+        if (File.Exists(storePath) || File.Exists(theme))
+            throw new InvalidOperationException("The update fixture requires a clean profile store.");
+        store.Save(expected);
+        File.WriteAllText(theme, "dark");
+    }
+    else if (mode == "verify")
+    {
+        var actual = store.Load();
+        if (actual.Count != expected.Count || !actual.Select(x => (x.Kind, x.Value))
+                .SequenceEqual(expected.Select(x => (x.Kind, x.Value))) || File.ReadAllText(theme) != "dark")
+            throw new InvalidOperationException("Saved profile, subscription or appearance was not preserved.");
+    }
+    else throw new ArgumentException("Expected seed or verify.");
+    return;
+}
 WindowsXrayProfileTests.Run();
+WindowsXrayCompatibilityTests.Run();
 WindowsXrayVerificationTests.Run();
 bool portable = args is ["--portable-core"];
 if (!portable) await WindowsXraySessionTests.RunAsync();
@@ -24,8 +56,11 @@ if (!portable) await WindowsXraySessionTests.RunAsync();
 if (!portable) await RemoteSubscriptionTests.RunAsync();
 ProxyOwnershipTests.Run();
 await WindowsTunnelCoordinatorTests.RunAsync();
+await WindowsQuickConnectTests.RunAsync();
 await WindowsRouteSwitchTests.RunAsync();
 WindowsDefaultRouteEvidenceTests.Run();
+WindowPlacementPolicyTests.Run();
+WindowsLaunchPreferencesTests.Run();
 
 static void Assert(bool value, string message)
 {
@@ -93,6 +128,7 @@ Assert(WindowsXrayTunnel.OwnedRoutes(10,10,20,20), "Dual-stack TUN evidence");
 Assert(!WindowsXrayTunnel.ValidAnswer("{}"u8.ToArray()), "HTTP success without DNS response");
 Assert(!WindowsXrayTunnel.ValidAnswer("""{"Status":3,"Answer":[]}"""u8.ToArray()), "NXDOMAIN is not connection evidence");
 Assert(WindowsXrayTunnel.ValidAnswer("""{"Status":0,"Answer":[{"name":"example.com.","type":1,"data":"192.0.2.1"}]}"""u8.ToArray()), "Confirmed DNS response");
+WindowsLocalDiagnosticsTests.Run();
 var batch = new WindowsReportBatch();
 batch.Record("invalid_configuration");
 Assert(batch.Count == 0, "Default report collection must be off");
@@ -268,6 +304,7 @@ string Fixture(string tag, bool withInstaller = true, bool withHash = true, bool
             tag_name = tag, draft = false, prerelease = true, assets }
     });
 }
+WindowsReleaseCatalogTests.Run();
 var installed = WindowsUpdateService.CurrentVersion;
 var assemblyVersion = typeof(WindowsUpdateService).Assembly.GetName().Version!;
 Assert(installed == new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build),

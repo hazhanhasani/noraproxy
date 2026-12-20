@@ -14,7 +14,7 @@ internal sealed class TunnelError(string text, string code = "native_start_faile
 internal static class WindowsTunnel
 {
     internal static async Task RunAsync(SubscriptionEntry entry, Action<string,string> report, CancellationToken token, string? localXrayRequest = null,
-        WindowsRouteSwitch? routes = null)
+        WindowsRouteSwitch? routes = null, Action? routeVerified = null)
     {
         if (!entry.CanTunnel) throw new TunnelError("کانفیگ یا روش انتقال پشتیبانی نمی‌شود.", "invalid_configuration");
         if (!entry.CanUseXray) NativeProfile.Validate(entry.Kind, entry.Value);
@@ -22,7 +22,7 @@ internal static class WindowsTunnel
         Directory.CreateDirectory(directory);
         using var owner = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        await RunEngineAsync(entry, report, token, item => CreateEngine(item, localXrayRequest), localXrayRequest != null, routes);
+        await RunEngineAsync(entry, report, token, item => CreateEngine(item, localXrayRequest), localXrayRequest != null, routes, routeVerified);
     }
 
     private static IVpnEngine CreateEngine(SubscriptionEntry entry, string? localXrayRequest)
@@ -39,7 +39,7 @@ internal static class WindowsTunnel
     // The test seam substitutes only the engine boundary.
     internal static async Task RunEngineAsync(SubscriptionEntry entry, Action<string,string> report,
         CancellationToken token, Func<SubscriptionEntry, IVpnEngine> createEngine, bool usesBroker = false,
-        WindowsRouteSwitch? routes = null)
+        WindowsRouteSwitch? routes = null, Action? routeVerified = null)
     {
         int failures = 0;
         while (true)
@@ -88,6 +88,7 @@ internal static class WindowsTunnel
                         waiting = null;
                         healthy ??= Environment.TickCount64;
                         if (Environment.TickCount64 - healthy > 60000) failures = 0;
+                        if (!verifiedOnce) routeVerified?.Invoke();
                         verifiedOnce = true;
                         misses = 0;
                         if (previous != state) report("VPN متصل", kept ? "سرور جدید پاسخ نداد. مسیر قبلی تأیید شد." : state);

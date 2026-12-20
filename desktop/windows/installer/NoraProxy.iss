@@ -1,7 +1,9 @@
 ; Per-user desktop upgrade. An unsigned preview may also offer the separate
 ; protected runtime after interactive consent. Never elevate the desktop.
 #define MyAppName "NoraProxy"
+#ifndef MyAppVersion
 #define MyAppVersion "0.2.4"
+#endif
 #define MyAppExe "NoraProxy.exe"
 
 [Setup]

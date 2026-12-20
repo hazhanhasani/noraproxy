@@ -22,6 +22,19 @@ internal static class RemoteSubscriptionTests
         Require(paused.Count == 1 && paused.Skipped == 1, "Archived profiles must not enter the active group.");
         static void Require(bool result, string failure) { if (!result) throw new Exception(failure); }
         Require(parsed.Count == 2 && parsed[0].DisplayName == "Germany" && parsed[1].DisplayName == "Netherlands", "Did not parse supported lines, names or deduplicate.");
+        var withProviderLabels = RemoteSubscription.ParsePayload(string.Join('\n', vless, "GB 141.24", "Days 4",
+            "vless://11111111-1111-4111-8111-111111111111@127.0.0.1:443#GB%20141.24",
+            "trojan://FIXTURE@0.0.0.0:443#Days%204",
+            "vless://11111111-1111-4111-8111-111111111111@edge.example.invalid:443#GB%20141.24",
+            "vless://11111111-1111-4111-8111-111111111111@localhost:443#GB%20Lab"));
+        Require(withProviderLabels.Count == 3 && withProviderLabels.Skipped == 0 &&
+            withProviderLabels.Any(e => e.DisplayName == "GB 141.24") &&
+            withProviderLabels.Any(e => e.DisplayName == "GB Lab"),
+            "Provider quota placeholders leaked into Locations, or real profiles were discarded.");
+        Require(LocationCountry.Identify("GB 141.24") == null &&
+            LocationCountry.Identify("Days 4") == null &&
+            LocationCountry.Identify("GB London")?.Code == "GB" &&
+            LocationCountry.Identify("GB")?.Code == "GB", "Quota text must not be interpreted as a UK flag.");
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Require(RemoteSubscription.ParsePayload(encoded).Count == 2, "URL-safe Base64 subscription failed.");
         var offline = Convert.ToBase64String(Encoding.UTF8.GetBytes(vless + "\n" + trojan));
@@ -58,6 +71,21 @@ internal static class RemoteSubscriptionTests
         Require(refreshed.Count == 3 && refreshed.Any(e => e.Id == manual.Id) &&
             refreshed.Single(e => e.SourceSubscriptionId == source.Id).Id == saved.Single(e => e.SourceSubscriptionId == source.Id && e.Kind == "vless").Id,
             "Refresh replaced a stable ID or touched a manually imported profile.");
+        var edited = RemoteSubscription.ReplaceSource(saved, source, "نام تازه",
+            "https://new.example.invalid/config", RemoteSubscription.ParsePayload(vless + "\n" + trojan));
+        Require(edited.Single(e => e.Id == source.Id) is { DisplayName: "نام تازه", Value: "https://new.example.invalid/config" } &&
+            edited.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)
+                .SequenceEqual(saved.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)),
+            "A successful source edit lost its identity or unchanged routes.");
+        try
+        {
+            _ = RemoteSubscription.ReplaceSource(saved, source, "نباید ذخیره شود", "https://other.example.invalid/config",
+                RemoteSubscription.ParsePayload(vless + "\nunsupported://entry"));
+            throw new Exception("Committed an incomplete provider change.");
+        }
+        catch (InvalidDataException) { }
+        Require(saved.Single(e => e.Id == source.Id).Value == source.Value,
+            "A failed source edit changed the original group.");
         Require(!RemoteSubscription.IsPublic(IPAddress.Parse("127.0.0.1")) &&
             !RemoteSubscription.IsPublic(IPAddress.Parse("::ffff:10.0.0.1")) &&
             !RemoteSubscription.IsPublic(IPAddress.Parse("169.254.169.254")) &&
@@ -84,6 +112,14 @@ internal static class RemoteSubscriptionTests
             Require(usage?.Traffic() == "۱٫۰ کیلوبایت باقی‌مانده" && usage.Percent == 50 &&
                 usage.Validity(1000) == "۲ روز باقی‌مانده" && usage.Validity(87401) == "منقضی شده",
                 "Quota, usage percentage, expiry or Persian formatting diverged from Android.");
+            var detail = usage!.Details("اشتراک آزمایشی", 2);
+            Require(usage.FetchedAt.HasValue && detail.Contains("بارگیری") &&
+                detail.Contains("بارگذاری") && detail.Contains("درصد مصرف: ۵۰٪") &&
+                detail.Contains("مسیر قابل‌انتخاب: ۲") && !detail.Contains("https://"),
+                "Subscription details were missing, fabricated, or contained a URL.");
+            Require(new SubscriptionUsage(null, null, null, long.MaxValue)
+                .Details("آزمایشی", 0).Contains("تاریخ انقضا: نامعتبر"),
+                "An out-of-range expiry must not crash the Home card.");
             Require(SubscriptionUsage.Parse(["total=1; total=2"]) == null &&
                 SubscriptionUsage.Parse(["expire=-10"]) == null && SubscriptionUsage.Parse(["total=1" + new string('0', 1100)]) == null,
                 "Malformed usage metadata accepted.");
