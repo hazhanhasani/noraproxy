@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -43,6 +44,12 @@ internal static class SubscriptionFormats
         void Add(SubscriptionEntry? entry)
         {
             if (entry is null || entry.IsArchived) { skipped++; return; }
+            // A labeled counter encoded as a loopback/any-address link is not a server.
+            // Keep a public endpoint even when its chosen display name looks like a counter.
+            if (LocationCountry.IsProviderCounter(entry.DisplayName) &&
+                Uri.TryCreate(entry.Value, UriKind.Absolute, out var address) &&
+                (address.IsLoopback || IPAddress.TryParse(address.IdnHost.Trim('[', ']'), out var ip) &&
+                    (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)))) return;
             if (!seen.Add((entry.Kind, entry.Value))) return;
             entries.Add(entry);
             if (entries.Count > 500) throw new InvalidDataException("بیش از ۵۰۰ کانفیگ در این اشتراک وجود دارد.");
@@ -77,7 +84,7 @@ internal static class SubscriptionFormats
             foreach (string line in text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
                 if (line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal)) continue;
-                Add(ParseLink(line));
+                if (!LocationCountry.IsProviderCounter(line)) Add(ParseLink(line));
             }
         }
         if (entries.Count == 0)

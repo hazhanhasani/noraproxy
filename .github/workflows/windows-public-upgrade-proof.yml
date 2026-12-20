@@ -1,0 +1,62 @@
+name: Windows public per-user upgrade proof
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-public-upgrade-proof.yml"
+      - "desktop/windows/NoraProxy.Windows/**"
+      - "desktop/windows/NoraProxy.Windows.Tests/**"
+      - "desktop/windows/installer/NoraProxy.iss"
+      - "tests/windows_public_upgrade.ps1"
+      - "tests/test_windows_update_presentation.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-per-user-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify the updater initiates download only on approval
+        run: python -m unittest discover -s tests -p test_windows_update_presentation.py
+      - name: Build unpublished successor fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build desktop/windows/NoraProxy.Windows.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compile failed.' }
+          dotnet publish desktop/windows/NoraProxy.Windows -c Release -r win-x64 --self-contained true `
+            -p:Version=0.2.5 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:PublishTrimmed=false -o out/windows/win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed.' }
+          $programFilesX86 = ${env:ProgramFiles(x86)}
+          $possible = @(
+            (Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $programFilesX86 'Inno Setup 7\ISCC.exe')
+          )
+          $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed.' }
+            $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler missing.' }
+          $output = Join-Path (Get-Location) 'out\windows\upgrade-proof'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          & $iscc /Q '/DMyAppVersion=0.2.5' "/O$output" 'desktop/windows/installer/NoraProxy.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned test installer build failed.' }
+      - name: Test upgrade without removing the exact public 0.2.4 installation
+        shell: pwsh
+        run: |
+          ./tests/windows_public_upgrade.ps1 `
+            -Candidate 'out/windows/upgrade-proof/NoraProxy-Setup-0.2.5-win-x64.exe' `
+            -DesktopPayload 'out/windows/win-x64/NoraProxy.exe'

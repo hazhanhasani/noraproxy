@@ -127,7 +127,7 @@ public partial class MainWindow
             Entries.Contains(entry)) StartConnection(entry);
     }
 
-    private bool ConfirmConnection(SubscriptionEntry entry, bool switching)
+    private bool ConfirmConnection(SubscriptionEntry entry, bool switching, int quickAttempts = 1)
     {
         var warning = entry.Kind switch {
             "ssh" => SshWarning(entry),
@@ -158,6 +158,8 @@ public partial class MainWindow
             if (!string.IsNullOrWhiteSpace(DirectSites.Text) || !string.IsNullOrWhiteSpace(DirectPrograms.Text))
                 warning += "\nبرنامه‌ها و دامنه‌های فهرست مستقیم خارج از VPN خواهند بود.";
         }
+        if (quickAttempts > 1)
+            warning += "\nنتیجهٔ TCP فقط برای مرتب‌سازی است. اگر عبور ترافیک تأیید نشود، پس از بازگشت مسیرها و DNS، نورا حداکثر دو لوکیشن دیگر را امتحان می‌کند. ویندوز ممکن است دوباره مجوز بخواهد.";
         if (switching) warning = $"برای اتصال به {entry.DisplayName}، اتصال قبلی قطع می‌شود. در این فاصله ممکن است ترافیک خارج از تونل عبور کند.\n" + warning;
         return MessageBox.Show(this, warning, "تأیید اتصال", MessageBoxButton.OKCancel,
             MessageBoxImage.Warning) == MessageBoxResult.OK;
@@ -168,17 +170,17 @@ public partial class MainWindow
         : entry.Kind == "wireguard" && EmbeddedWire.IsChecked == true
             ? WindowsXrayProfile.WireRequest(entry.Value, GuardTraffic.IsChecked == true) : null;
 
-    private async void StartConnection(SubscriptionEntry entry)
+    private async void StartConnection(SubscriptionEntry entry, IReadOnlyList<SubscriptionEntry>? quickCandidates = null)
     {
         _quickTest?.Cancel();
-        bool stopped = false;
+        bool stopped = false, loggedVerified = false;
         using var session = new CancellationTokenSource();
         _session = session;
         XrayPolicyPanel.IsEnabled = false;
         Present("در حال اتصال", entry.DisplayName);
+        RecordLocalDiagnostic("connection_requested");
         try
         {
-            var request = RequestFor(entry);
             if (entry.CanUseXray)
             {
                 _routes = new WindowsRouteSwitch(
@@ -201,11 +203,33 @@ public partial class MainWindow
                         ? active => Dispatcher.Invoke(() => Entries.Where(x => x.SourceSubscriptionId == active.SourceSubscriptionId).ToArray())
                         : null);
             }
-            await Task.Run(() => WindowsTunnel.RunAsync(entry, (title, text) =>
-                Dispatcher.Invoke(() =>
+            Task RunOne(SubscriptionEntry candidate, Action verified, CancellationToken token)
+            {
+                var request = RequestFor(candidate);
+                return Task.Run(() => WindowsTunnel.RunAsync(candidate, (title, text) =>
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (session.IsCancellationRequested || _liveDestination != null) return;
+                        if (!loggedVerified && title == "VPN متصل")
+                        {
+                            loggedVerified = true;
+                            RecordLocalDiagnostic("connection_verified");
+                        }
+                        Present(title, text);
+                    }), token, request, _routes, verified));
+            }
+            if (quickCandidates != null)
+            {
+                await WindowsQuickConnect.RunAsync(quickCandidates, RunOne, next =>
                 {
-                    if (!session.IsCancellationRequested && _liveDestination == null) Present(title, text);
-                }), session.Token, request, _routes));
+                    if (_closeAfterStop || !Entries.Contains(next) || !next.CanUseXray) return false;
+                    RememberLocation(next);
+                    SelectProfile(next, live: true);
+                    Present("در حال اتصال", "مسیر قبلی تأیید نشد؛ بررسی " + next.DisplayName);
+                    return true;
+                }, session.Token);
+            }
+            else await RunOne(entry, () => { }, session.Token);
             stopped = true;
             Present("خاموش", "اتصال قطع شد.");
         }
@@ -214,6 +238,7 @@ public partial class MainWindow
         catch (Exception) { TrackWindowsError("native_start_failed"); Present("خطای اتصال", "دسترسی، تنظیمات، نصب موتور و وضعیت شبکه را بررسی کنید."); }
         finally
         {
+            if (stopped) RecordLocalDiagnostic("connection_stopped");
             var next = _pendingDestination;
             _pendingDestination = null;
             _routes?.Dispose();

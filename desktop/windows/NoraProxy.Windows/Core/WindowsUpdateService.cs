@@ -45,6 +45,8 @@ public sealed class WindowsUpdateService : IDisposable
     private const long MaxInstallerBytes = 250L * 1024 * 1024;
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
+    internal bool IncludeBetaUpdates { get; set; }
+    internal event Action<WindowsUpdate?, WindowsReleaseListing?>? ReleaseCatalogChanged;
 
     public WindowsUpdateService(HttpClient? client = null)
     {
@@ -133,7 +135,13 @@ public sealed class WindowsUpdateService : IDisposable
             throw new InvalidDataException("GitHub releases list is unexpectedly large.");
         var body = await response.Content.ReadAsStringAsync(ct);
         if (body.Length > 2_000_000) throw new InvalidDataException("GitHub response too long.");
-        return SelectUpdate(body, CurrentVersion, IsCombined);
+        var preview = SelectUpdate(body, CurrentVersion, IsCombined);
+        // Share the metadata already retrieved for the existing periodic check.
+        // Canonical listing objects never enter the legacy installer path.
+        if (ReleaseCatalogChanged is { } notify)
+            notify(preview, WindowsReleaseCatalog.FindLatest(
+                body, WindowsReleaseCatalog.InstalledReleaseVersion, IncludeBetaUpdates));
+        return preview;
     }
 
     public static string ParseChecksum(string text, string installerName)
