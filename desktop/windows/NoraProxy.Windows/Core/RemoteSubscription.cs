@@ -97,6 +97,24 @@ internal static class RemoteSubscription
                 ? priorEntry : e with { SourceSubscriptionId = sourceId })).ToArray();
     }
 
+    internal static IReadOnlyList<SubscriptionEntry> ReplaceSource(
+        IReadOnlyList<SubscriptionEntry> current, SubscriptionEntry expected,
+        string name, string link, ParsedSubscription? fresh)
+    {
+        if (expected.Kind != "subscription" ||
+            current.FirstOrDefault(e => e.Id == expected.Id) != expected)
+            throw new InvalidDataException("اشتراک هم‌زمان تغییر کرده است.");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 60 || name.Any(char.IsControl) ||
+            !Uri.TryCreate(link, UriKind.Absolute, out var address) || !AllowedUrl(address) ||
+            current.Any(e => e.Id != expected.Id && e.Kind == "subscription" && e.Value == link))
+            throw new InvalidDataException("نام و معتبر و یکتا بودن لینک را بررسی کنید.");
+        var moved = !StringComparer.Ordinal.Equals(link, expected.Value);
+        if (moved && fresh is not { Count: > 0, Skipped: 0 })
+            throw new InvalidDataException("برای ذخیرهٔ لینک جدید باید دریافت کامل کانفیگ‌ها موفق باشد.");
+        var updated = moved ? ReplaceGroup(current, expected.Id, fresh!) : current;
+        return updated.Select(e => e.Id == expected.Id ? e with { DisplayName = name, Value = link } : e).ToArray();
+    }
+
     private static bool AllowedUrl(Uri uri) =>
         uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 &&
         uri.Host.Length != 0 && !uri.IsLoopback &&

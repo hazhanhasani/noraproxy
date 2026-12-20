@@ -445,6 +445,8 @@
                         <Button Content="ویرایش" Click="Edit_Click" Tag="{Binding}"/>
                         <Button Content="خروجی" Click="Export_Click" Tag="{Binding}"/>
                       </StackPanel>
+                      <Button Content="ویرایش اشتراک" Click="EditSubscription_Click" Tag="{Binding}"
+                              Visibility="{Binding CanRefresh,Converter={StaticResource VisibleIf}}"/>
                       <Button Content="دریافت کانفیگ‌ها" Click="RefreshSubscription_Click" Tag="{Binding}"
                               Visibility="{Binding CanRefresh,Converter={StaticResource VisibleIf}}"/>
                       <Button Content="حذف" Click="Remove_Click" Tag="{Binding}"

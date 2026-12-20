@@ -71,6 +71,21 @@ internal static class RemoteSubscriptionTests
         Require(refreshed.Count == 3 && refreshed.Any(e => e.Id == manual.Id) &&
             refreshed.Single(e => e.SourceSubscriptionId == source.Id).Id == saved.Single(e => e.SourceSubscriptionId == source.Id && e.Kind == "vless").Id,
             "Refresh replaced a stable ID or touched a manually imported profile.");
+        var edited = RemoteSubscription.ReplaceSource(saved, source, "نام تازه",
+            "https://new.example.invalid/config", parsed);
+        Require(edited.Single(e => e.Id == source.Id) is { DisplayName: "نام تازه", Value: "https://new.example.invalid/config" } &&
+            edited.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)
+                .SequenceEqual(saved.Where(e => e.SourceSubscriptionId == source.Id).Select(e => e.Id)),
+            "A successful source edit lost its identity or unchanged routes.");
+        try
+        {
+            _ = RemoteSubscription.ReplaceSource(saved, source, "نباید ذخیره شود", "https://other.example.invalid/config",
+                RemoteSubscription.ParsePayload(vless + "\nunsupported://entry"));
+            throw new Exception("Committed an incomplete provider change.");
+        }
+        catch (InvalidDataException) { }
+        Require(saved.Single(e => e.Id == source.Id).Value == source.Value,
+            "A failed source edit changed the original group.");
         Require(!RemoteSubscription.IsPublic(IPAddress.Parse("127.0.0.1")) &&
             !RemoteSubscription.IsPublic(IPAddress.Parse("::ffff:10.0.0.1")) &&
             !RemoteSubscription.IsPublic(IPAddress.Parse("169.254.169.254")) &&
