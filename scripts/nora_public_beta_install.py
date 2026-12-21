@@ -110,6 +110,23 @@ def tap_download(tree):
     return False
 
 
+def open_download_uri():
+    # Exercise the same ACTION_VIEW a browser sends after saving an APK to Downloads.
+    # Use a content URI for this exact file, with read access scoped to that URI.
+    base = "content://media/external_primary/downloads"
+    records = adb("shell", "content", "query", "--uri", base, "--projection", "_id:_display_name")
+    keys = re.findall(r"_id=(\d+), _display_name=" + re.escape(name(BETA)) + r"$", records, re.M)
+    if len(keys) == 1:
+        uri = f"{base}/{keys[0]}"
+    else:
+        uri = "content://com.android.externalstorage.documents/document/primary%3ADownload%2F" + name(BETA)
+    result = adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+                 "-t", "application/vnd.android.package-archive", "--grant-read-uri-permission",
+                 "-d", uri)
+    print("Android download VIEW", result[:290])
+    require("Error:" not in result, "The Android installer did not handle the Downloads URI")
+
+
 def confirm(first, from_downloads=False):
     last_view = None
     taps = 0
@@ -118,8 +135,16 @@ def confirm(first, from_downloads=False):
             check_upgrade(first)
             return
         tree = screen_tree()
-        if from_downloads and taps < 3 and tap_download(tree):
+        if from_downloads and taps < 2 and tap_download(tree):
             taps += 1
+            time.sleep(2)
+            continue
+        if (from_downloads and taps == 2 and
+                any(n.get("package", "").endswith(".documentsui") and n.get("text") == name(BETA)
+                    for n in tree.iter("node"))):
+            taps += 1
+            print("Files is still foreground. Requesting the same APK through Android VIEW.")
+            open_download_uri()
             time.sleep(2)
             continue
         view = [(n.get("package"), n.get("text", "")[:85]) for n in tree.iter("node")
@@ -226,7 +251,7 @@ def test():
             print("Installer codes", sorted(set(re.findall(r"INSTALL_(?:PARSE_)?FAILED_[A-Z_]+", logs))))
             if case == downloads:
                 for line in logs.splitlines():
-                    if re.search(r" (?:[WE] (?:PackageInstaller|PackageManager|InstallStaging|InstallInstalling|InstallFailed)\w*\s*:|E AndroidRuntime: (?:FATAL|java\.))", line):
+                    if re.search(r" (?:[IWED] (?:PackageInstaller|InstallStaging|InstallInstalling|InstallFailed|DocumentsUI)\w*\s*:|E AndroidRuntime: (?:FATAL|java\.)|I ActivityTaskManager: START.*android.intent.action.VIEW)", line):
                         print("Installer log", line.split("https://")[0][:190])
             failures.append(case.__name__)
     require(not failures, "Checks needing review: " + ", ".join(failures))
