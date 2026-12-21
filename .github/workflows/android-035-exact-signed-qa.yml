@@ -1,0 +1,113 @@
+name: Android 0.3.5 exact signed predecessor QA (no publication)
+
+on:
+  push:
+    branches: [qa/android-035-exact-signed-candidate]
+    paths: [.github/workflows/android-035-exact-signed-qa.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  exact:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/qa/android-035-exact-signed-candidate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the immutable build-only artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          revision='d7b5d68f5baaf388f6f1b8daedb47a997c9d36ef'
+          run='50923000825'
+          artifact='17492210578'
+          digest='sha256:54214de61fa9bc0b880a47a81edd56c2d5ba3a3c05bd7683db75fa648f35fd37'
+          test "$(git rev-parse HEAD^)" = "$revision"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+            jq -e --arg rev "$revision" --argjson run "$run" '
+              .id == $run and .head_branch == "release/android-stable-0.3.5" and
+              .head_sha == $rev and .event == "workflow_dispatch" and .conclusion == "success" and
+              .path == ".github/workflows/native-vpn.yml" and .head_repository.full_name == "hazhanhasani/noraproxy"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" |
+            jq -e --arg rev "$revision" --argjson run "$run" --arg dig "$digest" --argjson id "$artifact" '
+              .id == $id and .name == "NoraProxy-Signed-Release-0.3.5" and .expired == false and
+              .digest == $dig and .workflow_run.id == $run and .workflow_run.head_sha == $rev and
+              .workflow_run.head_repository_id == 1412443398' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50923000825
+          name: NoraProxy-Signed-Release-0.3.5
+          path: candidate
+      - name: Upgrade the exact public Stable and Beta Full and Lite builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd candidate && sha256sum --strict --check ./*.apk.sha256)
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm; sudo chmod g+rw /dev/kvm; fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-signed-emulator"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          # Retain this exact image and fail if it cannot be installed; retry transfers, never assertions.
+          installed=false
+          for attempt in 1 2 3; do
+            if sdkmanager --install emulator platform-tools "$image"; then
+              installed=true
+              break
+            fi
+            sleep "$((attempt * 4))"
+          done
+          test "$installed" = true
+          echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fxq 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell wm size 1080x2340
+          adb shell wm density 420
+          sdkmanager --install "build-tools;37.0.0"
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -x "$apksigner"
+          export APK_SIGNER="$apksigner"
+          PYTHONPATH=scripts python3 -u - <<'PY'
+          import os
+          import tempfile
+          from pathlib import Path
+          from nora_signed_current_upgrade import adb, lane, require
+          from nora_signed_upgrade_catalog import predecessor_lanes
+
+          require(os.environ.get("GITHUB_REPOSITORY") == "hazhanhasani/noraproxy" and
+                  os.environ.get("GITHUB_EVENT_NAME") == "push" and
+                  os.environ.get("GITHUB_REF") == "refs/heads/qa/android-035-exact-signed-candidate" and
+                  os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+                  adb("shell", "getprop", "ro.kernel.qemu") == "1",
+                  "Run only in dedicated hosted branch QA")
+          require(adb("shell", "settings", "get", "global", "airplane_mode_on") == "1",
+                  "Disposable test device must remain offline")
+          adb("shell", "cmd", "uimode", "night", "no")
+          with tempfile.TemporaryDirectory(prefix="nora-035-review-") as work:
+              sources = predecessor_lanes("0.3.5")
+              require(len(sources) == 4, "Expected Stable/Beta Full and Lite lanes")
+              for source in sources:
+                  lane(Path("candidate"), "0.3.5", os.environ["APK_SIGNER"], Path(work), source)
+          PY
