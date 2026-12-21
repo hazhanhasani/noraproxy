@@ -106,3 +106,20 @@ class PackageIdentityTest(unittest.TestCase):
           <node package="app.noraproxy" text="نسخهٔ آزمایشی نورا منتشر شد: ۰٫۳٫۵-beta٫۲"/>
         </hierarchy>''')
         self.assertEqual(smoke.offered_state(tree), "check_failed,different_beta,http_429")
+
+    def test_installer_diagnostics_redact_intents_and_expose_only_owned_session_markers(self):
+        logs = """ActivityTaskManager: BAL_BLOCK original creator app.noraproxy and private intent contents
+NoraProxyInstall: failure status=4 INSTALL_FAILED_INVALID_APK expensive path
+ActivityTaskManager: BAL_BLOCK another.app ignore"""
+        dump = """Active install sessions:
+          Session 332:
+            installerPackageName=app.noraproxy
+            mCommitted=true
+            mSealed=true
+            stageDir=/data/app/private/value
+        """
+        self.assertEqual(smoke.installer_diagnostic_categories(logs, dump),
+                         "INSTALL_FAILED_INVALID_APK nora_callback_background_launch_block "
+                         "nora_packageinstaller_session_committed nora_packageinstaller_session_present "
+                         "nora_packageinstaller_session_sealed status=4")
+        self.assertEqual(smoke.installer_diagnostic_categories("", dump.replace("app.noraproxy", "app.noraproxy.foreign")), "")

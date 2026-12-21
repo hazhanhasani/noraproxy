@@ -155,10 +155,38 @@ def installed_digest():
     return checksum[0]
 
 
+def installer_diagnostic_categories(logs, dump):
+    # Raw dumps stay inside the disposable emulator process. Return only
+    # status IDs and fixed categories; never print intents, callers or paths.
+    allow = set(re.findall(r"\bINSTALL_FAILED_[A-Z_]{1,60}\b|\bstatus=-?[0-9]{1,3}\b", logs))
+    lines = logs.splitlines()
+    if any((APP.lower() in line.lower() or "NoraInstallResultActivity" in line)
+           and any(marker in line.lower() for marker in (
+               "background activity start denied", "background activity launch blocked",
+               "abort background activity starts", "bal_block", "background launch is not allowed",
+           )) for line in lines):
+        allow.add("nora_callback_background_launch_block")
+    for section in re.split(r"(?m)^\s*(?:Session|sessionId=)", dump):
+        if not re.search(r"installerPackageName[=:]\s*" + re.escape(APP) + r"(?=\s|$|,|})", section):
+            continue
+        allow.add("nora_packageinstaller_session_present")
+        if re.search(r"(?:committed|mCommitted)[=:]\s*true", section, re.I):
+            allow.add("nora_packageinstaller_session_committed")
+        if re.search(r"(?:sealed|mSealed)[=:]\s*true", section, re.I):
+            allow.add("nora_packageinstaller_session_sealed")
+    return " ".join(sorted(allow))
+
+
 def safe_installer_diagnostic():
-    # Report Android status/error IDs only, never raw logcat, profile or UI content.
-    data = adb("shell", "logcat", "-d", "-s", "NoraProxyInstall:E", "PackageInstaller:E")
-    return " ".join(sorted(set(re.findall(r"\bINSTALL_FAILED_[A-Z_]{1,60}\b|\bstatus=-?[0-9]{1,3}\b", data))))
+    def optional(*command):
+        try:
+            return adb(*command)
+        except AssertionError:
+            return ""
+    logs = optional("shell", "logcat", "-d", "-s", "NoraProxyInstall:E", "PackageInstaller:V",
+                    "PackageInstallerSession:V", "ActivityTaskManager:V")
+    dump = optional("shell", "dumpsys", "package", "installs")
+    return installer_diagnostic_categories(logs, dump)
 
 
 def settings_target(root):
@@ -361,8 +389,14 @@ def handoff_landmarks(root):
 
 def await_confirmation():
     observed = set()
+    seen_retry = set()
     def inspect(root):
-        observed.add(handoff_landmarks(root))
+        state = handoff_landmarks(root)
+        observed.add(state)
+        for transition in ("nora_staging_session", "nora_session_committed"):
+            if transition in state and transition not in seen_retry:
+                print("Observed second-tap installer transition:", transition, flush=True)
+                seen_retry.add(transition)
         return update_confirmation(root)
     try:
         return until("android_user_confirmation", inspect)
@@ -416,7 +450,11 @@ def main(path):
         until("install_source_permission_not_enabled", lambda _: source_permission_allowed(), 15)
         print("Android approved NoraProxy as an install source via Settings.", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        tap(app_control("نصب به‌روزرسانی", "retry_after_source_permission", 100))
+        target = app_control("نصب به‌روزرسانی", "retry_after_source_permission", 100)
+        print("Retry target is an actual clickable updater control:",
+              target.get("clickable") == "true", flush=True)
+        tap(target)
+        print("Installer evidence immediately after retry:", safe_installer_diagnostic() or "none", flush=True)
         button = await_confirmation()
     tap(button)  # The OS's visible final confirmation on this hosted emulator.
     print("Tapped the authenticated Android installer confirmation.", flush=True)
