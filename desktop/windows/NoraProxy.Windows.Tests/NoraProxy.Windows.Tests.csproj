@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../NoraProxy.Windows/NoraProxy.Windows.csproj" />
+    <None Include="../../../design/nora-dynamic-themes/offline-cases.json"
+          Link="dynamic-theme-offline-cases.json" TargetPath="dynamic-theme-offline-cases.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
 

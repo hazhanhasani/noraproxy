@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         InitializeWindowPlacement();
         DataContext = this;
         InitializeAppearance();
+        InitializeDynamicThemes();
         InitializeGeneralSettings();
         _connectionClock.Tick += (_, _) => RenderSessionClock();
         Closed += (_, _) => _connectionClock.Stop();
@@ -44,6 +45,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             AnimateHome(TunnelState.Text, force: true);
+            UpdateThemeClock();
             if (_automaticUpdatesStarted) return;
             _automaticUpdatesStarted = true;
             _ = RunAutomaticUpdatesAsync(_updateCancellation.Token);

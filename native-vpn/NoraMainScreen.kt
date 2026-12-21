@@ -1283,6 +1283,7 @@ fun MainScreen(
                 if (tab == NoraTab.Home) {
                     NoraHomeContent(
                         modifier = Modifier.fillMaxSize().padding(inner).noraEntrance(tab),
+                        visible = appVisible,
                         logo = originalLogo,
                         seller = brand,
                         connected = appState.isRunning || tunnel.online,
@@ -2267,6 +2268,7 @@ fun MainScreen(
 @Composable
 private fun NoraHomeContent(
     modifier: Modifier = Modifier,
+    visible: Boolean,
     logo: Painter,
     seller: String,
     nativeRow: TunnelRow?,
@@ -2368,7 +2370,12 @@ private fun NoraHomeContent(
         connected -> Color(0xFF06576A)
         else -> Color(0xFF154B97)
     }, tween(490), label = "connection sky")
-    BoxWithConstraints(modifier = modifier) {
+    val ambient = rememberNoraHomeAmbient(visible)
+    val dark = LocalDarkTheme.current
+    val palette = remember(ambient.scene, dark) { noraAmbientPalette(ambient.scene, dark) }
+    val sceneSky by animateColorAsState(palette.sky, tween(if (ambient.animate) 460 else 0),
+        label = "decorative sky")
+    BoxWithConstraints(modifier = modifier.noraAmbientWash(palette)) {
         val compact = maxHeight < 650.dp
         val tiny = maxHeight < 535.dp
         val narrow = maxWidth < 355.dp || LocalDensity.current.fontScale > 1.2f
@@ -2406,14 +2413,15 @@ private fun NoraHomeContent(
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                     .background(Brush.linearGradient(listOf(
-                        sky, Color(0xFF0B2048), Color(0xFF07152E))))
+                        sky, sceneSky, Color(0xFF07152E))))
                     .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(28.dp))
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
-                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp), phase)
+                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),
+                        phase, palette, ambient.animate)
                     Column(
                         Modifier.align(Alignment.CenterStart)
                             .fillMaxWidth(if (narrow) .65f else .59f)
