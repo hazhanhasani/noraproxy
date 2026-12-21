@@ -47,8 +47,9 @@ def signer_digest(lines):
     require(counts == ["Number of signers: 1"], "Expected one verified APK signer")
     marker = "certificate SHA-256 digest:"
     certs = [line.strip() for line in lines.splitlines() if marker in line]
+    labels = [line.partition(marker)[0].strip()[:80] for line in certs]
     require(len(certs) == 1 and certs[0].startswith("Signer "),
-            "Expected one APK signer certificate digest")
+            f"Expected one APK signer certificate digest, found labels {labels!r}")
     raw = certs[0].partition(marker)[2].strip().lower()
     require(re.fullmatch(r"[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2}", raw),
             "Malformed signer certificate digest")
