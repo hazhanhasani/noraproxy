@@ -65,12 +65,23 @@ internal val noraTypography = Typography(
 
 /** Decorative network illustration. Nodes are abstract and never stand in for a measured route. */
 @Composable
-internal fun NoraOrbit(accent: Color, modifier: Modifier, phase: NoraConnectionPhase) {
-    // Animate the drawing only on entry/change, never run a permanent frame loop.
-    val signal = remember { Animatable(0f) }
-    LaunchedEffect(phase) {
-        signal.snapTo(0f)
-        signal.animateTo(1f, tween(if (phase.isBusy) 1200 else 880))
+internal fun NoraOrbit(
+    accent: Color,
+    modifier: Modifier,
+    phase: NoraConnectionPhase,
+    palette: NoraAmbientPalette,
+    animate: Boolean,
+    moon: NoraThemeMoonGlyph?
+) {
+    // A short connection pulse only when visible; Compose honors system motion scale.
+    val signal = remember { Animatable(1f) }
+    LaunchedEffect(phase, animate) {
+        if (animate) {
+            signal.snapTo(0f)
+            signal.animateTo(1f, tween(if (phase.isBusy) 1200 else 880))
+        } else {
+            signal.snapTo(1f)
+        }
     }
     Spacer(modifier.drawWithCache {
         val unit = size.minDimension / 140f
@@ -79,10 +90,10 @@ internal fun NoraOrbit(accent: Color, modifier: Modifier, phase: NoraConnectionP
         val grid = Stroke(width = .75f * unit)
         fun p(x: Int, y: Int) = center + Offset(x * unit, y * unit)
         val atmosphere = Brush.radialGradient(listOf(
-            accent.copy(alpha = .38f), accent.copy(alpha = .16f), Color.Transparent
+            accent.copy(alpha = .38f), palette.halo.copy(alpha = .16f), Color.Transparent
         ), center, 74f * unit)
         val sea = Brush.radialGradient(listOf(
-            accent.copy(alpha = .60f), Color(0xFF10458D), Color(0xFF0B204D)
+            accent.copy(alpha = .60f), palette.globe, Color(0xFF0B204D)
         ), p(-34, -35), 86f * unit)
         val band = Path().apply {
             moveTo(p(-48, -9).x, p(-48, -9).y)
@@ -99,8 +110,71 @@ internal fun NoraOrbit(accent: Color, modifier: Modifier, phase: NoraConnectionP
             quadraticTo(p(-9, 17).x, p(-9, 17).y, nodes[2].x, nodes[2].y)
             quadraticTo(p(39, 2).x, p(39, 2).y, nodes[4].x, nodes[4].y)
         }
+        // Scatter a bounded, cached decorative pattern (abstract, not route markers).
+        val motif = Path().apply {
+            if (palette.isNight) {
+                listOf(p(-61, -31), p(-42, -57), p(17, -60), p(61, -24), p(59, 29)).forEach { pt ->
+                    moveTo(pt.x - unit, pt.y)
+                    lineTo(pt.x + unit, pt.y)
+                    moveTo(pt.x, pt.y - unit)
+                    lineTo(pt.x, pt.y + unit)
+                }
+            }
+            listOf(p(-60, -13), p(-54, 37), p(47, -50), p(64, 8)).forEach { pt ->
+                val x = pt.x
+                val y = pt.y
+                when (palette.motif) {
+                    NoraThemeMotif.PETALS, NoraThemeMotif.SEEDS -> {
+                        moveTo(x - 3 * unit, y)
+                        quadraticTo(x, y - 5 * unit, x + 4 * unit, y - 2 * unit)
+                        quadraticTo(x + 2 * unit, y + 3 * unit, x - 3 * unit, y)
+                    }
+                    NoraThemeMotif.LEAVES -> {
+                        moveTo(x - 3 * unit, y + 3 * unit)
+                        quadraticTo(x - 4 * unit, y - 3 * unit, x + 4 * unit, y - 4 * unit)
+                        quadraticTo(x + 3 * unit, y + 3 * unit, x - 3 * unit, y + 3 * unit)
+                    }
+                    NoraThemeMotif.SNOW, NoraThemeMotif.STARS, NoraThemeMotif.SUN -> {
+                        moveTo(x - 3 * unit, y)
+                        lineTo(x + 3 * unit, y)
+                        moveTo(x, y - 3 * unit)
+                        lineTo(x, y + 3 * unit)
+                        if (palette.motif == NoraThemeMotif.SNOW) {
+                            moveTo(x - 2 * unit, y - 2 * unit)
+                            lineTo(x + 2 * unit, y + 2 * unit)
+                            moveTo(x + 2 * unit, y - 2 * unit)
+                            lineTo(x - 2 * unit, y + 2 * unit)
+                        }
+                    }
+                }
+            }
+        }
+        // An approximate lit disc only; no moonrise/astronomical label. The normalized
+        // lunar silhouette is cached with the other shapes and does not start frame loops.
+        val moonCenter = p(-58, -54)
+        val moonRadius = 5 * unit
+        val moonFace = moon?.takeIf { palette.isNight && it.illuminationStep > 0 }?.let {
+            val x = moonCenter.x
+            val y = moonCenter.y
+            val limb = moonRadius * if (it.waxing) 1 else -1
+            val terminator = limb * (1f - 2f * it.illuminationStep / 24f)
+            val h = .55228477f
+            Path().apply {
+                moveTo(x, y - moonRadius)
+                cubicTo(x + h * limb, y - moonRadius, x + limb, y - h * moonRadius, x + limb, y)
+                cubicTo(x + limb, y + h * moonRadius, x + h * limb, y + moonRadius, x, y + moonRadius)
+                cubicTo(x + h * terminator, y + moonRadius, x + terminator, y + h * moonRadius, x + terminator, y)
+                cubicTo(x + terminator, y - h * moonRadius, x + h * terminator, y - moonRadius, x, y - moonRadius)
+                close()
+            }
+        }
         onDrawBehind {
             drawCircle(atmosphere, 74f * unit, center)
+            if (palette.isNight && moon != null) {
+                drawCircle(Color(0xFF6983AE).copy(alpha = .46f), moonRadius, moonCenter)
+                moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
+            }
+            drawPath(motif, palette.halo.copy(alpha = .56f), style = Stroke(unit * .85f))
             drawCircle(accent.copy(alpha = .16f), 63f * unit, center, style = grid)
             drawCircle(sea, radius, center)
             rotate(-18f, center) {

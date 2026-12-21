@@ -1,0 +1,384 @@
+{
+  "policyVersion": 1,
+  "reservedNativeIds": [
+    "yalda",
+    "nowruz",
+    "gregorian-new-year"
+  ],
+  "sources": {
+    "un-earth": "https://mandates.un.org/mandate/A/RES/63/278",
+    "un-nowruz": "https://www.un.org/en/observances/international-nowruz-day",
+    "unesco-sizdah": "https://ich.unesco.org/doc/src/30758.pdf#page=7",
+    "unesco-sadeh": "https://ich.unesco.org/en/RL/sadeh-sada-celebration-01713",
+    "unesco-mehregan": "https://ich.unesco.org/en/Decisions/19.COM/7.b.11",
+    "krg-newroz": "https://sweden.gov.krd/hogtider/",
+    "krg-2026": "https://gov.krd/english/hot-topics/krg-calendar/krg-calendar-2026/",
+    "krg-2026-estimates": "https://gov.krd/salnama-2026/",
+    "us-federal": "https://www.opm.gov/frequently-asked-questions/pay-and-leave-faq/pay-administration/what-are-federal-holidays",
+    "loc-halloween": "https://www.loc.gov/item/today-in-history/october-31/",
+    "loc-valentine": "https://www.loc.gov/item/today-in-history/february-14/",
+    "spa-crescent-process": "https://www.spa.gov.sa/en/N2270059"
+  },
+  "events": [
+    {
+      "id": "earth-day",
+      "label": {
+        "en": "International Mother Earth Day",
+        "fa": "روز جهانی زمین"
+      },
+      "priority": 20,
+      "palette": "earth",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "gregorian",
+        "month": 4,
+        "day": 22,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "un-earth"
+      ]
+    },
+    {
+      "id": "sizdah-bedar",
+      "label": {
+        "en": "Sizdah-be-dar / Nature Day",
+        "fa": "سیزده‌بدر / روز طبیعت"
+      },
+      "priority": 55,
+      "palette": "spring",
+      "motion": "gentle",
+      "scope": [
+        {
+          "country": "IR"
+        }
+      ],
+      "rule": {
+        "kind": "persian",
+        "month": 1,
+        "day": 13,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "unesco-sizdah"
+      ]
+    },
+    {
+      "id": "sadeh",
+      "label": {
+        "en": "Sadeh / Sada",
+        "fa": "جشن سده"
+      },
+      "priority": 50,
+      "palette": "warm",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "IR"
+        },
+        {
+          "country": "TJ"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 1,
+        "day": 30,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "unesco-sadeh"
+      ]
+    },
+    {
+      "id": "kurdish-newroz",
+      "label": {
+        "en": "Kurdish Newroz",
+        "fa": "نەورۆز / نوروز کردی"
+      },
+      "priority": 65,
+      "palette": "spring",
+      "motion": "gentle",
+      "scope": [
+        {
+          "country": "IQ",
+          "region": "kurdistan-region"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 3,
+        "day": 21,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "krg-newroz",
+        "krg-2026"
+      ]
+    },
+    {
+      "id": "christmas-day",
+      "label": {
+        "en": "Christmas Day",
+        "fa": "کریسمس"
+      },
+      "priority": 40,
+      "palette": "winter",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "US"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 12,
+        "day": 25,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "us-federal"
+      ]
+    },
+    {
+      "id": "halloween",
+      "label": {
+        "en": "Halloween",
+        "fa": "هالووین"
+      },
+      "priority": 42,
+      "palette": "autumn",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "US"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 10,
+        "day": 31,
+        "startMinute": 1080,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "loc-halloween"
+      ]
+    },
+    {
+      "id": "valentines-day",
+      "label": {
+        "en": "Valentine's Day",
+        "fa": "ولنتاین"
+      },
+      "priority": 40,
+      "palette": "rose",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "US"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 2,
+        "day": 14,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "loc-valentine"
+      ]
+    },
+    {
+      "id": "us-independence-day",
+      "label": {
+        "en": "US Independence Day",
+        "fa": "روز استقلال آمریکا"
+      },
+      "priority": 40,
+      "palette": "summer",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "US"
+        }
+      ],
+      "rule": {
+        "kind": "gregorian",
+        "month": 7,
+        "day": 4,
+        "startMinute": 0,
+        "endMinute": 1440
+      },
+      "sourceRefs": [
+        "us-federal"
+      ]
+    },
+    {
+      "id": "chaharshanbe-suri",
+      "label": {
+        "en": "Chaharshanbe Suri",
+        "fa": "چهارشنبه‌سوری"
+      },
+      "priority": 60,
+      "palette": "warm",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "IR"
+        }
+      ],
+      "rule": {
+        "kind": "managed"
+      },
+      "sourceRefs": [
+        "un-nowruz"
+      ]
+    },
+    {
+      "id": "mehregan",
+      "label": {
+        "en": "Mehregan",
+        "fa": "مهرگان"
+      },
+      "priority": 55,
+      "palette": "autumn",
+      "motion": "static",
+      "scope": [
+        {
+          "country": "IR"
+        },
+        {
+          "country": "TJ"
+        }
+      ],
+      "rule": {
+        "kind": "managed"
+      },
+      "sourceRefs": [
+        "unesco-mehregan"
+      ]
+    },
+    {
+      "id": "ramadan",
+      "label": {
+        "en": "Ramadan",
+        "fa": "ماه رمضان"
+      },
+      "priority": 75,
+      "palette": "quiet",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed-hijri"
+      },
+      "sourceRefs": [
+        "spa-crescent-process",
+        "krg-2026-estimates"
+      ]
+    },
+    {
+      "id": "eid-al-fitr",
+      "label": {
+        "en": "Eid al-Fitr",
+        "fa": "عید فطر"
+      },
+      "priority": 85,
+      "palette": "quiet",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed-hijri"
+      },
+      "sourceRefs": [
+        "krg-2026-estimates"
+      ]
+    },
+    {
+      "id": "eid-al-adha",
+      "label": {
+        "en": "Eid al-Adha",
+        "fa": "عید قربان"
+      },
+      "priority": 85,
+      "palette": "quiet",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed-hijri"
+      },
+      "sourceRefs": [
+        "krg-2026-estimates"
+      ]
+    },
+    {
+      "id": "eid-al-ghadir",
+      "label": {
+        "en": "Eid al-Ghadir",
+        "fa": "عید غدیر"
+      },
+      "priority": 85,
+      "palette": "quiet",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed-hijri"
+      },
+      "sourceRefs": []
+    },
+    {
+      "id": "ashura-remembrance",
+      "label": {
+        "en": "Ashura remembrance",
+        "fa": "یادبود عاشورا"
+      },
+      "priority": 100,
+      "palette": "mourning",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed-hijri"
+      },
+      "sourceRefs": [
+        "krg-2026-estimates"
+      ]
+    },
+    {
+      "id": "regional-remembrance",
+      "label": {
+        "en": "Regional remembrance",
+        "fa": "سوگواری منطقه‌ای"
+      },
+      "priority": 100,
+      "palette": "mourning",
+      "motion": "static",
+      "scope": [],
+      "rule": {
+        "kind": "managed"
+      },
+      "sourceRefs": []
+    },
+    {
+      "id": "nora-brand-occasion",
+      "label": {
+        "en": "NoraProxy brand occasion",
+        "fa": "مناسبت اختصاصی نورا"
+      },
+      "priority": 25,
+      "palette": "nora",
+      "motion": "gentle",
+      "scope": [],
+      "rule": {
+        "kind": "managed"
+      },
+      "sourceRefs": []
+    }
+  ]
+}

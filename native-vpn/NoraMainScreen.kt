@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
@@ -1281,8 +1282,14 @@ fun MainScreen(
                 }
             ) { inner ->
                 if (tab == NoraTab.Home) {
+                    val themeFix = rememberNoraThemeLocationPreview(
+                        canIntroduce = appVisible && !showReportConsent && !adShowing &&
+                            !showDiagnostics && !permissionPending
+                    )
                     NoraHomeContent(
+                        foregroundFix = themeFix,
                         modifier = Modifier.fillMaxSize().padding(inner).noraEntrance(tab),
+                        visible = appVisible,
                         logo = originalLogo,
                         seller = brand,
                         connected = appState.isRunning || tunnel.online,
@@ -2267,6 +2274,7 @@ fun MainScreen(
 @Composable
 private fun NoraHomeContent(
     modifier: Modifier = Modifier,
+    visible: Boolean,
     logo: Painter,
     seller: String,
     nativeRow: TunnelRow?,
@@ -2305,7 +2313,8 @@ private fun NoraHomeContent(
     onChooseLocation: () -> Unit,
     onOpenUpdate: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSubscription: () -> Unit
+    onOpenSubscription: () -> Unit,
+    foregroundFix: NoraThemeForegroundFix? = null
 ) {
     var observedSeconds by remember(sessionStartedAtMs) {
         mutableIntStateOf(NoraSessionClock.elapsedSeconds(sessionStartedAtMs, SystemClock.elapsedRealtime()))
@@ -2368,7 +2377,12 @@ private fun NoraHomeContent(
         connected -> Color(0xFF06576A)
         else -> Color(0xFF154B97)
     }, tween(490), label = "connection sky")
-    BoxWithConstraints(modifier = modifier) {
+    val ambient = rememberNoraHomeAmbient(visible, foregroundFix)
+    val dark = LocalDarkTheme.current
+    val palette = remember(ambient.scene, dark) { noraAmbientPalette(ambient.scene, dark) }
+    val sceneSky by animateColorAsState(palette.sky, tween(if (ambient.animate) 460 else 0),
+        label = "decorative sky")
+    BoxWithConstraints(modifier = modifier.noraAmbientWash(palette)) {
         val compact = maxHeight < 650.dp
         val tiny = maxHeight < 535.dp
         val narrow = maxWidth < 355.dp || LocalDensity.current.fontScale > 1.2f
@@ -2406,14 +2420,20 @@ private fun NoraHomeContent(
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                     .background(Brush.linearGradient(listOf(
-                        sky, Color(0xFF0B2048), Color(0xFF07152E))))
+                        sky, sceneSky, Color(0xFF07152E))))
                     .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(28.dp))
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
+                    noraRegionalDrawable(ambient.presentation.location.sceneId)?.let { sceneArt ->
+                        Image(painterResource(sceneArt), contentDescription = null,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.FillBounds, alpha = if (palette.isNight) .32f else .24f)
+                    }
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
-                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp), phase)
+                        .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),
+                        phase, palette, ambient.animate, ambient.presentation.moon)
                     Column(
                         Modifier.align(Alignment.CenterStart)
                             .fillMaxWidth(if (narrow) .65f else .59f)

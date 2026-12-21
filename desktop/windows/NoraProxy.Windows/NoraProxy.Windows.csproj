@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Typed official Windows SDK projection is QA-only; normal packaged builds stay unchanged. -->
+    <TargetFramework Condition="'$(NoraThemeLocationQa)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,8 +14,13 @@
     <ApplicationIcon>Assets/NoraProxy.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WinRtThemeLocationQa.cs" Condition="'$(NoraThemeLocationQa)' != 'true'" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/location-catalog.json"
+                      LogicalName="NoraProxy.Windows.ThemeLocationCatalog.json" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/scenes.json"
+                      LogicalName="NoraProxy.Windows.ThemeSceneries.json" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/nora_icon.jpg" />
     <Resource Include="Assets/Flags.zip" />
