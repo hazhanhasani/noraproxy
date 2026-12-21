@@ -2,6 +2,8 @@
 """Build-time NoraProxy UI overlay onto PINNED upstream; preserve Xray routing."""
 from pathlib import Path
 import json
+import os
+import xml.etree.ElementTree as ET
 import re
 import shutil
 import subprocess
@@ -289,6 +291,30 @@ def bundle_release_notes(source, destination, version):
     destination.write_text(json.dumps(notes, ensure_ascii=False, sort_keys=True), encoding="utf-8")
 
 
+def prepare_nora_location_preview(app, enabled):
+    package = app / "src/main/java/com/v2ray/ang/ui/main"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "NoraThemeLocationQaFlag.kt").write_text(
+        "package com.v2ray.ang.ui.main\n\n" +
+        f"internal const val NORA_THEME_LOCATION_QA = {str(enabled).lower()}\n",
+        encoding="utf-8",
+    )
+    if not enabled:
+        return
+    # Declare the approximate permission only in the explicitly enabled debug variant.
+    debug = app / "src/debug/AndroidManifest.xml"
+    debug.parent.mkdir(parents=True, exist_ok=True)
+    manifest = ET.parse(debug) if debug.exists() else ET.ElementTree(ET.Element("manifest"))
+    root = manifest.getroot()
+    ns = "http://schemas.android.com/apk/res/android"
+    ET.register_namespace("android", ns)
+    name = f"{{{ns}}}name"
+    value = "android.permission.ACCESS_COARSE_LOCATION"
+    if not any(item.get(name) == value for item in root.findall("uses-permission")):
+        root.insert(0, ET.Element("uses-permission", {name: value}))
+    manifest.write(debug, encoding="utf-8", xml_declaration=True)
+
+
 def prepare():
     revision = subprocess.check_output(
         ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
@@ -342,6 +368,7 @@ def prepare():
     patch_subscription_identity(SRC / "java/com/v2ray/ang")
     prepare_geo_asset_tests(APP)
     prepare_nora_theme_geography(SRC)
+    prepare_nora_location_preview(APP, os.environ.get("NORA_THEME_LOCATION_QA") == "1")
 
     copies = (
         ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
@@ -354,6 +381,9 @@ def prepare():
         ("native-vpn/NoraDynamicThemeResolver.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeResolver.kt"),
         ("native-vpn/NoraThemeAstronomy.kt", "java/com/v2ray/ang/ui/main/NoraThemeAstronomy.kt"),
         ("native-vpn/NoraThemeGeography.kt", "java/com/v2ray/ang/ui/main/NoraThemeGeography.kt"),
+        ("native-vpn/NoraThemeLocationPolicy.kt", "java/com/v2ray/ang/ui/main/NoraThemeLocationPolicy.kt"),
+        ("native-vpn/NoraThemeDeviceLocation.kt", "java/com/v2ray/ang/ui/main/NoraThemeDeviceLocation.kt"),
+        ("native-vpn/NoraThemeLocationPreview.kt", "java/com/v2ray/ang/ui/main/NoraThemeLocationPreview.kt"),
         ("native-vpn/NoraDynamicThemeAndroid.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeAndroid.kt"),
         ("native-vpn/NoraDynamicThemeVisuals.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeVisuals.kt"),
         ("native-vpn/NoraThemeManifestValidator.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestValidator.kt"),
@@ -451,7 +481,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt", "NoraThemeLocationPolicyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)

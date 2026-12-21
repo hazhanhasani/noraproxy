@@ -6,6 +6,13 @@ on:
       - 'design/nora-dynamic-themes/**'
       - 'services/theme-worker/**'
       - 'services/theme-weather/**'
+      - 'desktop/windows/**/WinRtThemeLocationQa.cs'
+      - 'desktop/windows/**/WindowsThemeForegroundLocation*.cs'
+      - 'native-vpn/NoraThemeLocation*.kt'
+      - 'native-vpn/NoraThemeDeviceLocation.kt'
+      - 'tests/test_nora_theme_location_preview.py'
+      - 'scripts/nora_themeqa*.py'
+      - 'tests/test_nora_themeqa.py'
       - '.github/workflows/nora-dynamic-themes.yml'
 
 permissions:
@@ -26,3 +33,20 @@ jobs:
         run: |
           node --test design/nora-dynamic-themes/*.test.mjs design/nora-dynamic-themes/calendar/*.test.mjs services/theme-worker/*.test.mjs services/theme-weather/*.test.mjs
           python3 -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'
+
+          python3 -m unittest discover -s tests -p 'test_nora_theme_location_preview.py'
+          python3 -m unittest discover -s tests -p 'test_nora_themeqa.py'
+
+  windows-location-qa:
+    if: github.event.pull_request.head.ref == 'feat/nora-dynamic-themes' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile the opt-in WinRT projection and test synthetic foreground permission
+        run: dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -p:NoraThemeLocationQa=true -- --dynamic-theme

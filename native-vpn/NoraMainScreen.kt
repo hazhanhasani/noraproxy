@@ -1282,7 +1282,12 @@ fun MainScreen(
                 }
             ) { inner ->
                 if (tab == NoraTab.Home) {
+                    val themeFix = rememberNoraThemeLocationPreview(
+                        canIntroduce = appVisible && !showReportConsent && !adShowing &&
+                            !showDiagnostics && !permissionPending
+                    )
                     NoraHomeContent(
+                        foregroundFix = themeFix,
                         modifier = Modifier.fillMaxSize().padding(inner).noraEntrance(tab),
                         visible = appVisible,
                         logo = originalLogo,
