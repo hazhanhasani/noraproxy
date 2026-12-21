@@ -107,6 +107,21 @@ class NoraDesignContractTest(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.home)
 
+    def test_beta_home_replaces_probe_with_one_banner_above_subscription(self):
+        self.assertIn("NoraReleasePolicy.isBetaBuild(com.v2ray.ang.BuildConfig.VERSION_NAME)", self.home)
+        route = self.home.index("NoraDirectionMark(muted, Modifier.size(16.dp))")
+        usage = self.home.index("if (usage != null")
+        self.assertRegex(self.home[route:usage], (
+            r"if \(betaBuild\) \{\s*NoraPromotionsStrip\(\)\s*\} "
+            r"else if \(nativeRow == null && connected && !phase.isBusy\) \{\s*NoraProbeCard\("
+        ))
+        self.assertIn("if (!betaBuild) NoraPromotionsStrip()", self.home[self.home.index("usageAlert?.let"):])
+        self.assertEqual(self.home.count("NoraPromotionsStrip()"), 2)
+        self.assertEqual(self.home.count("NoraProbeCard("), 1)
+        self.assertIn("IconButton(onClick = onOpenDiagnostics", self.home)
+        dialog = self.ui.split("private fun NoraDiagnosticsDialog(", 1)[1]
+        self.assertIn("NoraProbeCard(probe, probeEnabled, onProbe)", dialog)
+
     def test_swipe_is_directional_and_accessible(self):
         self.assertIn("detectHorizontalDragGestures(", self.ui)
         self.assertIn("dragPx - amount", self.ui)

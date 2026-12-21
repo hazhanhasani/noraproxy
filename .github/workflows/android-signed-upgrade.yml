@@ -66,7 +66,11 @@ jobs:
             publish_proof=true
           fi
           [[ "$run" =~ ^[0-9]+$ ]]
-          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          if [[ "$GITHUB_REF" == 'refs/heads/beta/android-0.3.5' ]]; then
+            [[ "$version" == '0.3.5-beta.1' && "$verify_pause" == true && "$publish_proof" == false ]]
+          else
+            [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          fi
           echo "Checking signed $version packages from run $run (publication proof: $publish_proof)"
           {
             echo "run=$run"
@@ -101,6 +105,11 @@ jobs:
           curl --retry 3 --fail --location --max-time 120 \
             "https://github.com/hazhanhasani/noraproxy/releases/download/$previous/NoraLite-${previous#v}-x86_64.apk" -o previous.apk
           printf '%s  previous.apk\n' "$sha" | sha256sum --check
+          if [[ "$GITHUB_REF" == 'refs/heads/beta/android-0.3.5' ]]; then
+            curl --retry 3 --fail --location --max-time 120 \
+              https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.4/NoraLite-0.3.4-x86_64.apk -o stable.apk
+            echo 'a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430  stable.apk' | sha256sum --check
+          fi
           if [[ "${{ steps.source.outputs.publish_proof }}" == true ]]; then
             curl --retry 3 --fail --location --max-time 120 \
               https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.2/NoraLite-0.3.2-x86_64.apk -o stable.apk
@@ -175,10 +184,14 @@ jobs:
           fi
           first=$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")
           # Seed archived records on 0.3.1, then test the actual public upgrade path.
-          if [[ "$PUBLISH_PROOF" == true ]]; then
+          if [[ "$PUBLISH_PROOF" == true || "$GITHUB_REF" == 'refs/heads/beta/android-0.3.5' ]]; then
             adb install --no-incremental -r stable.apk
             old=$(inspect_package)
-            test "$old" -eq 4000252
+            if [[ "$PUBLISH_PROOF" == true ]]; then
+              test "$old" -eq 4000252
+            else
+              test "$old" -eq 4000254
+            fi
             test "$first" = "$(grep -m1 'firstInstallTime=' "$RUNNER_TEMP/package")"
             launch_app
             python3 -u scripts/nora_signed_pause_ui.py verify

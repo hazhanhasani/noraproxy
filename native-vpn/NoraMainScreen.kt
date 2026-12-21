@@ -2511,7 +2511,11 @@ private fun NoraHomeContent(
                     NoraDirectionMark(muted, Modifier.size(16.dp))
                 }
             }
-            if (nativeRow == null && connected && !phase.isBusy) {
+            // Changing the update preference must not rearrange an installed stable build.
+            val betaBuild = remember { NoraReleasePolicy.isBetaBuild(com.v2ray.ang.BuildConfig.VERSION_NAME) }
+            if (betaBuild) {
+                NoraPromotionsStrip()
+            } else if (nativeRow == null && connected && !phase.isBusy) {
                 NoraProbeCard(probe, probeEnabled, onProbe, onOpenDiagnostics)
             }
             if (usage != null && (usage.total != null || usage.expiresAtSeconds != null)) {
@@ -2539,7 +2543,7 @@ private fun NoraHomeContent(
                 NoraActionRow(R.drawable.ic_about_24dp, alert.title, alert.message,
                     onOpenSubscription, alertColor, Modifier.clip(corner).background(alertColor.copy(alpha = .10f)))
             }
-            NoraPromotionsStrip()
+            if (!betaBuild) NoraPromotionsStrip()
         }
     }
 }

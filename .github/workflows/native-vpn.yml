@@ -271,6 +271,7 @@ jobs:
         # This is the ONLY step that generates BuildConfig and the
         # Tapsell manifest placeholder; pass IDs here, not to Gradle.
         env:
+          NORA_ANDROID_BETA: ${{ (github.head_ref || github.ref_name) == 'beta/android-0.3.5' }}
           NORA_TAPSELL_APP_ID: ${{ secrets.NORA_TAPSELL_APP_ID }}
           NORA_TAPSELL_INTERSTITIAL_ZONE_ID: ${{ secrets.NORA_TAPSELL_INTERSTITIAL_ZONE_ID }}
           NORA_REQUIRE_TAPSELL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
@@ -289,7 +290,7 @@ jobs:
           import re
           from pathlib import Path
           gradle = Path("upstream/V2rayNG/app/build.gradle.kts").read_text(encoding="utf-8")
-          version = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"', gradle, re.M)
+          version = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle, re.M)
           code = re.search(r'^\s*versionCode\s*=\s*(\d+)', gradle, re.M)
           assert version is not None and code is not None, "Gradle version information missing"
           assert 'applicationId = "app.noraproxy"' in gradle, "Unexpected Android package ID"
@@ -601,7 +602,7 @@ jobs:
       fail-fast: false
       matrix:
         check: [offline-upgrade, local-vpn-sessions]
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/beta/android-0.3.5')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
     timeout-minutes: 25

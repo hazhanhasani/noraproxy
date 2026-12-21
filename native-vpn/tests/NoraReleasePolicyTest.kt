@@ -4,6 +4,27 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraReleasePolicyTest {
+    @Test fun betaHomeFollowsTheInstalledBuild() {
+        assertTrue(NoraReleasePolicy.isBetaBuild("0.3.5-beta.1"))
+        assertTrue(NoraReleasePolicy.isBetaBuild("0.3.5-beta.10-dev"))
+        for (version in listOf("0.3.4", "0.3.5-dev", "0.3.5-beta", "0.3.5-beta.0", "0.3.5-beta.01")) {
+            assertFalse(NoraReleasePolicy.isBetaBuild(version))
+        }
+    }
+
+    @Test fun betaNotesFollowUpgradeOrderAndRemainSearchable() {
+        val beta = "0.3.5-beta.1"
+        val history = listOf("0.3.4", beta, "0.3.5")
+        assertTrue(NoraReleasePolicy.shouldShow("0.3.4", beta, 100, 120))
+        assertFalse(NoraReleasePolicy.shouldShow(beta, beta, 100, 120))
+        assertTrue(NoraReleasePolicy.shouldShow(beta, "0.3.5", 100, 120))
+        assertEquals(listOf(beta), NoraReleasePolicy.changes(history, "0.3.4", beta))
+        assertEquals(listOf(beta), NoraReleasePolicy.changes(history, null, "$beta-dev"))
+        assertEquals(listOf("0.3.5"), NoraReleasePolicy.changes(history, beta, "0.3.5"))
+        assertTrue(NoraReleasePolicy.matches(beta, beta, "v$beta"))
+        assertFalse(NoraReleasePolicy.matches(beta, beta, "0.3.5"))
+    }
+
     @Test fun firstUpgradeAndAcknowledgement() {
         assertFalse(NoraReleasePolicy.shouldShow(null, "0.2.44", 100, 100))
         assertTrue(NoraReleasePolicy.shouldShow(null, "0.2.44", 100, 110))

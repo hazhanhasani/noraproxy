@@ -3,7 +3,6 @@ package com.v2ray.ang.ui.main
 /** Independent of Android so release selection and the upgrade boundary are testable. */
 internal object NoraReleasePolicy {
     private val supported = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-    private val versionPattern = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})(-dev)?$""")
 
     data class ReleaseTag(val tag: String, val prerelease: Boolean, val draft: Boolean = false)
 
@@ -34,11 +33,11 @@ internal object NoraReleasePolicy {
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    private fun order(version: String): Long? {
-        val fields = versionPattern.matchEntire(version)?.groupValues ?: return null
-        return (fields[1].toLong() * 1_000_000 + fields[2].toLong() * 1_000 +
-            fields[3].toLong()) * 2 + if (fields[4].isEmpty()) 1L else 0L
-    }
+    // Debug builds append "-dev" to the release version, including beta.N.
+    fun isBetaBuild(version: String): Boolean = order(version)?.beta == true
+
+    private fun order(version: String): UpdateVersion? =
+        updateVersion(version) ?: updateVersion(version.removeSuffix("-dev"))?.takeIf { it.beta }
 
     fun shouldShow(previous: String?, current: String, firstInstall: Long, lastUpdate: Long): Boolean {
         val target = order(current) ?: return false
@@ -50,7 +49,7 @@ internal object NoraReleasePolicy {
     fun changes(versions: List<String>, previous: String?, current: String): List<String> {
         val target = current.removeSuffix("-dev")
         val end = order(target) ?: return emptyList()
-        val seen = previous?.let(::order) ?: (end - 1)
+        val seen = previous?.let(::order) ?: return versions.filter { it == target }
         return versions.filter { version -> order(version)?.let { it > seen && it <= end } == true }
             .sortedByDescending { order(it) }
     }
@@ -70,7 +69,7 @@ internal object NoraReleasePolicy {
 
     fun matches(version: String, key: String, query: String): Boolean {
         val target = query.removePrefix("v")
-        return if (versionPattern.matches(target)) version == target else query in key
+        return if (order(target) != null) version == target else query in key
     }
 
     // These are the only native layouts the release packager produces. Never silently

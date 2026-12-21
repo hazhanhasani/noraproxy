@@ -281,6 +281,9 @@ def bundle_release_notes(source, destination, version):
         match = re.fullmatch(r"v(\d{1,3}\.\d{1,3}\.\d{1,3})\.fa\.txt", path.name)
         if match:
             notes[match[1]] = path.read_text(encoding="utf-8").strip()
+        elif path.name == f"v{version}.fa.txt":
+            # Keep beta-only changes out of the stable release history.
+            notes[version] = path.read_text(encoding="utf-8").strip()
     if not notes.get(version):
         raise SystemExit("Missing Persian release notes for " + version)
     destination.parent.mkdir(exist_ok=True, parents=True)
@@ -502,10 +505,12 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 253')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.4"')
-    bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
-                         re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
+    # Play release adds one to this base. Reserve 4000255 for the signed beta.
+    beta = os.getenv("NORA_ANDROID_BETA") == "true"
+    version, base_code = ("0.3.5-beta.1", 254) if beta else ("0.3.4", 253)
+    replace(gradle, 'versionCode = 766', f'versionCode = {base_code}')
+    replace(gradle, 'versionName = "2.4.6"', f'versionName = "{version}"')
+    bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json", version)
     # Keep debug installs below release installs on both upstream Gradle DSLs.
     legacy_version_code_anchor = '(1000000 * versionCodes[abi]!!).plus(variant.versionCode)'
     if legacy_version_code_anchor in gradle.read_text(encoding="utf-8"):
