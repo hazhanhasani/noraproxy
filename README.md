@@ -7,7 +7,7 @@
 
 <a href="https://github.com/hazhanhasani/noraproxy/releases/latest"><img src="assets/readme/download-android.svg" alt="آخرین نسخهٔ رسمی اندروید" width="174" height="48"></a>
 &nbsp;
-<a href="https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.4/NoraProxy-Xray-Setup-0.2.4-win-x64.exe"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۴ برای x64" width="174" height="48"></a>
+<a href="https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.5"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۵ برای x64" width="174" height="48"></a>
 
 [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [نسخه‌های منتشرشده](https://github.com/hazhanhasani/noraproxy/releases) · [گزارش مشکل](https://github.com/hazhanhasani/noraproxy/issues/new)
 
@@ -18,8 +18,8 @@
 ## دانلود
 
 - **اندروید · آخرین نسخهٔ رسمی** | برای اندروید ۷ به بالا. اگر نمی‌دونی کدوم فایل مناسب گوشیته، از صفحهٔ انتشار، بستهٔ جامع رو بگیر. [بسته‌های کم‌حجم‌تر](https://hazhanhasani.github.io/noraproxy/#download) · [یادداشت نسخه و فایل SHA‑256](https://github.com/hazhanhasani/noraproxy/releases/latest)
-- **ویندوز · پیش‌نمایش ۰٫۲٫۴** | برای ویندوز ۱۰ و ۱۱ (x64). نصاب یکپارچه شامل Xray، اتصال SSH و گزینهٔ آزمایشی WireGuard داخلی است. می‌توانید هنگام اتصال، سرور Xray را عوض کنید. **نصاب امضای ناشر ندارد** و به دسترسی مدیر نیاز دارد. قبل از نصب، نسخهٔ ترکیبی قبلی را حذف کنید. [راهنمای ویندوز](docs/WINDOWS.md) · [یادداشت‌های نسخه](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.4) · [بررسی فایل (SHA‑256)](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.4/NoraProxy-Xray-Setup-0.2.4-win-x64.exe.sha256)
-- **ارتقا از ویندوز ۰٫۲٫۱** | در تنظیمات برنامه «بررسی به‌روزرسانی» را بزنید یا [نصاب مخصوص ارتقا](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.4/NoraProxy-Setup-0.2.4-win-x64.exe) و [هش آن](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.4/NoraProxy-Setup-0.2.4-win-x64.exe.sha256) را بگیرید. برای استفاده از Xray و SSH هنگام نصب، درخواست نصب موتور را با **Yes** تأیید کنید. این پیش‌نمایش امضای ناشر ندارد. فقط یکی از دو نصاب را اجرا کنید.
+- **ویندوز · پیش‌نمایش ۰٫۲٫۵** | برای ویندوز ۱۰ و ۱۱ (x64). در [صفحهٔ انتشار](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.5) فقط یکی از دو نصاب را بگیرید: بستهٔ یکپارچه با Xray (نیازمند دسترسی مدیر) یا نصاب دسکتاپ. هر دو بدون امضای ناشرند؛ پیش از اجرا، SHA‑256 فایل را با فایل هم‌نام در همان صفحه مقایسه کنید.
+- **ارتقا از ویندوز ۰٫۲٫۴** | اتصال را قطع کنید، نورا را ببندید و نصاب هم‌نوع نسخهٔ نصب‌شده را اجرا کنید. نسخهٔ قبلی را حذف نکنید. حفظ پروفایل‌ها، اشتراک‌ها و تنظیم‌ها برای هر دو نوع نصب در آزمون ارتقا تأیید شده است. این آزمون، ارتقا از نسخه‌های قدیمی‌تر یا موتور جداگانه را پوشش نمی‌دهد. [راهنمای ویندوز](docs/WINDOWS.md)
 
 خود برنامه رایگان و متن‌بازه. لینک اشتراک یا تنظیمات اتصال رو باید از ارائه‌دهندهٔ خودت بگیری.
 
