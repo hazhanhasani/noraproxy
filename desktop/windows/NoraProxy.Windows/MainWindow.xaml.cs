@@ -37,12 +37,14 @@ public partial class MainWindow : Window
         RefreshReportCenter();
         Closing += OnTunnelClosing;
         CurrentWinVersion.Text = "نسخه نصب‌شده: " + WindowsUpdateService.CurrentVersion;
-        RefreshSettingsUpdateSummary();
+        SetUpdateBusy(false);
+        if (!WindowsUpdateService.PreviewUpdatesEnabled)
+            UpdateStatus.Text = "به‌روزرسانی درون‌برنامه‌ای نسخهٔ پایدار هنوز فعال نیست.";
         ShowPage(HomePage);
         Loaded += (_, _) =>
         {
             AnimateHome(TunnelState.Text, force: true);
-            if (_automaticUpdatesStarted) return;
+            if (_automaticUpdatesStarted || !WindowsUpdateService.PreviewUpdatesEnabled) return;
             _automaticUpdatesStarted = true;
             _ = RunAutomaticUpdatesAsync(_updateCancellation.Token);
         };
@@ -237,7 +239,8 @@ public partial class MainWindow : Window
     }
 
     private void RefreshSettingsUpdateSummary() =>
-        SettingsUpdateSummary.Text = _verifiedInstaller is not null ? "آمادهٔ نصب" :
+        SettingsUpdateSummary.Text = !WindowsUpdateService.PreviewUpdatesEnabled ? "به‌روزرسانی نسخهٔ پایدار غیرفعال است" :
+            _verifiedInstaller is not null ? "آمادهٔ نصب" :
             _availableUpdate is not null ? "نسخهٔ جدید موجود است" : "نسخهٔ " + WindowsUpdateService.CurrentVersion;
 
     private void OpenImport_Click(object sender, RoutedEventArgs e) => OpenImportDialog();
@@ -356,10 +359,11 @@ public partial class MainWindow : Window
     {
         _updateBusy = busy;
         RefreshSettingsUpdateSummary();
-        CheckUpdateButton.IsEnabled = !busy;
-        DownloadUpdateButton.IsEnabled = !busy && _availableUpdate is not null
+        var enabled = WindowsUpdateService.PreviewUpdatesEnabled && !busy;
+        CheckUpdateButton.IsEnabled = enabled;
+        DownloadUpdateButton.IsEnabled = enabled && _availableUpdate is not null
             && _verifiedInstaller is null;
-        InstallUpdateButton.IsEnabled = !busy && _availableUpdate is not null
+        InstallUpdateButton.IsEnabled = enabled && _availableUpdate is not null
             && _verifiedInstaller is not null;
     }
 
@@ -380,7 +384,7 @@ public partial class MainWindow : Window
 
     private async Task CheckAndDownloadAsync(CancellationToken ct, bool automatic = false)
     {
-        if (_updateBusy || ct.IsCancellationRequested) return;
+        if (!WindowsUpdateService.PreviewUpdatesEnabled || _updateBusy || ct.IsCancellationRequested) return;
         UpdateStatus.Text = "در حال بررسی آخرین نسخه رسمی ویندوز…";
         UpdateProgress.Visibility = Visibility.Collapsed;
         SetUpdateBusy(true);
@@ -420,7 +424,7 @@ public partial class MainWindow : Window
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateBusy || _availableUpdate is not { } selected || _verifiedInstaller is not null) return;
+        if (!WindowsUpdateService.PreviewUpdatesEnabled || _updateBusy || _availableUpdate is not { } selected || _verifiedInstaller is not null) return;
         var ct = _updateCancellation.Token;
         SetUpdateBusy(true);
         try { await DownloadUpdateAsync(selected, ct); }
@@ -455,7 +459,8 @@ public partial class MainWindow : Window
 
     private void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateBusy || _availableUpdate is null || _verifiedInstaller is null || !CanChangeProfile()) return;
+        if (!WindowsUpdateService.PreviewUpdatesEnabled || _updateBusy || _availableUpdate is null ||
+            _verifiedInstaller is null || !CanChangeProfile()) return;
         var answer = MessageBox.Show(this,
             "نسخه جدید NoraProxy Windows Preview " + _availableUpdate.Version +
             " نصب شود؟\n\nفایل با SHA-256 منتشرشده در GitHub تطبیق داده شده، " +

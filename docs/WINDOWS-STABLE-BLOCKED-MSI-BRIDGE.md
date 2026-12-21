@@ -1,0 +1,7 @@
+# Blocked Windows Stable MSI: naming and preflight bridge
+
+The inspection job builds real WPF and broker payload into a WiX MSI, rereads its LaunchCondition, MSI version and upgrade code, and independently compares extracted cabinet hashes against the payload manifest. It never uses the public filename for the blocked MSI. The local stable-build-inspection.json report records inspected checksums and the future names compatible with the main app catalog, site and PR #171. Its three release booleans are false by construction. The blocked MSI must not be renamed, signed or uploaded as a release candidate.
+
+The version in this historical draft need not exceed Preview 0.2.5. Do not feed this inspection MSI to the migration preflight as if it were the future Stable package. Instead first rebase/review this draft, choose a newer MSI-compatible ProductVersion, and have a distinct, approved build produce a real publicly trusted, timestamped MSI under NoraProxy-Setup-<version>-win-x64.msi and tag windows-v<version>. Use the exact bytes of both official Preview 0.2.5 predecessor installers pinned in #171, and the same exact signed MSI for acceptance and publication. Check in-place migration of valid Preview owners, separate install identities, same-user readable DPAPI profile preservation, rollback, cleanup and legitimate launch. Establish the signer independently; neither the checksum report nor the synthetic rollback fixture is publisher or migration proof.
+
+This change does not add a publication workflow, change any guard, or configure a signer.

@@ -109,6 +109,8 @@ $manifestPath = Join-Path $base 'stable-payload.json'
     Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
+dotnet run --project desktop/windows/NoraProxy.Windows.Tests/NoraProxy.Windows.Tests.csproj -c Release -p:NoraWindowsInstallChannel=Stable -- --stable-updater-smoke
+
 dotnet tool install wix --version 5.0.2 --tool-path $tools
 $wxs = Join-Path $base 'NoraStableDryRun.wxs'
 $ns = [Xml.Linq.XNamespace]'http://wixtoolset.org/schemas/v4/wxs'
@@ -214,6 +216,15 @@ public static class NoraCandidateMsiReader
 '@
 function Read-Cell([string]$Sql) { return [NoraCandidateMsiReader]::Read($msi, $Sql) }
 if ((Read-Cell 'SELECT `Condition` FROM `LaunchCondition` WHERE `Condition`=''0''') -cne '0') { throw 'Dry-run launch refusal absent.' }
+$msiVersion = Read-Cell 'SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion'''
+if ($msiVersion -cne $version.ToString() -or $msiVersion -cne [string]$manifest.ProductVersion) {
+    throw 'Stable MSI ProductVersion differs from the app and payload manifest.'
+}
+$canonicalStableAssetName = "NoraProxy-Setup-$msiVersion-win-x64.msi"
+if ([IO.Path]::GetFileName($msi) -ceq $canonicalStableAssetName) {
+    throw 'An inspection MSI must not be written under a public Stable name.'
+}
+
 if ((Read-Cell 'SELECT `Value` FROM `Property` WHERE `Property`=''UpgradeCode''').Trim('{}') -ine $manifest.UpgradeCode) {
     throw 'Stable package upgrade identity mismatch.'
 }
@@ -267,3 +278,20 @@ if ($ExercisePackagedOpenVpn) {
     }
 }
 if (Test-Path -LiteralPath $stableRoot) { throw 'Stable OpenVPN fixture did not clean its owned path.' }
+# Local proof only. Canonical names describe future signed artifacts; the blocked
+# MSI keeps its distinct filename and must not be promoted, renamed, or uploaded.
+[ordered]@{
+    kind = 'nora-windows-stable-build-inspection'
+    sourceCommit = $env:GITHUB_SHA
+    productVersion = $msiVersion
+    publicStableTagConvention = "windows-v$msiVersion"
+    publicStableAssetNameConvention = $canonicalStableAssetName
+    inspectionFileName = [IO.Path]::GetFileName($msi)
+    inspectionSha256 = Get-Sha $msi
+    payloadManifestSha256 = Get-Sha $manifestPath
+    packageLaunchBlocked = $true
+    publisherVerified = $false
+    installOrMigrationTested = $false
+    publicationAuthorized = $false
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $base 'stable-build-inspection.json') -Encoding utf8NoBOM
+
