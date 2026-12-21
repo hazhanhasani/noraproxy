@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 
 from nora_signed_current_upgrade import FULL, native_abis, package_state, require, sha, signer
 from nora_signed_pause_ui import settings_ready
@@ -12,6 +13,7 @@ from nora_ui_smoke import APP, SERIAL, adb, find, launch, reveal_setting, screen
 
 STABLE, BETA = "0.3.4", "0.3.5-beta.1"
 DIGESTS = {
+    "NoraLite-0.3.5-beta.1-x86_64.apk": "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12",
     "NoraLite-0.3.5-beta.1-arm64-v8a.apk": "c26bb03e5771c82d99a86ccf0748fb3d986a790e7ca38a6c281d50bc5ad0fae8",
     "NoraProxy-0.3.5-beta.1.apk": "7ac570c5518847d4c15943e181bcb278706dca0fe931ceaff7357d05042ecdfd",
     "NoraLite-0.3.4-arm64-v8a.apk": "8117e968f4bee039402278bd12d1e151c2a97c18fe468725aad0c39db2e99708",
@@ -20,20 +22,29 @@ DIGESTS = {
 ROOT = "https://github.com/hazhanhasani/noraproxy/releases/download/"
 
 
-def name(version, lite=False):
-    return f"NoraLite-{version}-arm64-v8a.apk" if lite else f"NoraProxy-{version}.apk"
+def name(version, lite=None):
+    return f"NoraLite-{version}-{lite}.apk" if lite else f"NoraProxy-{version}.apk"
 
 
 def verify():
     sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0"
     for version, code in ((STABLE, 4000254), (BETA, 4000255)):
-        for lite in (False, True):
+        arches = [None, "arm64-v8a"]
+        if version == BETA:
+            arches.append("x86_64")
+        for lite in arches:
             apk = Path(name(version, lite))
             subprocess.run(["curl", "--retry", "3", "--fail", "--silent", "--show-error",
                             "--location", "--proto", "=https", "--proto-redir", "=https",
                             "--max-time", "180", ROOT + f"v{version}/{apk}", "-o", str(apk)], check=True)
             require(sha(apk) == DIGESTS[apk.name], "Wrong public APK digest")
-            require(native_abis(apk) == ({"arm64-v8a"} if lite else FULL), "Unexpected ABI layout")
+            require(native_abis(apk) == ({lite} if lite else FULL), "Unexpected ABI layout")
+            if lite:
+                with ZipFile(name(version)) as universal, ZipFile(apk) as single:
+                    members = [x for x in universal.namelist() if x.startswith(f"lib/{lite}/") or
+                               x.endswith(".dex") or x in ("AndroidManifest.xml", "resources.arsc")]
+                    require(all(universal.read(x) == single.read(x) for x in members),
+                            "Lite package differs from the corresponding Full contents")
             signer(sdk / "apksigner", apk)
             subprocess.run([sdk / "apksigner", "verify", "--min-sdk-version", "33",
                             "--max-sdk-version", "33", apk], check=True)
@@ -44,7 +55,7 @@ def verify():
             print(apk, "public digest, ABI, certificate, Android 13 signature and version verified")
 
 
-def install(version, lite=False):
+def install(version, lite=None):
     apk = name(version, lite)
     require(sha(Path(apk)) == DIGESTS[apk], "Unexpected local file")
     result = subprocess.run(["adb", "-s", SERIAL, "install", "--no-incremental", "-r", apk],
@@ -54,7 +65,7 @@ def install(version, lite=False):
         raise AssertionError(code[0] if code else "Android rejected installation")
 
 
-def check_upgrade(first, lite=False):
+def check_upgrade(first, lite=None):
     v, code, new_first = package_state()
     require((v, code, new_first) == (BETA, 4000255, first), "In-place upgrade failed")
     path = adb("shell", "pm", "path", APP).removeprefix("package:")
@@ -65,7 +76,7 @@ def check_upgrade(first, lite=False):
     require(adb("shell", "pidof", APP), "Beta did not start")
 
 
-def stable(lite=False):
+def stable(lite=None):
     if "package:" + APP in adb("shell", "pm", "list", "packages", APP).splitlines():
         # Only reset the throwaway emulator between isolated cases.
         require(adb("uninstall", APP) == "Success", "Fixture reset failed")
@@ -76,11 +87,11 @@ def stable(lite=False):
     return first
 
 
-def direct(lite=False):
-    first = stable(lite)
+def direct(lite=None, previous_lite=None):
+    first = stable(previous_lite)
     install(BETA, lite)
     check_upgrade(first, lite)
-    print("Verified in-place installation and startup of", name(BETA, lite))
+    print("Verified in-place upgrade", name(STABLE, previous_lite), "to", name(BETA, lite))
 
 
 def tap(bounds):
@@ -90,11 +101,17 @@ def tap(bounds):
 
 
 def confirm(first, from_downloads=False):
+    last_view = None
     for _ in range(11):
         if package_state()[0] == BETA:
             check_upgrade(first)
             return
         tree = screen_tree()
+        view = [(n.get("package"), n.get("text", "")[:85]) for n in tree.iter("node")
+                if n.get("package", "").endswith(".packageinstaller") and n.get("text")]
+        if view != last_view:
+            print("Installer dialog", view)
+            last_view = view
         for node in tree.iter("node"):
             if (node.get("package") not in ("com.google.android.packageinstaller", "com.android.packageinstaller")
                     or node.get("resource-id") != "android:id/button1" or node.get("enabled") != "true"):
@@ -108,7 +125,7 @@ def confirm(first, from_downloads=False):
                 from_downloads = False
                 tap(node.get("bounds"))
                 break
-            if action in ("install", "update") and "NoraProxy" in labels:
+            if action in ("install", "update") and any("NoraProxy" in s for s in labels):
                 tap(node.get("bounds"))
                 break
         time.sleep(1)
@@ -175,9 +192,9 @@ def test():
     abis = adb("shell", "getprop", "ro.product.cpu.abilist").split(",")
     print("AVD supported ABIs", abis)
     direct()
-    cases = [downloads, updater]
+    cases = [downloads, updater, lambda: direct("x86_64")]
     if "arm64-v8a" in abis:
-        cases.append(lambda: direct(True))
+        cases.extend([lambda: direct("arm64-v8a"), lambda: direct("arm64-v8a", "arm64-v8a")])
     failures = []
     for case in cases:
         adb("logcat", "-c")
@@ -198,7 +215,12 @@ def test():
                         print("Update status", label.split("https://")[0][:100])
             except Exception:
                 print("Unable to capture system UI")
-            print("Installer codes", sorted(set(re.findall(r"INSTALL_[A-Z_]+", adb("logcat", "-d")))))
+            logs = adb("logcat", "-d")
+            print("Installer codes", sorted(set(re.findall(r"INSTALL_(?:PARSE_)?FAILED_[A-Z_]+", logs))))
+            if case == downloads:
+                for line in logs.splitlines():
+                    if re.search(r" (?:[WE] (?:PackageInstaller|PackageManager|InstallStaging|InstallInstalling|InstallFailed)\w*\s*:|E AndroidRuntime: (?:FATAL|java\.))", line):
+                        print("Installer log", line.split("https://")[0][:190])
             failures.append(case.__name__)
     require(not failures, "Checks needing review: " + ", ".join(failures))
 
