@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 import time
 
 from nora_ui_smoke import APP, adb, launch, reveal_setting, screen_tree
@@ -93,12 +92,19 @@ def span_hash(path):
 
 
 def installed_digest():
-    path, = adb("shell", "pm", "path", APP).splitlines()
-    assert path.startswith("package:") and path.endswith("/base.apk"), "unexpected_installed_app_path"
-    with tempfile.TemporaryDirectory() as work:
-        apk = Path(work) / "base.apk"
-        adb("pull", path.removeprefix("package:"), str(apk))
-        return span_hash(apk)
+    paths = adb("shell", "pm", "path", APP).splitlines()
+    assert len(paths) == 1, "unexpected_installed_app_path_count"
+    path = paths[0].removeprefix("package:")
+    assert paths[0].startswith("package:") and re.fullmatch(
+        r"/data/app/[A-Za-z0-9._~=/-]+/base\.apk", path
+    ), "unexpected_installed_app_path"
+    # Hash the actual installed bytes on Android; a 45 MB ADB copy adds
+    # an unnecessary failure mode to either side of the installation.
+    checksum = adb("exec-out", "sha256sum", path).split()
+    assert len(checksum) == 2 and checksum[1] == path and re.fullmatch(
+        r"[0-9a-f]{64}", checksum[0]
+    ), "installed_app_digest_unavailable"
+    return checksum[0]
 
 
 def safe_installer_diagnostic():

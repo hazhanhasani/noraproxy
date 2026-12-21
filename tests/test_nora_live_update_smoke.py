@@ -51,3 +51,14 @@ class PackageIdentityTest(unittest.TestCase):
         tree = ET.fromstring('''<hierarchy><node package="app.noraproxy" content-desc="تنظیمات, برگه ۴ از ۴"/></hierarchy>''')
         self.assertIsNotNone(smoke.settings_target(tree))
         self.assertEqual(smoke.startup_landmarks(tree), "app_visible,settings_label")
+
+    def test_digest_hashes_only_the_real_single_android_base_apk(self):
+        path = "/data/app/~~abc==/app.noraproxy-QrQR2-456==/base.apk"
+        digest = "a" * 64
+        with patch.object(smoke, "adb", side_effect=[f"package:{path}", f"{digest}  {path}"]) as adb:
+            self.assertEqual(smoke.installed_digest(), digest)
+            self.assertEqual(adb.call_args.args, ("exec-out", "sha256sum", path))
+        for failure in ("package:/system/base.apk", f"package:{path}\npackage:/data/app/split.apk"):
+            with patch.object(smoke, "adb", return_value=failure):
+                with self.assertRaisesRegex(AssertionError, "^unexpected_installed_app_path"):
+                    smoke.installed_digest()
