@@ -15,7 +15,7 @@ BASELINE = "a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430"
 EXPECTED = "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12"
 INSTALLERS = {"com.android.packageinstaller", "com.google.android.packageinstaller",
               "com.android.permissioncontroller", "com.google.android.permissioncontroller"}
-DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789.")
 ERRORS = {
     "هش فایل یکسان نیست": "download_checksum",
     "حجم APK با اطلاعات به‌روزرسانی یکسان نیست": "download_size",
