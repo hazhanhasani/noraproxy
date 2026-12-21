@@ -62,3 +62,14 @@ class PackageIdentityTest(unittest.TestCase):
             with patch.object(smoke, "adb", return_value=failure):
                 with self.assertRaisesRegex(AssertionError, "^unexpected_installed_app_path"):
                     smoke.installed_digest()
+
+    def test_signed_app_can_expose_toggle_as_a_merged_row_without_checked_semantics(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy>
+          <node package="app.noraproxy" enabled="true" clickable="true" bounds="[10,40][210,110]"
+                content-desc="دریافت نسخههای آزمایشی (بتا), توضیح"/>
+        </hierarchy>''')
+        self.assertIsNotNone(smoke.beta_switch_ui(tree))
+        self.assertFalse(smoke.exact_beta_offer(tree))
+        tree.find("node").set("text", "نسخهٔ آزمایشی نورا منتشر شد: ۰٫۳٫۵-beta٫۱")
+        self.assertTrue(smoke.exact_beta_offer(tree))

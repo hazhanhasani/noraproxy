@@ -6,7 +6,7 @@ import re
 import sys
 import time
 
-from nora_ui_smoke import APP, adb, launch, reveal_setting, screen_tree
+from nora_ui_smoke import APP, adb, find, launch, reveal_setting, screen_tree
 
 OLD = "0.3.4"
 NEW = "0.3.5-beta.1"
@@ -164,6 +164,33 @@ def startup_landmarks(root):
     ) if present) or "none"
 
 
+def beta_switch_ui(root):
+    title = "دریافت نسخه‌های آزمایشی (بتا)"
+
+    def normalize(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    matches = []
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") != "true":
+            continue
+        if not any(normalize(title) in normalize(node.get(key, ""))
+                   for key in ("text", "content-desc")):
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            matches.append(((node.get("checkable") == "true",
+                             node.get("clickable") == "true",
+                             (rect[2] - rect[0]) * (rect[3] - rect[1])), node))
+    return max(matches, default=(None, None), key=lambda pair: pair[0])[1]
+
+
+def exact_beta_offer(tree):
+    return any(NEW in n.get("text", "").translate(DIGITS)
+               and "آزمایشی" in n.get("text", "")
+               for n in tree.iter("node") if n.get("package") == APP)
+
+
 def go_to_settings():
     deadline = time.monotonic() + 85
     seen = set()
@@ -202,26 +229,17 @@ def main(path):
     launch()
     go_to_settings()
     reveal_setting("به‌روزرسانی برنامه")
-    title = "دریافت نسخه‌های آزمایشی (بتا)"
-    def switch(tree):
-        titled = nodes_matching(tree, {APP}, {title})
-        for node in titled:
-            if node.get("checkable") == "true":
-                return node
-        # Compose may put content-description on the row and checked semantics on a child.
-        for node in titled:
-            for child in node.iter("node"):
-                if child.get("checkable") == "true":
-                    return child
-        return None
-    opt = until("opt_in_switch", switch)
-    assert opt.get("checked") == "false", "beta_on_by_default"
+    find("نسخه و به‌روزرسانی")
+    print("Updater page opened; checking visible opt-in and exact release.", flush=True)
+    opt = until("opt_in_switch", beta_switch_ui)
+    if opt.get("checkable") == "true":
+        assert opt.get("checked") == "false", "beta_on_by_default"
+    assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
     tap(opt)
-    until("opt_in_persisted", lambda tree: (s := switch(tree)) is not None and s.get("checked") == "true")
-    until("exact_public_beta_not_currently_offered", lambda tree: any(
-        NEW in n.get("text", "").translate(DIGITS)
-        and "آزمایشی" in n.get("text", "")
-        for n in tree.iter("node") if n.get("package") == APP), 120)
+    # Signed release preferences are intentionally not readable via run-as.
+    # Observable proof is the exact prerelease appearing only after the tap.
+    until("exact_public_beta_not_currently_offered", exact_beta_offer, 120)
+    print("Explicit opt-in displayed the exact public Beta.", flush=True)
     tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
     tap(app_control("نصب به‌روزرسانی", "download_or_validation", 260))
     choice = until("installer_or_source_settings", lambda root: (
