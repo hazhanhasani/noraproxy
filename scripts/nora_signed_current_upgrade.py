@@ -41,14 +41,15 @@ def native_abis(path):
 
 
 def signer_digest(lines):
-    # apksigner may identify certificates by SDK range instead of signer index.
+    # Build Tools 37 reports "V2 Signer:" for the public 0.3.3 release.
     # Require exactly one verified signer and the fixed NoraProxy certificate.
     counts = [line.strip() for line in lines.splitlines() if line.strip().startswith("Number of signers:")]
     require(counts == ["Number of signers: 1"], "Expected one verified APK signer")
     marker = "certificate SHA-256 digest:"
     certs = [line.strip() for line in lines.splitlines() if marker in line]
-    labels = [line.partition(marker)[0].strip()[:80] for line in certs]
-    require(len(certs) == 1 and certs[0].startswith("Signer "),
+    labels = [line.partition(marker)[0].strip() for line in certs]
+    label = r"(?:V[1234](?:\.1)? )?Signer(?: #1| \(minSdkVersion=\d+, maxSdkVersion=\d+\))?:?"
+    require(len(labels) == 1 and re.fullmatch(label, labels[0]),
             f"Expected one APK signer certificate digest, found labels {labels!r}")
     raw = certs[0].partition(marker)[2].strip().lower()
     require(re.fullmatch(r"[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2}", raw),

@@ -83,11 +83,12 @@ class SignedUpgradeCertificateTest(unittest.TestCase):
         count = "Number of signers: 1\n"
         modern = "Signer (minSdkVersion=28, maxSdkVersion=35) certificate SHA-256 digest: " + separated
         old = "Signer #1 certificate SHA-256 digest: " + digest
-        for line in (modern, old):
+        public = "V2 Signer: certificate SHA-256 digest: " + digest
+        for line in (public, modern, old):
             self.assertEqual(self.module.signer_digest(count + line), digest)
         for invalid in ("", count, old, "Number of signers: 2\n" + old,
                         count + old + "\n" + modern, count + old[:-1], count + old[:-1] + "b",
-                        count + old.replace("certificate", "public key"),
+                        count + old.replace("certificate", "public key"), count + public + "\n" + old,
                         count + old.replace("Signer #1", "Source Stamp Signer")):
             with self.assertRaises(AssertionError):
                 self.module.signer_digest(invalid)
