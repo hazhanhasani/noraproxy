@@ -2,16 +2,17 @@
 
 This component publishes bounded scene rules for the installed native renderer.
 A release is inert data; there are no external asset URLs, user location records,
-custom code, or runtime scripts in a manifest. Uploading graphics, comparing
-real Android and Windows screenshots, and weather simulation are not provided
-by this increment. The dashboard's simulator shows the matching draft scene
+custom code, or runtime scripts in a manifest. The owner can stage and explicitly publish static PNGs. The v1 manifest and
+native clients still do not reference those uploads. Comparing real Android
+and Windows screenshots and weather simulation are not supported by this
+increment. The dashboard's simulator shows the matching draft scene
 and a static palette sample, not a render of either app.
 
 ## Local validation
 
 From this directory, use Node.js 24 or later:
 
-    node --test worker.test.mjs
+    node --test worker.test.mjs assets.test.mjs
 
 The tests use real in-memory SQLite with a D1-shaped adapter and Web Crypto
 with a key generated only for the test. They do not access Cloudflare or verify
@@ -30,7 +31,7 @@ and [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron
 documentation. Set a current compatibility date and a `*/5 * * * *` (UTC)
 Cron Trigger. Confirm the existing account plan before adding resources.
 
-Bind an explicit D1 database as `THEME_DB` and apply `schema.sql`. Do not
+Bind an explicit D1 database as `THEME_DB` and apply `schema.sql` and additive migration `assets.sql`. Do not
 reuse application/VPN or report databases. Configure the exact Access
 application audience as `ADMIN_AUD` and authenticated owner's email as
 `OWNER_EMAIL`; do not collect extra group or device information. The Worker
@@ -102,3 +103,35 @@ code paths are preinstalled scenes. The manifest contains aggregated
 audience filters defined by the owner, not a record of where any user was.
 Public requests never select a scene on the server. The public route does
 not accept geographic parameters, and there is no telemetry route.
+
+## Static asset library
+
+The Access-protected `/admin/assets` page stages, previews and explicitly
+publishes immutable PNGs. It does not import URLs, SVG, JPEG, animation, or
+metadata. To upload, export a non-interlaced PNG in 8-bit RGB/RGBA with no
+metadata (allowed chunks: IHDR, IDAT, IEND); at most 256 KiB and at most
+1024×1024 pixels. The Worker checks signature, dimensions, PNG chunk CRCs,
+decoded byte count/filter rows, and content digest. The digest is standard
+SHA-256 over the original verified bytes, chosen by the Worker. The 48-image
+cap limits raw graphic storage to 12 MiB; no image is silently evicted. Use
+only purpose-made graphics intended for public distribution, not photos that
+could identify a user or reveal private information.
+
+New image bytes are private and never readable through the public API until
+the owner explicitly publishes them. Publication makes the exact content
+available at `GET /v1/themes/assets/<sha256>.png` with an immutable cache
+policy. There is no replace or delete operation in this increment: publishing
+is not reversible, and removed links would not revoke bytes already cached.
+Versioned rules can be rolled back without losing the immutable graphic. The
+v1 rule manifest does not yet include images; to reference them, a future
+manifest schema must carry an allowlisted format, dimensions, byte length
+and digest, and clients must verify them and keep the previous verified
+scene until all referenced assets are available.
+
+The [D1 Limits](https://developers.cloudflare.com/d1/platform/limits/)
+document the 2 MB row/Blob ceiling; this component uses approximately
+one-eighth of that per asset. D1 converts array buffers to BLOBs and returns
+byte arrays, as documented in the [Binding API](https://developers.cloudflare.com/d1/worker-api/).
+No KV or R2 is required for this bounded library. Staging must verify the
+largest permitted input and CPU/latency with the account's real Workers
+limits and a non-production D1 binding before production deployment.

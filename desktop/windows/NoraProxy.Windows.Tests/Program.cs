@@ -4,6 +4,7 @@ using System.Text;
 if (args is ["--dynamic-theme"])
 {
     WindowsDynamicThemeTests.Run();
+    WindowsThemeSkyTests.Run();
     WindowsThemeManifestTests.Run();
     return;
 }
@@ -75,6 +76,7 @@ WindowPlacementPolicyTests.Run();
 WindowsLaunchPreferencesTests.Run();
 WindowsSettingsSearchTests.Run();
 WindowsDynamicThemeTests.Run();
+WindowsThemeSkyTests.Run();
 WindowsThemeManifestTests.Run();
 
 static void Assert(bool value, string message)

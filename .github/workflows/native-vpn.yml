@@ -52,6 +52,8 @@ on:
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
       - "scripts/nora_emulator_tunnels.py"
+      - "scripts/nora_theme_emulator_qa.py"
+      - "tests/test_nora_theme_emulator_qa.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
       - "scripts/nora_paused_release.py"
@@ -167,6 +169,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_telegram*.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_physical_release_gate.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_theme_emulator_qa.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_settings_*.py' -v
@@ -621,7 +624,7 @@ jobs:
       - name: Install local peer test tools on the hosted runner
         if: matrix.check == 'local-vpn-sessions'
         run: |
-          python3 -m pip install --disable-pip-version-check paramiko==5.1.0
+          python3 -m pip install --disable-pip-version-check paramiko==5.1.0 pillow==13.0.0
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wireguard-tools openvpn
       - name: Start a disposable emulator for the selected test suite
@@ -661,8 +664,16 @@ jobs:
           if [[ "${{ matrix.check }}" == "offline-upgrade" ]]; then
             python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
           else
-            python3 -u scripts/nora_emulator_tunnels.py debug/*_x86_64.apk
+            python3 -u scripts/nora_emulator_tunnels.py debug/*_x86_64.apk --theme-qa
           fi
+      - name: Keep only decorative Android theme crops
+        if: always() && matrix.check == 'local-vpn-sessions'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Android-Theme-Proof
+          path: android-theme-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Keep review images from the empty offline emulator
         if: always() && matrix.check == 'offline-upgrade'
         uses: actions/upload-artifact@v4

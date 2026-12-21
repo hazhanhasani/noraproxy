@@ -1,4 +1,5 @@
 import { adminHtml, adminJs } from './admin.mjs';
+import { assetRoute } from './assets.mjs';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 const MAX_BYTES = 49152;
@@ -52,7 +53,7 @@ async function sign(env,revision,rules,now) {
   if(signature.length!==64) throw new Error('Unexpected signature form');
   return {expires, envelope:JSON.stringify({schemaVersion:1,keyId,payload:id64(data),signature:id64(signature)})};
 }
-const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 function respond(body, status=200, custom={}) {return new Response(body,{status,headers:{...headers,...custom}});}
 function json(value,status=200) {return respond(JSON.stringify(value),status,{'content-type':'application/json; charset=utf-8'});}
 
@@ -144,8 +145,10 @@ export default {
     if(req.headers.get('if-none-match')===etag) return respond(null,304,custom);
     return respond(req.method==='HEAD'?null:result.envelope,200,custom);
    }
+   if(p.startsWith('/v1/themes/assets/')) return await assetRoute(req,env,url,{respond,json}) ?? json({error:'not_found'},404);
    if(p!=='/admin' && !p.startsWith('/admin/')) return json({error:'not_found'},404);
    if(!await isOwner(env,ctx)) return json({error:'forbidden'},403);
+   if(p.startsWith('/admin/assets')||p.startsWith('/admin/api/assets')) return await assetRoute(req,env,url,{respond,json,admin:true}) ?? json({error:'not_found'},404);
    if(req.method==='GET' && (p==='/admin' || p==='/admin/')) return respond(adminHtml,200,{'content-type':'text/html; charset=utf-8'});
    if(req.method==='GET' && p==='/admin/admin.js') return respond(adminJs,200,{'content-type':'text/javascript; charset=utf-8'});
    if(req.method==='GET' && p==='/admin/api/state') {

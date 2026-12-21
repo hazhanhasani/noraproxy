@@ -22,6 +22,7 @@ input,select{width:100%;margin-block:.2rem}button{cursor:pointer;margin:.15rem}b
 <main>
 <header>
 <small>Nora Dynamic Themes</small><h1>مدیریت تم‌های نورا</h1>
+<p><a href="/admin/assets" style="color:var(--action)">کتابخانهٔ تصاویر</a></p>
 <p class="hint">انتشار فقط دادهٔ تم را عوض می‌کند؛ اتصال، حساب‌ها و موقعیت کاربران از این پنل قابل دسترسی نیستند.</p>
 <p id="status" class="status" role="status">در حال بارگذاری…</p>
 </header>
