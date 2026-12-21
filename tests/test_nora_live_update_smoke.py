@@ -73,3 +73,17 @@ class PackageIdentityTest(unittest.TestCase):
         self.assertFalse(smoke.exact_beta_offer(tree))
         tree.find("node").set("text", "نسخهٔ آزمایشی نورا منتشر شد: ۰٫۳٫۵-beta٫۱")
         self.assertTrue(smoke.exact_beta_offer(tree))
+
+    def test_updater_control_normalizes_persian_and_chooses_app_scroller(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy>
+          <node package="app.noraproxy" bounds="[0,0][440,880]"/>
+          <node package="app.noraproxy" bounds="[9,140][431,710]" scrollable="true"/>
+          <node package="app.noraproxy" bounds="[9,680][431,710]" enabled="true"
+                content-desc="دانلود نسخه جدید، دکمه"/>
+        </hierarchy>''')
+        self.assertIsNotNone(smoke.update_control(tree, "دانلود نسخه جدید"))
+        self.assertIsNone(smoke.update_control(tree, "نصب به‌روزرسانی"))
+        x, start, x2, end, _ = smoke.update_view_scroll(tree)
+        self.assertEqual(x, x2)
+        self.assertTrue(140 < int(end) < int(start) < 710)

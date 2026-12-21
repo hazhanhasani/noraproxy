@@ -82,8 +82,56 @@ def tap(node):
     time.sleep(.65)
 
 
+def update_control(root, label):
+    def normalized(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    title = normalized(label)
+    matched = []
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") == "false":
+            continue
+        labels = [normalized(node.get(key, "")) for key in ("text", "content-desc")]
+        if not any(value == title or value.startswith((title + ", ", title + "، ")) for value in labels):
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            matched.append(((node.get("clickable") == "true", (rect[2]-rect[0])*(rect[3]-rect[1])), node))
+    return max(matched, default=(None, None), key=lambda pair: pair[0])[1]
+
+
+def update_view_scroll(root):
+    rects = []
+    for node in root.iter("node"):
+        if node.get("package") != APP:
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            rects.append(((node.get("scrollable") == "true", (rect[2]-rect[0])*(rect[3]-rect[1])), rect))
+    if not rects:
+        return None
+    _, (left, top, right, bottom) = max(rects, key=lambda pair: pair[0])
+    x = str((left + right) // 2)
+    return (x, str(top + (bottom - top) * 7 // 10), x,
+            str(top + (bottom - top) // 5), "460")
+
+
 def app_control(label, stage, seconds=100):
-    return until(stage, lambda root: (nodes_matching(root, {APP}, {label}) or [None])[0], seconds)
+    scrolls = 0
+
+    def inspect(root):
+        nonlocal scrolls
+        if reason := known_error(root):
+            raise AssertionError(stage + ":" + reason)
+        target = update_control(root, label)
+        if target is not None:
+            return target
+        if scrolls < 6 and (coords := update_view_scroll(root)) is not None:
+            adb("shell", "input", "swipe", *coords)
+            scrolls += 1
+        return None
+
+    return until(stage, inspect, seconds)
 
 
 def span_hash(path):
