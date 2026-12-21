@@ -24,8 +24,12 @@ internal data class NoraThemeRule(
     val endsAt: Long,
     val country: String?,
     val region: String?,
-    val city: String?
+    val city: String?,
+    val light: String? = null, val dark: String? = null, val effect: String? = null,
+    val intensity: Int? = null, val weather: String? = null, val asset: String? = null
 ) {
+    fun layer() = NoraLayer(sceneId, light, dark, effect ?: "auto", intensity ?: 36,
+        weather != "hide", asset, id)
     fun matches(now: Long, scope: NoraThemeRegion?): Boolean =
         now >= startsAt && now < endsAt &&
             (country == null || country == scope?.country) &&
@@ -110,7 +114,19 @@ internal class NoraThemeManifestValidator(trustedKeys: Map<String, ECPublicKey>)
             require(country == null || countryPattern.matches(country))
             require(region == null || (country != null && scopePattern.matches(region)))
             require(city == null || (country != null && scopePattern.matches(city)))
-            result.add(NoraThemeRule(id, scene, priority.toInt(), start, end, country, region, city))
+            val light = fields["light"] as? String
+            val dark = fields["dark"] as? String
+            val effect = fields["effect"] as? String
+            val intensity = fields["intensity"] as? Long
+            val weather = fields["weather"] as? String
+            val asset = fields["asset"] as? String
+            require(listOfNotNull(light, dark).all { it.matches(Regex("[0-9A-F]{6}")) })
+            require(effect == null || effect in setOf("auto","seeds","petals","leaves","snow","stars","sparks","still","dust"))
+            require(intensity == null || intensity in 0L..100L)
+            require(weather == null || weather in setOf("show","hide"))
+            require(asset == null || asset.matches(Regex("[a-f0-9]{64}")))
+            result.add(NoraThemeRule(id, scene, priority.toInt(), start, end, country, region, city,
+                light, dark, effect, intensity?.toInt(), weather, asset))
         }
         endArray()
         return result.toList()
@@ -192,15 +208,15 @@ internal class NoraThemeManifestValidator(trustedKeys: Map<String, ECPublicKey>)
     }
 
     companion object {
-        const val MAX_ENVELOPE_BYTES = 66 * 1024
+        const val MAX_ENVELOPE_BYTES = 66_000
         const val MAX_REVISION = 9_007_199_254_740_991L
         private const val MAX_PAYLOAD_BYTES = 49_152
         private const val DAY = 86_400_000L
         private val ENVELOPE_FIELDS = setOf("schemaVersion", "keyId", "payload", "signature")
         private val PAYLOAD_FIELDS = setOf("schemaVersion", "revision", "issuedAt", "expiresAt", "rules")
         private val RULE_FIELDS = setOf("id", "sceneId", "priority", "startsAt", "endsAt")
-        private val OPTIONAL_FIELDS = setOf("country", "region", "city")
-        private val INTEGER_FIELDS = setOf("schemaVersion", "revision", "priority")
+        private val OPTIONAL_FIELDS = setOf("country", "region", "city", "light", "dark", "effect", "intensity", "weather", "asset")
+        private val INTEGER_FIELDS = setOf("schemaVersion", "revision", "priority", "intensity")
         private val BUILT_IN_SCENES = setOf("nora", "yalda", "nowruz", "new-year", "spring", "summer",
             "autumn", "winter", "sanandaj", "rasht", "tehran", "isfahan", "shiraz",
             "tabriz", "caspian", "gulf", "desert")

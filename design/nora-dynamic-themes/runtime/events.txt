@@ -1,0 +1,26 @@
+# id calendar month first last startMinute endMinute audience priority scene light dark effect intensity
+yalda p 9 30 30 1080 1440 * 80 yalda 96314E F8B36B seeds 46
+yalda p 10 1 1 0 360 * 80 yalda 96314E F8B36B seeds 46
+nowruz p 1 1 3 0 1440 * 80 nowruz 218C87 86EACC petals 58
+newroz p 1 1 3 0 1440 IR/kurdistan,IR/kermanshah,IR/ilam,IR/west-azerbaijan,IQ/kurdistan-region 82 nowruz 238B75 E7CD6B petals 62
+sizdah-bedar p 1 13 13 0 1440 IR 55 spring 388B70 83DFC5 petals 42
+chaharshanbe-suri t 12 22 29 1080 1440 IR 60 autumn AF5622 FFA859 sparks 48
+mehregan p 7 16 16 0 1440 IR,TJ 55 autumn A96923 ECAF6A leaves 46
+sadeh p 11 10 10 0 1440 IR,TJ 50 winter B45F39 F4B75A sparks 44
+ramadan h 9 1 30 0 1440 IR,IQ,TR,SA,AE,AF,PK,BD,ID,EG,JO,KW,QA,OM,BH,MY,MA,TN,DZ 55 nora 447996 C1B6ED stars 24
+eid-al-fitr h 10 1 1 0 1440 IR,IQ,TR,SA,AE,AF,PK,BD,ID,EG,JO,KW,QA,OM,BH,MY,MA,TN,DZ 85 nora 15896F FAD989 stars 45
+eid-al-adha h 12 10 10 0 1440 IR,IQ,TR,SA,AE,AF,PK,BD,ID,EG,JO,KW,QA,OM,BH,MY,MA,TN,DZ 85 nora 168375 90E4CB stars 45
+eid-al-ghadir h 12 18 18 0 1440 IR,IQ 85 nora 19816D 80E1B7 stars 38
+ashura-remembrance h 1 9 10 0 1440 IR,IQ 100 nora 546278 8EA8AB still 0
+new-year g 1 1 1 0 1440 * 65 new-year A1692A FED492 stars 50
+christmas g 12 25 25 0 1440 * 40 winter 337867 B4E4C6 stars 42
+halloween g 10 31 31 0 1440 * 42 autumn 945036 E9A564 leaves 42
+valentines-day g 2 14 14 0 1440 * 40 nora A75A7E E29CBE petals 38
+earth-day g 4 22 22 0 1440 * 20 spring 358B76 A5DEBC petals 26
+independence-us g 7 4 4 0 1440 US 45 summer 4B6DAD E4BB98 stars 42
+bastille g 7 14 14 0 1440 FR 45 summer 4B6DAD DBBCA5 stars 42
+canada-day g 7 1 1 0 1440 CA 45 summer A15D58 F1BCA5 leaves 42
+republic-tr g 10 29 29 0 1440 TR 45 autumn 985C5C F6D0AD stars 40
+unity-de g 10 3 3 0 1440 DE 45 autumn 98685C E7CD6B leaves 40
+kings-day g 4 27 27 0 1440 NL 40 spring B96724 FFB25F petals 44
+independence-in g 8 15 15 0 1440 IN 45 summer 2B8474 FAD28A sparks 36

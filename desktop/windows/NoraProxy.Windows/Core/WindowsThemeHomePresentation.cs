@@ -8,12 +8,13 @@ internal readonly struct ThemeHomeForegroundSample(ThemeForegroundFix fix, Theme
 }
 
 internal readonly record struct ThemeHomeMoon(int IlluminatedPercent, bool Waxing);
-internal readonly record struct ThemeHomeArtworkState(DynamicThemeScene Scene, string SceneId, ThemeHomeMoon? Moon);
+internal readonly record struct ThemeHomeArtworkState(DynamicThemeScene Scene, string SceneId, ThemeHomeMoon? Moon, ThemeLayer? Layer = null, string? Weather = null);
 
 internal static class WindowsThemeHomePresentation
 {
     internal static ThemeHomeArtworkState? Resolve(DateTimeOffset instant, TimeZoneInfo? zone,
-        bool foreground, bool highContrast, Func<DateTimeOffset, ThemeHomeForegroundSample?>? readForeground)
+        bool foreground, bool highContrast, Func<DateTimeOffset, ThemeHomeForegroundSample?>? readForeground,
+        WindowsThemeManifest? manifest = null, string? weather = null)
     {
         if (highContrast) return null;
         ThemeHomeForegroundSample? sample = null;
@@ -32,6 +33,23 @@ internal static class WindowsThemeHomePresentation
         if (resolved.Presentation.Daypart is DynamicDaypart.Evening or DynamicDaypart.Midnight &&
             WindowsThemeSky.LunarPhase(instant) is { } visual)
             moon = new ThemeHomeMoon((int)Math.Round(visual.Illuminated * 100), visual.Waxing);
-        return new ThemeHomeArtworkState(resolved.Presentation, resolved.Location.SceneId, moon);
+        var scene = resolved.Presentation;
+        var local = zone is null ? instant.DateTime : TimeZoneInfo.ConvertTime(instant, zone).DateTime;
+        var layer = WindowsThemeLayers.Resolve(instant, local, resolved.Location, manifest, scene.PersianMonth, scene.PersianDay, scene.EsfandLength);
+        if (layer.Id != null)
+        {
+            scene = scene with {
+                Occasion = layer.Scene switch {
+                    "yalda" => DynamicOccasion.Yalda, "nowruz" => DynamicOccasion.Nowruz,
+                    "new-year" => DynamicOccasion.NewYear, _ => DynamicOccasion.None
+                },
+                Season = layer.Scene switch {
+                    "spring" => DynamicSeason.Spring, "summer" => DynamicSeason.Summer,
+                    "autumn" => DynamicSeason.Autumn, "winter" => DynamicSeason.Winter, _ => scene.Season
+                }
+            };
+        }
+        var art = layer.IsLandscape ? layer.Scene : resolved.Location.SceneId;
+        return new ThemeHomeArtworkState(scene, art, moon, layer, sample != null && layer.Weather ? weather : null);
     }
 }

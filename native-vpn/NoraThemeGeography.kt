@@ -95,7 +95,7 @@ internal object NoraThemeGeography {
 
 internal data class NoraThemeMoonGlyph(val illuminationStep: Int, val waxing: Boolean)
 internal data class NoraThemePresentation(
-    val scene: NoraThemeScene, val location: NoraRegionalTheme, val moon: NoraThemeMoonGlyph?
+    val scene: NoraThemeScene, val location: NoraRegionalTheme, val moon: NoraThemeMoonGlyph?, val layer: NoraLayer = NoraLayer()
 )
 
 internal object NoraThemePresentationResolver {
@@ -113,7 +113,7 @@ internal object NoraThemePresentationResolver {
         val baseline = NoraDynamicThemeResolver.resolve(civil, seasonLatitude)
         val solarPhase = if (fix != null && NoraThemeGeography.isUsable(fix, nowElapsedMs)) {
             val times = NoraThemeAstronomy.solarTimes(
-                date, zoneId, NoraThemeGeography.rounded(fix.latitude), NoraThemeGeography.rounded(fix.longitude)
+                date, zoneId, floor(fix.latitude * 4 + .5) / 4, floor(fix.longitude * 4 + .5) / 4
             )
             NoraThemeAstronomy.solarDaypart(nowUtcMs, times)
         } else null

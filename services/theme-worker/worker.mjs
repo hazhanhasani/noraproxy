@@ -23,7 +23,7 @@ export function validateRules(rules) {
   assert(Array.isArray(rules) && rules.length<=64);
   const seen=new Set();
   return rules.map((o)=>{
-    assert(exact(o,['id','sceneId','priority','startsAt','endsAt'],['country','region','city']));
+    assert(exact(o,['id','sceneId','priority','startsAt','endsAt'],['country','region','city','light','dark','effect','intensity','weather','asset']));
     const {id,sceneId,priority,startsAt,endsAt,country,region,city}=o;
     assert(typeof id==='string' && /^[a-z][a-z0-9-]{0,47}$/.test(id) && !seen.has(id));
     assert(scenes.has(sceneId) && Number.isInteger(priority) && priority>=0 && priority<=100);
@@ -32,8 +32,14 @@ export function validateRules(rules) {
     if (country!==undefined) assert(typeof country==='string' && /^[A-Z]{2}$/.test(country));
     if (region!==undefined) assert(country && typeof region==='string' && /^[a-z0-9-]{1,40}$/.test(region));
     if (city!==undefined) assert(country && typeof city==='string' && /^[a-z0-9-]{1,40}$/.test(city));
+    for(const k of ['light','dark']) if(Object.hasOwn(o,k))
+      assert(typeof o[k]==='string' && /^[0-9A-F]{6}$/.test(o[k]));
+    if(Object.hasOwn(o,'effect'))assert(['auto','seeds','petals','leaves','snow','stars','sparks','still','dust'].includes(o.effect));
+    if(Object.hasOwn(o,'intensity'))assert(Number.isInteger(o.intensity)&&o.intensity>=0&&o.intensity<=100);
+    if(Object.hasOwn(o,'weather'))assert(['show','hide'].includes(o.weather));
+    if(Object.hasOwn(o,'asset'))assert(typeof o.asset==='string' && /^[a-f0-9]{64}$/.test(o.asset));
     seen.add(id);
-    return {id,sceneId,priority,startsAt,endsAt,...(country?{country}:{}),...(region?{region}:{}),...(city?{city}:{})};
+    return {...o};
   });
 }
 const saneCounter=n=>Number.isSafeInteger(n) && n>=0;
@@ -110,7 +116,11 @@ async function mutate(req,env,url,action) {
   const now=Date.now();
   let result;
   if(action==='draft') {
-    result=await db.prepare('UPDATE theme_state SET version=version+1,draft=? WHERE id=1 AND version=?').bind(JSON.stringify(validateRules(body.rules)),row.version).run();
+    const rules=validateRules(body.rules);
+    const images=new Set(rules.map(r=>r.asset).filter(Boolean));
+    assert(images.size<=4);
+    for(const digest of images) assert(await db.prepare('SELECT digest FROM theme_assets WHERE digest=? AND publish_ms IS NOT NULL').bind(digest).first());
+    result=await db.prepare('UPDATE theme_state SET version=version+1,draft=? WHERE id=1 AND version=?').bind(JSON.stringify(rules),row.version).run();
   } else if(action==='schedule') {
     const ms=utc(body.publishAt);
     assert(ms>now && ms<=now+366*DAY);
@@ -138,7 +148,13 @@ export default {
   if(url.search || url.protocol!=='https:') return json({error:'not_found'},404);
   try {
    if(p==='/v1/themes/manifest.json' && (req.method==='GET'||req.method==='HEAD')) {
-    const result=await env.THEME_DB.prepare('SELECT revision,envelope,expires_ms FROM theme_state WHERE id=1').first();
+    const read=()=>env.THEME_DB.prepare('SELECT revision,envelope,expires_ms,pending_ms FROM theme_state WHERE id=1').first();
+    let result=await read();
+    // A due snapshot becomes visible even when the account has no remaining cron slots.
+    const now=Date.now();
+    if((result?.pending_ms && result.pending_ms<=now)||(result?.expires_ms && result.expires_ms<=now+7*DAY)){
+      try { await applySchedule(now,env); result=await read(); } catch { /* keep a still-valid signature */ }
+    }
     if(!result?.envelope || result.expires_ms<=Date.now()) return json({error:'manifest_unavailable'},404);
     const etag='"nora-theme-'+result.revision+'"';
     const custom={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60',etag};
@@ -164,13 +180,14 @@ export default {
    return e instanceof BadRequest ? json({error:'invalid_input'},400) : json({error:'unavailable'},503);
   }
  },
- async scheduled(event,env) {
-  const now=event.scheduledTime;
+ async scheduled(event,env) { await applySchedule(event.scheduledTime,env); }
+};
+
+async function applySchedule(now,env) {
   if(!saneCounter(now)) throw new Error('Bad trigger time');
   const row=await state(env.THEME_DB);
   if(row.pending_ms && row.pending_ms<=now)
     await release(env,row,JSON.parse(row.pending_rules),'scheduled',now);
   else if(row.expires_ms && row.expires_ms<=now+7*DAY)
     await release(env,row,JSON.parse(row.active_rules),'renew',now,{keepPending:true});
- }
-};
+}

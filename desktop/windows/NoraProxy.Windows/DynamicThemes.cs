@@ -48,6 +48,7 @@ public partial class MainWindow
     private void OnThemeClosed(object? sender, EventArgs e)
     {
         _themeClosed = true;
+        StopThemeWork();
         _themeHome = null;
         HomeThemeArtwork.RenderTheme(null);
         _themeClock.Stop();
@@ -62,6 +63,7 @@ public partial class MainWindow
         if (_themeClosed) return;
         if (!ThemeIsForeground)
         {
+            StopThemeWork();
             StopHomeMotion();
             if (_themeHome is not null)
             {
@@ -72,17 +74,34 @@ public partial class MainWindow
             }
             return;
         }
+        StartThemeWork();
         var now = DateTimeOffset.Now;
+        if (_sampleExpiry <= Environment.TickCount64) _sample = null;
+        if (_sample == null || _forecast?.Until <= now) _forecast = null;
         var appearance = WindowsThemeHomePresentation.Resolve(now, TimeZoneInfo.Local, true,
-            SystemParameters.HighContrast, _readThemeForeground);
+            SystemParameters.HighContrast, _readThemeForeground ?? (_ => _sample), _delivery?.Manifest, _forecast?.Effect);
+        ThemeImage.Source = appearance?.Layer?.Asset is { } digest ? _delivery?.Images.GetValueOrDefault(digest) : null;
+        ThemeProvider.Visibility = appearance?.Weather != null ? Visibility.Visible : Visibility.Collapsed;
+        ThemeParticles.SetScene(appearance, CanAnimateHome);
         if (!CanAnimateHome) StopHomeMotion();
         if (_themeHome != appearance)
         {
             _themeHome = appearance;
+            ApplyThemeTint();
             AnimateHome(TunnelState.Text, force: true, themeRefresh: true);
         }
-        _themeClock.Interval = TimeSpan.FromTicks(
-            TimeSpan.TicksPerMinute - (now.TimeOfDay.Ticks % TimeSpan.TicksPerMinute));
+        long remaining = TimeSpan.TicksPerMinute - now.TimeOfDay.Ticks % TimeSpan.TicksPerMinute;
+        void Boundary(DateTimeOffset date)
+        {
+            if (date > now) remaining = Math.Min(remaining,(date-now).Ticks);
+        }
+        if (_forecast != null) Boundary(_forecast.Until);
+        if (_delivery != null)
+        {
+            Boundary(_delivery.Manifest.ExpiresAt);
+            foreach (var r in _delivery.Manifest.Rules) { Boundary(r.StartsAt); Boundary(r.EndsAt); }
+        }
+        _themeClock.Interval = TimeSpan.FromTicks(Math.Max(remaining,TimeSpan.TicksPerMillisecond*10));
         _themeClock.Start();
     }
 
@@ -121,6 +140,8 @@ public partial class MainWindow
                 _ => Color.FromRgb(44, 81, 139)
             }
         };
+        if (current.Layer is { } layer && (_themeLight ? layer.Light : layer.Dark) is { } hex)
+            tint = Mix(tint, (Color)ColorConverter.ConvertFromString("#"+hex)!, .28);
         var sky = scene.Daypart switch
         {
             DynamicDaypart.Dawn => Color.FromRgb(55, 59, 112),
