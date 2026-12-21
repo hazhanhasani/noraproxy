@@ -93,6 +93,17 @@ class SignedUpgradeCertificateTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.module.signer_digest(invalid)
 
+    def public_lite_signer_lanes(self):
+        # 0.3.4 replays historical 0.3.3; 0.3.5 validates both public tracks.
+        return tuple(lane for target in ("0.3.4", "0.3.5")
+                     for lane in self.module.predecessor_lanes(target) if not lane.full)
+
+    def test_public_signer_fixture_covers_legacy_stable_and_beta_lite(self):
+        names = [entry.filename for entry in self.public_lite_signer_lanes()]
+        self.assertEqual(names, ["NoraLite-0.3.3-x86_64.apk",
+                                 "NoraLite-0.3.4-x86_64.apk",
+                                 "NoraLite-0.3.5-beta.1-x86_64.apk"])
+
     @unittest.skipUnless(os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and
                          os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
                          os.environ.get("ANDROID_SERIAL") == "emulator-5554",
@@ -104,11 +115,14 @@ class SignedUpgradeCertificateTest(unittest.TestCase):
         if not tool.is_file():
             subprocess.run([root / "cmdline-tools/latest/bin/sdkmanager", "--install",
                             "build-tools;37.0.0"], check=True, timeout=180)
-        name, digest, _ = self.module.LANES[1]
         with tempfile.TemporaryDirectory() as work:
-            path = Path(work) / name
-            self.module.download_public(path, digest)
-            self.assertEqual(self.module.signer(tool, path), self.module.EXPECTED_CERT)
+            for lane in self.public_lite_signer_lanes():
+                with self.subTest(apk=lane.filename):
+                    path = Path(work) / lane.filename
+                    self.module.download_public(path, lane)
+                    self.assertEqual(self.module.native_abis(path), lane.abis)
+                    self.assertEqual(self.module.signer(tool, path), self.module.EXPECTED_CERT)
+
 
 
 if __name__ == "__main__":
