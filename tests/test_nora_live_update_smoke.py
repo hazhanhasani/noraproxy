@@ -98,3 +98,11 @@ class PackageIdentityTest(unittest.TestCase):
         tree.find("node").set("text", "Allow other apps to install unknown apps?")
         self.assertIsNone(smoke.update_confirmation(tree))
         self.assertEqual(smoke.handoff_landmarks(tree), "google_installer")
+
+    def test_outage_and_other_version_diagnostics_only_contain_fixed_states(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy>
+          <node package="app.noraproxy" text="بررسی ناموفق: (HTTP 429), do not log me"/>
+          <node package="app.noraproxy" text="نسخهٔ آزمایشی نورا منتشر شد: ۰٫۳٫۵-beta٫۲"/>
+        </hierarchy>''')
+        self.assertEqual(smoke.offered_state(tree), "check_failed,different_beta,http_429")

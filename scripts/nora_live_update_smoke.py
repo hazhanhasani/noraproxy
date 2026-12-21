@@ -239,6 +239,56 @@ def exact_beta_offer(tree):
                for n in tree.iter("node") if n.get("package") == APP)
 
 
+def offered_state(root):
+    labels = [node.get("text", "") or node.get("content-desc", "")
+              for node in root.iter("node") if node.get("package") == APP]
+    state = set()
+    for label in labels:
+        if "بررسی نسخه جدید..." in label:
+            state.add("checking")
+        if "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست" in label:
+            state.add("no_matching_release")
+        if "بستهٔ هم‌نوع با نصب فعلی" in label:
+            state.add("no_compatible_asset")
+        if "بررسی ناموفق" in label:
+            state.add("check_failed")
+            for code in re.findall(r"\bHTTP ([45][0-9]{2})\b", label):
+                state.add("http_" + code)
+        if "نسخهٔ آزمایشی نورا منتشر شد" in label and NEW not in label.translate(DIGITS):
+            state.add("different_beta")
+    switch = beta_switch_ui(root)
+    if switch is not None and switch.get("checkable") == "true":
+        state.add("switch_on" if switch.get("checked") == "true" else "switch_off")
+    return ",".join(sorted(state)) or "no_known_state"
+
+
+def await_exact_beta():
+    observed = set()
+    retries = {"toggle": 0, "check": 0}
+
+    def inspect(root):
+        if exact_beta_offer(root):
+            return True
+        current = offered_state(root)
+        observed.add(current)
+        if "switch_off" in current and not retries["toggle"]:
+            # Replay only an unambiguously dropped tap, never toggle off a
+            # selected channel when checked state is not exposed.
+            tap(beta_switch_ui(root))
+            retries["toggle"] += 1
+        if "check_failed" in current and not retries["check"]:
+            check = update_control(root, "بررسی نسخهٔ جدید")
+            if check is not None:
+                tap(check)
+                retries["check"] += 1
+        return None
+
+    try:
+        until("exact_public_beta_not_currently_offered", inspect, 135)
+    except AssertionError as exc:
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
 def go_to_settings():
     deadline = time.monotonic() + 85
     seen = set()
@@ -347,7 +397,7 @@ def main(path):
     tap(opt)
     # Signed release preferences are intentionally not readable via run-as.
     # Observable proof is the exact prerelease appearing only after the tap.
-    until("exact_public_beta_not_currently_offered", exact_beta_offer, 120)
+    await_exact_beta()
     print("Explicit opt-in displayed the exact public Beta.", flush=True)
     tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
     install = app_control("نصب به‌روزرسانی", "download_or_validation", 260)
