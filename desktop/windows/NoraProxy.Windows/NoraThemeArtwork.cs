@@ -23,19 +23,20 @@ public sealed class NoraThemeArtwork : FrameworkElement
     private static readonly Point[] Petals = [new(31, 64), new(40, 44), new(63, 52), new(82, 69), new(93, 60)];
     private static readonly Point[] Snow = [new(14, 26), new(23, 40), new(80, 35), new(89, 43), new(94, 58)];
     private static readonly Point[] Seeds = [new(17, 63), new(29, 65), new(14, 72), new(24, 75), new(34, 73)];
-    private DynamicThemeScene? _scene;
+    private ThemeHomeArtworkState? _artwork;
 
-    internal void RenderTheme(DynamicThemeScene? scene)
+    internal void RenderTheme(ThemeHomeArtworkState? artwork)
     {
-        if (_scene == scene) return;
-        _scene = scene;
+        if (_artwork == artwork) return;
+        _artwork = artwork;
         InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        if (_scene is not { } scene || RenderSize.Width < 1 || RenderSize.Height < 1) return;
+        if (_artwork is not { } artwork || RenderSize.Width < 1 || RenderSize.Height < 1) return;
+        var scene = artwork.Scene;
         var (geometry, pigment, points) = scene.Occasion switch
         {
             DynamicOccasion.Yalda => (Yalda, Color.FromRgb(255, 204, 144), Seeds),
@@ -50,6 +51,8 @@ public sealed class NoraThemeArtwork : FrameworkElement
             }
         };
         dc.PushTransform(new ScaleTransform(RenderSize.Width / 100, RenderSize.Height / 100));
+        NoraBundledThemeScenery.Draw(dc, artwork.SceneId, pigment);
+        if (artwork.Moon is { } moon) DrawMoon(dc, moon);
         var line = new SolidColorBrush(Color.FromArgb(71, pigment.R, pigment.G, pigment.B));
         var pointBrush = new SolidColorBrush(Color.FromArgb(120, pigment.R, pigment.G, pigment.B));
         dc.DrawGeometry(null, new Pen(line, 1.15), geometry);
@@ -57,6 +60,41 @@ public sealed class NoraThemeArtwork : FrameworkElement
         if (scene.Daypart is DynamicDaypart.Evening or DynamicDaypart.Midnight)
             foreach (var star in NightStars) dc.DrawEllipse(Brushes.White, null, star, .55, .55);
         dc.Pop();
+    }
+
+    private static void DrawMoon(DrawingContext dc, ThemeHomeMoon moon)
+    {
+        const double x = 77, y = 24, radius = 4;
+        const int steps = 16;
+        var center = new Point(x, y);
+        var shade = new SolidColorBrush(Color.FromArgb(50, 222, 237, 255));
+        var bright = new SolidColorBrush(Color.FromArgb(162, 222, 237, 255));
+        dc.DrawEllipse(shade, null, center, radius, radius);
+        if (moon.IlluminatedPercent <= 0) return;
+        if (moon.IlluminatedPercent >= 100)
+        {
+            dc.DrawEllipse(bright, null, center, radius, radius);
+            return;
+        }
+        var side = moon.Waxing ? 1 : -1;
+        var terminator = 1 - 2 * moon.IlluminatedPercent / 100d;
+        var crescent = new StreamGeometry();
+        using (var path = crescent.Open())
+        {
+            path.BeginFigure(new Point(x, y - radius), isFilled: true, isClosed: true);
+            for (var i = 1; i <= steps; i++)
+            {
+                var angle = i * Math.PI / steps;
+                path.LineTo(new Point(x + side * radius * Math.Sin(angle), y - radius * Math.Cos(angle)), true, false);
+            }
+            for (var i = steps - 1; i > 0; i--)
+            {
+                var angle = i * Math.PI / steps;
+                path.LineTo(new Point(x + side * terminator * radius * Math.Sin(angle), y - radius * Math.Cos(angle)), true, false);
+            }
+        }
+        crescent.Freeze();
+        dc.DrawGeometry(bright, null, crescent);
     }
 
     private static Geometry Shape(string data)

@@ -21,8 +21,11 @@ public partial class MainWindow : Window
     private bool _storageAvailable = true;
     public ObservableCollection<SubscriptionEntry> Entries { get; } = new();
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(Func<DateTimeOffset, ThemeHomeForegroundSample?>? readThemeForeground)
     {
+        _readThemeForeground = readThemeForeground;
         InitializeComponent();
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, workArea.Width - 24));

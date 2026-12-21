@@ -12,15 +12,23 @@ select art; they are not administrative borders. Outside a supported city, a ver
 can recommend a bundled regional scene. A missing, stale, denied or revoked fix means clock/calendar
 and branded art, and must clear previously derived area context.
 
-## Future WPF integration
+## WPF Home integration
 
-The existing `MainWindow.UpdateThemeClock` is still permissionless and uses `WindowsDynamicThemePolicy.Resolve`.
-A separately reviewed foreground location adapter can supply a fresh consented fix to `ResolvePresentation`,
-immediately discard the fix and keep only the current derived presentation in memory. Never infer
-the area or hemisphere from the VPN server, subscriptions, network address or locale. Do not log,
-persist or transmit the fix, the location context, or the solar coarse cell from this method.
-A scene ID is an art recommendation: WPF must fall back to Nora artwork if it has no authored local asset.
-Don't call the location picker in operational connection controls.
+`MainWindow.UpdateThemeClock` uses `WindowsThemeHomePresentation` for the inert Home artwork layer.
+The public constructor supplies no location provider, so distributed instances remain permissionless
+and show the clock/calendar, Nora artwork and a UTC-derived approximate lunar phase at night.
+An internal constructor is a test seam for a fresh consented foreground fix. It never acquires
+location itself, never runs while Home is inactive or High Contrast is enabled, and keeps only the
+derived art state in memory while foregrounded. When the source returns null, location immediately
+falls back to Nora artwork. A separately reviewed future adapter must notify the presentation tick
+whenever the permission gate closes and must not reuse a fix after revocation.
+
+The local silhouette paths are the project's authored `scenes.json` resource, drawn as frozen
+native WPF geometry under the original orbit. No remote vector strings or web content enter this
+path. Unavailable art leaves the existing native Nora motif. Reduced Motion and battery saver
+preserve static art while stopping motion. Existing status colors and connection actions stay
+untouched. Never infer area or hemisphere from the VPN, network address, subscriptions or locale;
+do not log, persist or transmit the fix, area, or solar coarse cell.
 
 ## Verification entry point
 

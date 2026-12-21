@@ -76,7 +76,48 @@ internal static class WindowsThemeLocationTests
         Require(WindowsThemeLocation.ResolvePresentation(ny, nyZone, Fix(40.75, -74)).Presentation.Daypart == DynamicDaypart.Sunrise &&
             WindowsThemeLocation.ResolvePresentation(ny, nyZone, null).Presentation.Daypart == DynamicDaypart.Morning,
             "injected fix owns solar evidence without changing clock fallback");
-        Console.WriteLine("Nora Dynamic Themes: native offline region and scene fixtures passed.");
+        TestHomePresentation();
+        Console.WriteLine("Nora Dynamic Themes: native offline region and Home scene fixtures passed.");
+    }
+
+    private static void TestHomePresentation()
+    {
+        foreach (var sceneId in new[] { "sanandaj", "rasht", "tehran", "isfahan", "shiraz", "tabriz", "caspian", "gulf", "desert" })
+            Require(NoraProxy.Windows.NoraBundledThemeScenery.HasBundledScene(sceneId), "packaged WPF geometry: " + sceneId);
+        Require(!NoraProxy.Windows.NoraBundledThemeScenery.HasBundledScene("unbundled"), "unknown scene stays generic");
+        var tehranClock = TimeZoneInfo.CreateCustomTimeZone("fixture-persian-hours", TimeSpan.FromMinutes(210),
+            "Fixture calendar clock", "Fixture calendar clock");
+        var yalda = DateTimeOffset.Parse("2026-12-21T18:00:00Z", CultureInfo.InvariantCulture);
+        var nowruz = DateTimeOffset.Parse("2026-03-21T05:30:00Z", CultureInfo.InvariantCulture);
+        var summer = DateTimeOffset.Parse("2026-07-01T18:00:00Z", CultureInfo.InvariantCulture);
+        ThemeHomeForegroundSample? sample = new ThemeHomeForegroundSample(new(35.31, 47, 1500));
+        int reads = 0;
+        ThemeHomeForegroundSample? Reader(DateTimeOffset _)
+        {
+            reads++;
+            return sample;
+        }
+        var winterScene = WindowsThemeHomePresentation.Resolve(yalda, tehranClock, true, false, Reader);
+        Require(winterScene is
+            { SceneId: "sanandaj", Scene.Occasion: DynamicOccasion.Yalda, Scene.Season: DynamicSeason.Winter,
+              Moon: not null } && reads == 1, "Yalda in Sanandaj gets geography, astronomy and a night moon");
+        sample = new ThemeHomeForegroundSample(new(37.28, 49.59, 1500));
+        var springScene = WindowsThemeHomePresentation.Resolve(nowruz, tehranClock, true, false, Reader);
+        Require(springScene is
+            { SceneId: "rasht", Scene.Occasion: DynamicOccasion.Nowruz, Scene.Season: DynamicSeason.Spring,
+              Moon: null } && reads == 2, "Nowruz morning in Rasht gets distinct daytime scenery");
+        sample = new ThemeHomeForegroundSample(new(35.69, 51.42, 1500));
+        var cityScene = WindowsThemeHomePresentation.Resolve(summer, tehranClock, true, false, Reader);
+        Require(cityScene is { SceneId: "tehran", Scene.Season: DynamicSeason.Summer } && reads == 3,
+            "Tehran native summer presentation is distinct");
+        Require(WindowsThemeHomePresentation.Resolve(summer, tehranClock, false, false, Reader) is { SceneId: "nora" } &&
+            WindowsThemeHomePresentation.Resolve(summer, tehranClock, true, true, Reader) is null && reads == 3,
+            "inactive and high-contrast Home never read a fix");
+        sample = null;
+        Require(WindowsThemeHomePresentation.Resolve(summer, tehranClock, true, false, Reader) is { SceneId: "nora" } &&
+            reads == 4, "revocation switches immediately to clock-only brand artwork");
+        Require(WindowsThemeHomePresentation.Resolve(summer, tehranClock, true, false, null) is { SceneId: "nora" },
+            "production default has no real location provider");
     }
 
     private static void Require(bool check, string scenario)

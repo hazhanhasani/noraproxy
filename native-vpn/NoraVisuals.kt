@@ -70,7 +70,8 @@ internal fun NoraOrbit(
     modifier: Modifier,
     phase: NoraConnectionPhase,
     palette: NoraAmbientPalette,
-    animate: Boolean
+    animate: Boolean,
+    moon: NoraThemeMoonGlyph?
 ) {
     // A short connection pulse only when visible; Compose honors system motion scale.
     val signal = remember { Animatable(1f) }
@@ -148,8 +149,31 @@ internal fun NoraOrbit(
                 }
             }
         }
+        // An approximate lit disc only; no moonrise/astronomical label. The normalized
+        // lunar silhouette is cached with the other shapes and does not start frame loops.
+        val moonCenter = p(-58, -54)
+        val moonRadius = 5 * unit
+        val moonFace = moon?.takeIf { palette.isNight && it.illuminationStep > 0 }?.let {
+            val x = moonCenter.x
+            val y = moonCenter.y
+            val limb = moonRadius * if (it.waxing) 1 else -1
+            val terminator = limb * (1f - 2f * it.illuminationStep / 24f)
+            val h = .55228477f
+            Path().apply {
+                moveTo(x, y - moonRadius)
+                cubicTo(x + h * limb, y - moonRadius, x + limb, y - h * moonRadius, x + limb, y)
+                cubicTo(x + limb, y + h * moonRadius, x + h * limb, y + moonRadius, x, y + moonRadius)
+                cubicTo(x + h * terminator, y + moonRadius, x + terminator, y + h * moonRadius, x + terminator, y)
+                cubicTo(x + terminator, y - h * moonRadius, x + h * terminator, y - moonRadius, x, y - moonRadius)
+                close()
+            }
+        }
         onDrawBehind {
             drawCircle(atmosphere, 74f * unit, center)
+            if (palette.isNight && moon != null) {
+                drawCircle(Color(0xFF6983AE).copy(alpha = .46f), moonRadius, moonCenter)
+                moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
+            }
             drawPath(motif, palette.halo.copy(alpha = .56f), style = Stroke(unit * .85f))
             drawCircle(accent.copy(alpha = .16f), 63f * unit, center, style = grid)
             drawCircle(sea, radius, center)

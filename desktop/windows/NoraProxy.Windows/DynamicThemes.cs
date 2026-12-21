@@ -10,9 +10,9 @@ namespace NoraProxy.Windows;
 public partial class MainWindow
 {
     private readonly DispatcherTimer _themeClock = new(DispatcherPriority.Background);
-    private DynamicThemeScene? _themeScene;
+    private ThemeHomeArtworkState? _themeHome;
+    private readonly Func<DateTimeOffset, ThemeHomeForegroundSample?>? _readThemeForeground;
     private bool _themeClosed;
-    private bool _themeHighContrast;
 
     private void InitializeDynamicThemes()
     {
@@ -48,6 +48,8 @@ public partial class MainWindow
     private void OnThemeClosed(object? sender, EventArgs e)
     {
         _themeClosed = true;
+        _themeHome = null;
+        HomeThemeArtwork.RenderTheme(null);
         _themeClock.Stop();
         _themeClock.Tick -= OnThemeClockTick;
         SystemEvents.TimeChanged -= OnThemeTimeChanged;
@@ -61,16 +63,22 @@ public partial class MainWindow
         if (!ThemeIsForeground)
         {
             StopHomeMotion();
+            if (_themeHome is not null)
+            {
+                _themeHome = null;
+                HomeThemeArtwork.RenderTheme(null);
+                if (HomePage.IsVisible && WindowState != WindowState.Minimized)
+                    AnimateHome(TunnelState.Text, force: true, themeRefresh: true);
+            }
             return;
         }
-        var now = DateTime.Now;
-        var scene = WindowsDynamicThemePolicy.Resolve(now);
-        bool highContrast = SystemParameters.HighContrast;
+        var now = DateTimeOffset.Now;
+        var appearance = WindowsThemeHomePresentation.Resolve(now, TimeZoneInfo.Local, true,
+            SystemParameters.HighContrast, _readThemeForeground);
         if (!CanAnimateHome) StopHomeMotion();
-        if (_themeScene != scene || _themeHighContrast != highContrast)
+        if (_themeHome != appearance)
         {
-            _themeScene = scene;
-            _themeHighContrast = highContrast;
+            _themeHome = appearance;
             AnimateHome(TunnelState.Text, force: true, themeRefresh: true);
         }
         _themeClock.Interval = TimeSpan.FromTicks(
@@ -93,10 +101,13 @@ public partial class MainWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out HomePowerStatus status);
 
-    private (Color Tint, DynamicThemeScene Scene)? CurrentThemePresentation()
+    private (Color Tint, ThemeHomeArtworkState Artwork)? CurrentThemePresentation()
     {
         if (SystemParameters.HighContrast) return null;
-        var scene = _themeScene ?? WindowsDynamicThemePolicy.Resolve(DateTime.Now);
+        var artwork = _themeHome ?? WindowsThemeHomePresentation.Resolve(
+            DateTimeOffset.Now, TimeZoneInfo.Local, false, false, null);
+        if (artwork is not { } current) return null;
+        var scene = current.Scene;
         var tint = scene.Occasion switch
         {
             DynamicOccasion.Yalda => Color.FromRgb(133, 48, 83),
@@ -121,7 +132,7 @@ public partial class MainWindow
             DynamicDaypart.Evening => Color.FromRgb(31, 50, 114),
             _ => Color.FromRgb(13, 28, 73)
         };
-        return (Mix(sky, tint, scene.Occasion == DynamicOccasion.None ? .33 : .62), scene);
+        return (Mix(sky, tint, scene.Occasion == DynamicOccasion.None ? .33 : .62), current);
     }
 
     private static Color Mix(Color a, Color b, double amount) =>

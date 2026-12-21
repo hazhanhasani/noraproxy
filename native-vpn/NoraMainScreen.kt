@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
@@ -2307,7 +2308,8 @@ private fun NoraHomeContent(
     onChooseLocation: () -> Unit,
     onOpenUpdate: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSubscription: () -> Unit
+    onOpenSubscription: () -> Unit,
+    foregroundFix: NoraThemeForegroundFix? = null
 ) {
     var observedSeconds by remember(sessionStartedAtMs) {
         mutableIntStateOf(NoraSessionClock.elapsedSeconds(sessionStartedAtMs, SystemClock.elapsedRealtime()))
@@ -2370,7 +2372,7 @@ private fun NoraHomeContent(
         connected -> Color(0xFF06576A)
         else -> Color(0xFF154B97)
     }, tween(490), label = "connection sky")
-    val ambient = rememberNoraHomeAmbient(visible)
+    val ambient = rememberNoraHomeAmbient(visible, foregroundFix)
     val dark = LocalDarkTheme.current
     val palette = remember(ambient.scene, dark) { noraAmbientPalette(ambient.scene, dark) }
     val sceneSky by animateColorAsState(palette.sky, tween(if (ambient.animate) 460 else 0),
@@ -2418,10 +2420,15 @@ private fun NoraHomeContent(
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
+                    noraRegionalDrawable(ambient.presentation.location.sceneId)?.let { sceneArt ->
+                        Image(painterResource(sceneArt), contentDescription = null,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.FillBounds, alpha = if (palette.isNight) .32f else .24f)
+                    }
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
                         .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),
-                        phase, palette, ambient.animate)
+                        phase, palette, ambient.animate, ambient.presentation.moon)
                     Column(
                         Modifier.align(Alignment.CenterStart)
                             .fillMaxWidth(if (narrow) .65f else .59f)

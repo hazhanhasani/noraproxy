@@ -19,6 +19,9 @@ on:
       - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
+      - "scripts/nora_theme_geo_overlay.py"
+      - "design/nora-dynamic-themes/location-catalog.json"
+      - "design/nora-dynamic-themes/scenes.json"
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
@@ -69,6 +72,9 @@ on:
       - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
+      - "scripts/nora_theme_geo_overlay.py"
+      - "design/nora-dynamic-themes/location-catalog.json"
+      - "design/nora-dynamic-themes/scenes.json"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
     inputs:
