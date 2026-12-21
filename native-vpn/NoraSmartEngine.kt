@@ -80,7 +80,7 @@ internal class NoraSmartEngine {
         if (lastAutomaticSwitchMs != Long.MIN_VALUE &&
             nowMs >= lastAutomaticSwitchMs && nowMs - lastAutomaticSwitchMs < cooldownMs) return null
         val alternatives = nodes.filter {
-            it.guid != current.guid && it.latencyMs > 0L &&
+            it.launchable && it.guid != current.guid && it.latencyMs > 0L &&
                 (preferredCountry == null || it.countryCode == preferredCountry)
         }
         val historical = alternatives.mapNotNull { node ->

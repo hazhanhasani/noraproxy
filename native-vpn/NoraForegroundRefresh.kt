@@ -88,6 +88,9 @@ internal object NoraForegroundSubscriptions {
     val groupStatuses: StateFlow<Map<String, NoraGroupRefreshStatus>> = _groupStatuses.asStateFlow()
     private val _routeReplacements = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     val routeReplacements = _routeReplacements.asStateFlow()
+    private val _importRevision = MutableStateFlow(0L)
+    val importRevision = _importRevision.asStateFlow()
+    fun imported() { _importRevision.update { it + 1L } }
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
@@ -115,7 +118,10 @@ internal object NoraForegroundSubscriptions {
             NoraPingRouteKey.of(it, MmkvManager.decodeServerRaw(guid))
         }
 
-    private fun updateKeepingMeasuredDelays(id: String, current: SubscriptionCache): SubscriptionUpdateResult {
+    /** Caller holds the profile mutation lock, including when re-importing an existing URL. */
+    fun updateKeepingMeasuredDelays(current: SubscriptionCache,
+                                    routes: SharedPreferences): SubscriptionUpdateResult {
+        val id = current.guid
         // Upstream allocates new GUIDs on import, even for unchanged configurations.
         // Match the exact profile and raw payload locally, ignoring only creation time.
         val before = runCatching {
@@ -137,6 +143,7 @@ internal object NoraForegroundSubscriptions {
                 routeKey(guid)?.let { guid to it }
             }.toMap()
             val changes = exactRouteReplacements(before, after)
+            NoraRoutePreferences.rekey(routes, id, changes)
             _routeReplacements.update { all -> all + (id to changes) }
             after.forEach { (guid, key) ->
                 val previousDelay = oldDelays[key] ?: return@forEach
@@ -168,7 +175,8 @@ internal object NoraForegroundSubscriptions {
         }
     }
 
-    private fun tryRefresh(id: String, source: NoraGroupRefreshSource, preferences: SharedPreferences): Boolean {
+    private fun tryRefresh(id: String, source: NoraGroupRefreshSource, preferences: SharedPreferences,
+                           routes: SharedPreferences): Boolean {
         val before = _groupStatuses.value[id] ?: NoraGroupRefreshStatus()
         val running = before.started(source)
         val current = try {
@@ -183,7 +191,7 @@ internal object NoraForegroundSubscriptions {
         if (!current.enabled || current.url.isBlank()) return false
         _groupStatuses.update { it + (id to running) }
         val result = try {
-            updateKeepingMeasuredDelays(id, SubscriptionCache(id, current))
+            updateKeepingMeasuredDelays(SubscriptionCache(id, current), routes)
         } catch (cancel: CancellationException) {
             _groupStatuses.update { it + (id to before) }
             throw cancel
@@ -210,13 +218,14 @@ internal object NoraForegroundSubscriptions {
         try {
             val attempted = withContext(Dispatchers.IO) {
                 val preferences = history(context)
+                val routes = context.getSharedPreferences(NoraRoutePreferences.FILE, Context.MODE_PRIVATE)
                 restoreRefreshHistory(preferences)
                 val ids = eligibleGroupIds(MmkvManager.decodeSubscriptions())
                 ids.forEach { id ->
                     // Keep going if a group has been deleted, changed, or is no longer reachable.
                     try {
                         // Release between groups so edits do not wait for an entire multi-group refresh.
-                        mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences) }
+                        mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences, routes) }
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
@@ -241,8 +250,9 @@ internal object NoraForegroundSubscriptions {
         try {
             val attempted = withContext(Dispatchers.IO) {
                 val preferences = history(context)
+                val routes = context.getSharedPreferences(NoraRoutePreferences.FILE, Context.MODE_PRIVATE)
                 restoreRefreshHistory(preferences)
-                mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Manual, preferences) }
+                mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Manual, preferences, routes) }
             }
             if (attempted) onFinished()
             return attempted

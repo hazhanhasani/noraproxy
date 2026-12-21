@@ -4,6 +4,21 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraSubscriptionAlertsTest {
+    @Test fun distinguishExactQuotaFromRoundedUsage() {
+        for ((consumed, code) in listOf(79 to null, 80 to "traffic_warning",
+            90 to "traffic_critical", 99 to "traffic_critical",
+            100 to "traffic_exhausted", 110 to "traffic_exhausted")) {
+            val usage = NoraSubscriptionUsage(5, consumed.toLong() - 5, 100, null)
+            assertEquals(code, NoraSubscriptionAlerts.highest(usage, 0)?.code)
+        }
+        val almost = NoraSubscriptionUsage(0, Long.MAX_VALUE - 1, Long.MAX_VALUE, null)
+        assertEquals("traffic_critical", NoraSubscriptionAlerts.highest(almost, 0)!!.code)
+        assertTrue(NoraSubscriptionAlerts.highest(almost, 0)!!.message.contains("۹۹٪"))
+        assertEquals("traffic_exhausted", NoraSubscriptionAlerts.highest(almost.copy(upload = 2), 0)!!.code)
+        assertNull(NoraSubscriptionAlerts.highest(almost.copy(total = 0), 0))
+        assertNull(NoraSubscriptionAlerts.highest(almost.copy(upload = null), 0))
+    }
+
     @Test fun missingProviderMetadataDoesNotCreateAnAlert() {
         assertTrue(NoraSubscriptionAlerts.evaluate(null, 1_000).isEmpty())
         assertTrue(NoraSubscriptionAlerts.evaluate(

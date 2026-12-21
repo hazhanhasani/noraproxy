@@ -77,6 +77,8 @@ def preserve_nora_ping_results(view_model):
         noraBulkIsReal = true
         val request = testRequests.beginBulk("")
         noraGlobalPingRequestId = request.id
+        _noraGlobalPingTimedOut.value = false
+        noraBatchTimeout.start(request.id)
         _noraGlobalPingProgress.value = 0
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
@@ -99,16 +101,28 @@ def preserve_nora_ping_results(view_model):
             "        if (testRequests.bulk == null) resetTestStatus()\n"
             "    })\n"
             "    private var noraGlobalPingRequestId: String? = null\n"
+            "    private val _noraGlobalPingTimedOut = MutableStateFlow(false)\n"
+            "    internal val noraGlobalPingTimedOut = _noraGlobalPingTimedOut.asStateFlow()\n"
+            "    private val noraBatchTimeout = com.v2ray.ang.ui.main.NoraBatchTimeout(\n"
+            "        viewModelScope, { SystemClock.elapsedRealtime() }, { id ->\n"
+            "            if (id == noraGlobalPingRequestId && testRequests.bulk?.id == id) {\n"
+            "                cancelAllPing()\n"
+            "                _noraGlobalPingTimedOut.value = true\n"
+            "            }\n"
+            "        }\n"
+            "    )\n"
             "    private val _noraGlobalPingProgress = MutableStateFlow<Int?>(null)\n"
             "    internal val noraGlobalPingProgress = _noraGlobalPingProgress.asStateFlow()\n"
             "    private val _noraGlobalPingCompletedAtMs = MutableStateFlow<Long?>(null)\n"
             "    internal val noraGlobalPingCompletedAtMs = _noraGlobalPingCompletedAtMs.asStateFlow()\n")
     replace(view_model, "                queueTestResult(event.result, request)\n",
+            "                noraBatchTimeout.progress(request.id)\n"
             "                if (noraBulkIsReal) noraBatchResults[event.result.guid] = event.result.delayMillis\n"
             "                if (request.groupId.isNotEmpty()) queueTestResult(event.result, request)\n")
     replace(view_model,
             "                    _uiState.update { it.copy(status = MainStatus.TestProgress(event.progress)) }\n",
             "                    if (event.requestId == noraGlobalPingRequestId) {\n"
+            "                        noraBatchTimeout.progress(event.requestId)\n"
             "                        val completed = event.progress.substringBefore('/').toIntOrNull()\n"
             "                        val total = event.progress.substringAfter('/', \"\").toIntOrNull()\n"
             "                        if (completed != null && total != null && total > 0 && completed in 0..total) {\n"
@@ -120,6 +134,7 @@ def preserve_nora_ping_results(view_model):
             "                    }\n")
     replace(view_model, "        pendingTestResults.clear()\n    }\n\n    fun testCurrentServerRealPing()",
             "        pendingTestResults.clear()\n"
+            "        noraBatchTimeout.stop()\n"
             "        noraBatchResults.clear()\n"
             "        noraGlobalPingRequestId = null\n"
             "        _noraGlobalPingProgress.value = null\n"
@@ -162,6 +177,7 @@ def preserve_nora_ping_results(view_model):
             "            _noraCompletedProbe.value = Triple(request.id, request.groupId, noraBatchResults.toMap())\n"
             "        }\n"
             "        if (request.id == noraGlobalPingRequestId) {\n"
+            "            noraBatchTimeout.stop()\n"
             "            if (noraBatchResults.isNotEmpty()) {\n"
             "                _noraGlobalPingCompletedAtMs.value = System.currentTimeMillis()\n"
             "            }\n"
@@ -486,8 +502,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 252')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.3"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 253')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.4"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -771,7 +787,7 @@ dependencies {
             '    private val _noraSessionClock = MutableStateFlow(NoraSessionClock())\n'
             '    internal val noraSessionClock = _noraSessionClock.asStateFlow()\n'
             '\n'
-            '    internal fun beginNoraAutomaticHandoff(): Boolean {\n'
+            '    internal fun beginNoraHandoff(manual: Boolean): Boolean {\n'
             '        if (!uiState.value.isRunning || _noraSessionClock.value.isSwitching) return false\n'
             '        val now = SystemClock.elapsedRealtime()\n'
             '        val pending = _noraSessionClock.value.observeRunning(now).beginAutomaticHandoff(now)\n'
@@ -781,7 +797,8 @@ dependencies {
             '            noraDelay(NoraSessionClock.HANDOFF_TIMEOUT_MS)\n'
             '            val handoffCheckAt = SystemClock.elapsedRealtime()\n'
             '            if (_noraSessionClock.value.failedHandoff(handoffCheckAt)) {\n'
-            '                recordNoraStartFailure(NoraConnectionIssue.AUTO_RECOVERY_FAILED)\n'
+            '                recordNoraStartFailure(if (manual) NoraConnectionIssue.CONFIRMATION_TIMEOUT\n'
+            '                    else NoraConnectionIssue.AUTO_RECOVERY_FAILED)\n'
             '            }\n'
             '            _noraSessionClock.update { it.expireHandoff(handoffCheckAt) }\n'
             '        }\n'
@@ -941,7 +958,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.3 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.4 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

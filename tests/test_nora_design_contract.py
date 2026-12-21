@@ -95,7 +95,7 @@ class NoraDesignContractTest(unittest.TestCase):
             'Text("NoraProxy", fontSize = 21.sp,',
             "SystemClock.elapsedRealtime()",
             "usage.remainingTrafficLabel()",
-            "usage.remainingTimeLabel()",
+            "usage.remainingTimeLabel(usageNow)",
             "locationPing",
             "onClick = onChooseLocation",
         ):
@@ -177,7 +177,9 @@ class NoraDesignContractTest(unittest.TestCase):
         for removed in ("delay(30_000)", "delay(360_000)", "live_ping",
                         "onAction(MainAction.TestCurrentServer)", "onAction(MainAction.TestRealAllServers)"):
             self.assertNotIn(removed, self.ui)
-        self.assertIn('Text("پینگ", fontSize', self.ui)
+        self.assertIn('Text(if (globalPingProgress != null) "توقف" else "پینگ", fontSize', self.ui)
+        self.assertIn("mainViewModel.cancelAllPing()", self.ui)
+        self.assertIn("noraGlobalPingTimedOut.collectAsStateWithLifecycle()", self.ui)
         self.assertIn("pingAllGroups(showEmpty = true)", self.ui)
         self.assertIn("if (refreshed) foregroundScanPending = true", self.ui)
         self.assertIn("LaunchedEffect(appVisible, foregroundScanPending, advancedProfilesVisible)", self.ui)
@@ -225,6 +227,11 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("onDismiss = { closeImport() }", self.ui)
 
     def test_home_and_groups_share_one_usage_scale(self):
+        self.assertIn("LaunchedEffect(appVisible, usageByGroup)", self.ui)
+        self.assertIn("NoraSubscriptionAlerts.highest(usageByGroup[group.guid], usageNow)", self.ui)
+        self.assertIn("NoraSubscriptionAlerts.highest(usage, usageNow)", self.ui)
+        self.assertIn("usage?.remainingTimeLabel(usageNow)", self.ui)
+        self.assertIn("var groupQuery by rememberSaveable", self.ui)
         self.assertIn("NoraUsageMeter(it)", self.home)
         self.assertIn("NoraUsageMeter(percent,", self.ui)
         self.assertNotIn("1f - used", self.home)

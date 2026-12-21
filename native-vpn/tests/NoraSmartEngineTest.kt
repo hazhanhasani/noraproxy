@@ -88,6 +88,18 @@ class NoraSmartEngineTest {
         )?.guid)
     }
 
+    @Test fun recoveryNeverSelectsAnUnlaunchableProfileEvenWithGoodHistory() {
+        val smart = NoraSmartEngine()
+        val nodes = listOf(node("dead", "DE", -1), node("stale", "DE", 5).copy(launchable = false),
+            node("backup", "DE", 112))
+        repeat(2) { smart.recordCompletedProbe(nodes) }
+        val history = NoraRouteQualityScorer.summarize(List(4) { NoraRouteSample(100L + it, 5) })!!
+        for (goal in NoraSelectionGoal.entries) {
+            assertEquals("backup", smart.failoverCandidate(nodes, "dead", "DE", 900_000,
+                qualityByGuid = mapOf("stale" to history), selectionGoal = goal)?.guid)
+        }
+    }
+
     @Test fun repeatedActiveRouteFailureIsReportedOnceUntilRecovery() {
         val smart = NoraSmartEngine()
         val failed = listOf(node("active", "DE", -1), node("backup", "DE", 42))

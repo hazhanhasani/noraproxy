@@ -323,6 +323,84 @@ def native_documents_check():
     print("Dual-stack WireGuard and SSH persisted; disabled imports leave the encrypted vault unchanged.")
 
 
+def manual_route_check():
+    """Two separate shares must append. Picking a specific route must survive a cold start."""
+    import uuid
+    adb("uninstall", APP)
+    adb("shell", "wm", "size", "1080x2520")
+    adb("shell", "wm", "density", "350")
+    install()
+    launch()
+    decline_reports()
+    assert adb("shell", "settings", "get", "global", "airplane_mode_on") == "1"
+    for port, name in [(45001, "Germany-Alpha"), (45002, "Germany-Beta")]:
+        sample = f"vless://{uuid.uuid4()}@127.0.0.1:{port}?encryption=none&type=tcp#{name}"
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
+            "-a", "android.intent.action.SEND", "-t", "text/plain", "--es",
+            "android.intent.extra.TEXT", shlex.quote(sample))
+        find("افزودن اشتراک یا کانفیگ")
+        find("وارد کردن", tap=True)
+        find("Germany-")
+    find("لوکیشن‌ها", tap=True)
+    find("همهٔ سرورها", tap=True)
+    find("Germany-Alpha")
+    find("Germany-Beta", tap=True)
+    find("انتخاب دستی")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    nodes = find("انتخاب دستی")
+    assert any("Germany-Beta" in label for label, _ in nodes), "Manual selection changed on relaunch"
+    assert "CoreVpnService" not in adb("shell", "dumpsys", "activity", "services", APP)
+    find("لوکیشن‌ها", tap=True)
+    find("انتخاب خودکار", tap=True)
+    find("Germany-")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    nodes = find("Germany-")
+    assert not any("انتخاب دستی" in label for label, _ in nodes), "Automatic selection retained a manual pin"
+    print("Confirmed shares append, exact offline selection survives relaunch and automatic mode clears the pin.")
+
+    # Keep a non-default filter and a visible synthetic query through Activity recreation.
+    tab = max((b for label, b in screen() if label == "اشتراک"),
+              key=lambda b: int(re.findall(r"\d+", b)[1]))
+    x, y, u, v = map(int, re.findall(r"\d+", tab))
+    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    find("۲ کانفیگ")
+    find("اشتراک آنلاین", tap=True)
+    find("گروهی با این شرایط پیدا نشد")
+    find("android.widget.EditText", tap=True)
+    adb("shell", "input", "text", "plan12")
+    time.sleep(.8)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("گروهی با این شرایط پیدا نشد")
+    adb("shell", "wm", "density", "380")
+    time.sleep(2)
+    find("نمایش همهٔ گروه‌ها")
+    nodes = [node for node in screen_tree().iter("node") if node.get("package") == APP]
+    assert any(node.get("class") == "android.widget.EditText" and "plan12" in node.get("text", "")
+               for node in nodes), "Group search did not survive density change"
+    # Compose exposes the FilterChip text and checked state on different nodes.
+    # Clear only the query. The online filter must still hide the local fixture.
+    find("پاک کن", tap=True)
+    nodes = find("گروهی با این شرایط پیدا نشد")
+    assert not any("۲ کانفیگ" in label or "پاک کن" in label for label, _ in nodes)
+    assert not any(node.get("class") == "android.widget.EditText" and "plan12" in node.get("text", "")
+                   for node in screen_tree().iter("node") if node.get("package") == APP)
+    # Repopulate the query to verify the combined reset actually clears both.
+    find("android.widget.EditText", tap=True)
+    adb("shell", "input", "text", "plan12")
+    time.sleep(.8)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("پاک کن")
+    find("نمایش همهٔ گروه‌ها", tap=True)
+    nodes = find("۲ کانفیگ")
+    assert not any("گروهی با این شرایط" in label or "پاک کن" in label for label, _ in nodes)
+    print("Group search and filter survived display density change and cleared together.")
+
+
 def run():
     # Wait until Android's initial setup finishes changing display and radio settings.
     time.sleep(6)
@@ -448,6 +526,7 @@ def run():
     print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
     native_profile_check()
     native_documents_check()
+    manual_route_check()
 
 
 if __name__ == '__main__':

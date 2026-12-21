@@ -37,7 +37,8 @@ internal class NoraRouteHealthHistory private constructor(
         results: Map<String, Long>,
         nowMillis: Long
     ) {
-        if (groupId.isBlank() || nowMillis <= 0L) return
+        // The empty ID is the upstream All tab and has its own history.
+        if (nowMillis <= 0L) return
         val safeTransport = normalizeTransport(transport)
         results.forEach { (guid, latency) ->
             if (guid.isBlank() || latency == 0L) return@forEach
@@ -57,7 +58,7 @@ internal class NoraRouteHealthHistory private constructor(
         guid: String,
         nowMillis: Long
     ): NoraRouteQuality? {
-        if (groupId.isBlank() || guid.isBlank()) return null
+        if (guid.isBlank()) return null
         val key = routeKey(groupId, normalizeTransport(transport), guid)
         val recent = histories[key].orEmpty().filter {
             it.atMillis <= nowMillis + FUTURE_CLOCK_TOLERANCE_MS &&
@@ -89,7 +90,7 @@ internal class NoraRouteHealthHistory private constructor(
         if (goal != NoraSelectionGoal.FASTEST) {
             return NoraSelectionGoalPolicy.rank(nodes, qualityMap(groupId, transport, nodes, nowMillis), goal)
         }
-        if (nodes.size < 2 || groupId.isBlank()) return NoraRouteSelector.rank(nodes)
+        if (nodes.size < 2) return nodes
         val scores = nodes.associate { node ->
             val currentScore = instantaneousScore(node.latencyMs)
             val history = quality(groupId, transport, node.guid, nowMillis)
@@ -101,7 +102,8 @@ internal class NoraRouteHealthHistory private constructor(
             node.guid to if (node.latencyMs < 0L) minOf(blended, -10.0) else blended
         }
         return nodes.sortedWith(
-            compareByDescending<NoraNode> { scores[it.guid] ?: instantaneousScore(it.latencyMs) }
+            compareByDescending<NoraNode> { it.latencyMs.compareTo(0L) }
+                .thenByDescending { scores[it.guid] ?: instantaneousScore(it.latencyMs) }
                 .thenBy { if (it.latencyMs > 0L) it.latencyMs else Long.MAX_VALUE }
                 .thenBy { it.guid }
         )

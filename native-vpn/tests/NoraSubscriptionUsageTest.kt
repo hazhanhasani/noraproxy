@@ -48,7 +48,35 @@ class NoraSubscriptionUsageTest {
     @Test fun calculatesRemainingDaysWithoutRoundingDown() {
         val info = NoraSubscriptionUsageReader.parse("expire=172800")!!
         assertEquals("۲ روز باقی‌مانده", info.remainingTimeLabel(1))
-        assertEquals("۱ روز باقی‌مانده", info.remainingTimeLabel(86401))
+        assertEquals("۱ روز باقی‌مانده", info.remainingTimeLabel(86400))
+        assertEquals("۲۳ ساعت و ۵۹ دقیقه باقی‌مانده", info.remainingTimeLabel(86401))
+    }
+
+    @Test fun lastDayUsesTheSameClockForCardsAndAlerts() {
+        val now = 1_800_000_000L
+        for ((remaining, label) in listOf(
+            1 to "کمتر از یک دقیقه", 59 to "کمتر از یک دقیقه", 60 to "۱ دقیقه",
+            3540 to "۵۹ دقیقه", 3600 to "۱ ساعت", 3660 to "۱ ساعت و ۱ دقیقه",
+            82800 to "۲۳ ساعت", 86400 to "۱ روز"
+        )) {
+            val info = NoraSubscriptionUsage(null, null, null, now + remaining)
+            assertEquals("$label باقی‌مانده", info.remainingTimeLabel(now))
+            assertTrue(NoraSubscriptionAlerts.highest(info, now)!!.message.contains(label))
+        }
+        assertEquals("منقضی شده", NoraSubscriptionUsage(null, null, null, now).remainingTimeLabel(now))
+    }
+
+    @Test fun expiryClockWakesAtWarningAndExpiryAndRecomputesOnResume() {
+        val info = NoraSubscriptionUsage(null, null, null, 259_210L)
+        assertEquals(10L, info.nextChangeInSeconds(0))
+        assertNull(NoraSubscriptionAlerts.highest(info, 9))
+        assertEquals("expiring", NoraSubscriptionAlerts.highest(info, 10)!!.code)
+        assertEquals(1L, info.nextChangeInSeconds(259_150))
+        assertEquals(5L, info.nextChangeInSeconds(259_205))
+        assertEquals("expired", NoraSubscriptionAlerts.highest(info, 259_210)!!.code)
+        assertNull(info.nextChangeInSeconds(259_300))
+        assertNull(info.copy(expiresAtSeconds = null).nextChangeInSeconds(0))
+        assertNull(info.copy(expiresAtSeconds = 0).nextChangeInSeconds(0))
     }
 
     @Test fun rejectsOutOfRangeNumbers() {

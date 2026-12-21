@@ -4,6 +4,14 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraRouteSelectorTest {
+    @Test fun aggregateUsageFollowsOnlyTheDisplayedSubscription() {
+        val server = NoraNode("route", "DE", "آلمان", "🇩🇪", 42, subscriptionId = "provider")
+        assertEquals("provider", NoraRouteSelector.usageGroup("", server))
+        assertEquals("chosen", NoraRouteSelector.usageGroup("chosen", null))
+        assertNull(NoraRouteSelector.usageGroup("", null))
+        assertNull(NoraRouteSelector.usageGroup("", server.copy(subscriptionId = "")))
+    }
+
     @Test fun isoCoverageIncludesCountriesAndTerritories() {
         assertTrue(NoraRouteSelector.supportedCountryCount >= 240)
     }

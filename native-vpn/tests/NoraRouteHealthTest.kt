@@ -4,6 +4,15 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraRouteHealthTest {
+    @Test fun aggregateTabSupportsAdaptiveRankingAndNeverPrefersUnmeasuredOverResponsive() {
+        val history = NoraRouteHealthHistory.empty()
+        repeat(3) { history.recordBatch("", "wifi", mapOf("old" to 12L), 1000L + it) }
+        assertEquals(3, history.quality("", "wifi", "old", 2000)!!.sampleCount)
+        assertNull(history.quality("separate", "wifi", "old", 2000))
+        val nodes = listOf(node("old", 0), node("reply", 630), node("failed", -1))
+        assertEquals(listOf("reply", "old", "failed"), history.rank("", "wifi", nodes, 2000).map { it.guid })
+    }
+
     private fun node(guid: String, ping: Long) =
         NoraNode(guid, "DE", "آلمان", "🇩🇪", ping)
 

@@ -4,6 +4,22 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraSelectionPolicyTest {
+    @Test fun allLocationsOnlyFollowsAnUnambiguousExactReplacement() {
+        val changes = mapOf("a" to mapOf("old" to "new"), "b" to mapOf("other" to "x"))
+        assertEquals("new", NoraSelectionPolicy.replacement(changes, "", "old"))
+        assertEquals("new", NoraSelectionPolicy.replacement(changes, "a", "old"))
+        assertNull(NoraSelectionPolicy.replacement(changes, "b", "old"))
+        assertNull(NoraSelectionPolicy.replacement(changes, "", "missing"))
+        assertNull(NoraSelectionPolicy.replacement(changes + ("b" to mapOf("old" to "y")), "", "old"))
+    }
+
+    @Test fun rekeyUpdatesOnlyTheMatchingSyntheticCountry() {
+        assertEquals("UNKNOWN:new", NoraSelectionPolicy.rekeyCountry("UNKNOWN:old", "old", "new"))
+        assertEquals("DE", NoraSelectionPolicy.rekeyCountry("DE", "old", "new"))
+        assertEquals("UNKNOWN:other", NoraSelectionPolicy.rekeyCountry("UNKNOWN:other", "old", "new"))
+        assertNull(NoraSelectionPolicy.rekeyCountry(null, "old", "new"))
+    }
+
     @Test fun offlineSelectionPersistsWithoutAttemptingToStartVpn() {
         assertTrue(NoraSelectionPolicy.shouldChange("server-a", "server-b"))
         assertFalse(NoraSelectionPolicy.mustRestart(false))

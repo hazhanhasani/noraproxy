@@ -16,7 +16,8 @@ internal data class NoraNode(
     val latencyMs: Long,
     val displayName: String = "",
     val protocol: String = "",
-    val launchable: Boolean = true
+    val launchable: Boolean = true,
+    val subscriptionId: String = ""
 )
 
 internal enum class NoraQualityFilter(val label: String) {
@@ -237,7 +238,8 @@ internal object NoraRouteSelector {
                 displayName = profile.remarks.take(160).filterNot { it.isISOControl() }
                     .trim().takeUnless { "://" in it }.orEmpty(),
                 protocol = profile.configType.name,
-                launchable = launchable
+                launchable = launchable,
+                subscriptionId = profile.subscriptionId
             )
         }
 
@@ -248,6 +250,10 @@ internal object NoraRouteSelector {
             .thenBy { it.guid }
 
     fun rank(nodes: List<NoraNode>): List<NoraNode> = nodes.sortedWith(latencyOrder)
+
+    /** An aggregate tab has no quota. Only use the subscription of the displayed route. */
+    fun usageGroup(groupId: String, displayed: NoraNode?): String? =
+        groupId.takeIf { it.isNotBlank() } ?: displayed?.subscriptionId?.takeIf { it.isNotBlank() }
 
     fun bestForCountry(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
         nodes.asSequence().filter { it.launchable && (countryCode == null || it.countryCode == countryCode) }
