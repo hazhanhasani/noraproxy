@@ -34,3 +34,20 @@ class PackageIdentityTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(AssertionError, "^package_uid_missing_or_ambiguous$"):
                 smoke.parse_identity("versionName=0.3.4\nfirstInstallTime=now", packages)
+
+    def test_baseline_permission_disposition_does_not_touch_install_permissions(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy>
+          <node package="com.android.permissioncontroller" text="Allow NoraProxy to send you notifications?"/>
+          <node package="com.android.permissioncontroller" resource-id="com.android.permissioncontroller:id/permission_deny_button"/>
+        </hierarchy>''')
+        self.assertIn("permission_deny_button", smoke.first_run_action(tree).get("resource-id"))
+        tree.find("node").set("text", "Allow apps to install unknown apps?")
+        self.assertIsNone(smoke.first_run_action(tree))
+        self.assertEqual(smoke.startup_landmarks(tree), "system_permission")
+
+    def test_compose_merged_settings_label(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy><node package="app.noraproxy" content-desc="تنظیمات, برگه ۴ از ۴"/></hierarchy>''')
+        self.assertIsNotNone(smoke.settings_target(tree))
+        self.assertEqual(smoke.startup_landmarks(tree), "app_visible,settings_label")

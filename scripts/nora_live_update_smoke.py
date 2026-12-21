@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-from nora_ui_smoke import APP, adb, decline_reports, find, launch, reveal_setting, screen, screen_tree
+from nora_ui_smoke import APP, adb, launch, reveal_setting, screen_tree
 
 OLD = "0.3.4"
 NEW = "0.3.5-beta.1"
@@ -107,6 +107,76 @@ def safe_installer_diagnostic():
     return " ".join(sorted(set(re.findall(r"\bINSTALL_FAILED_[A-Z_]{1,60}\b|\bstatus=-?[0-9]{1,3}\b", data))))
 
 
+def settings_target(root):
+    # Compose exposes either the Persian Text or merged row semantics.
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") == "false":
+            continue
+        for attribute in ("text", "content-desc"):
+            label = " ".join(node.get(attribute, "").strip().split())
+            if label == "تنظیمات" or label.startswith(("تنظیمات, ", "تنظیمات، ")):
+                return node
+    return None
+
+
+def first_run_action(root):
+    # PermissionController's label is not sufficient by itself. Only decline
+    # the explicit Android notifications request; never grant permissions for
+    # update, accessibility, network, location or unrelated services.
+    for package in INSTALLERS - {"com.android.packageinstaller", "com.google.android.packageinstaller"}:
+        notification_prompt = any(
+            node.get("package") == package and ("notification" in node.get("text", "").lower() or
+                                               "اعلان" in node.get("text", ""))
+            for node in root.iter("node"))
+        if notification_prompt:
+            expected_id = package + ":id/permission_deny_button"
+            for node in root.iter("node"):
+                if node.get("package") == package and node.get("resource-id") == expected_id:
+                    return node
+    for node in root.iter("node"):
+        if node.get("package") == APP and node.get("text") in (
+            "بدون ارسال ادامه بده", "متوجه شدم", "بستن"
+        ) and node.get("enabled") != "false":
+            return node
+    return None
+
+
+def startup_landmarks(root):
+    nodes = tuple(root.iter("node"))
+    app = [n for n in nodes if n.get("package") == APP]
+    labels = [n.get("text", "") or n.get("content-desc", "") for n in app]
+    return ",".join(key for key, present in (
+        ("app_visible", bool(app)),
+        ("system_permission", any(n.get("package") in INSTALLERS for n in nodes)),
+        ("launcher", any(n.get("package") in {"com.google.android.apps.nexuslauncher", "com.android.launcher3"} for n in nodes)),
+        ("home", any("افزودن اشتراک" in label for label in labels)),
+        ("settings_label", any("تنظیمات" in label for label in labels)),
+        ("report_modal", any("بدون ارسال" in label for label in labels)),
+        ("changes_modal", any("متوجه شدم" in label for label in labels)),
+    ) if present) or "none"
+
+
+def go_to_settings():
+    deadline = time.monotonic() + 85
+    seen = set()
+    for _ in range(35):
+        if time.monotonic() >= deadline:
+            break
+        root = screen_tree()
+        seen.add(startup_landmarks(root))
+        action = first_run_action(root)
+        if action is not None:
+            tap(action)
+            continue
+        settings = settings_target(root)
+        if settings is not None:
+            tap(settings)
+            print("Entered Settings after first-run consent handling.", flush=True)
+            return
+        time.sleep(0.7)
+    raise AssertionError("open_settings:timeout:" + "|".join(sorted(seen)))
+
+
 def main(path):
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1"
@@ -116,11 +186,9 @@ def main(path):
     adb("install", str(path))  # Seed only; no adb/appops/package command can install the successor.
     before = identity()
     assert before[0] == OLD and installed_digest() == BASELINE, "wrong_baseline_installed"
+    print("Exact public baseline installed and its SHA-256 confirmed.", flush=True)
     launch()
-    decline_reports()
-    if any("متوجه شدم" in l for l, _ in screen()):
-        find("متوجه شدم", tap=True)
-    tap(app_control("تنظیمات", "open_settings"))
+    go_to_settings()
     reveal_setting("به‌روزرسانی برنامه")
     title = "دریافت نسخه‌های آزمایشی (بتا)"
     def switch(tree):
