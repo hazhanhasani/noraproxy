@@ -159,6 +159,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate Telegram publishing scripts, caption and checksum rules
         shell: bash
@@ -438,6 +439,18 @@ jobs:
           done
           echo "NoraProxy launcher title, safe areas, stable vector icons, and crash guard OK"
 
+      - name: Refuse publication options for the private fixed-source OTA fixture
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate'
+        shell: bash
+        env:
+          REQUESTED_PUBLICATION: ${{ inputs.publish_release }}
+        run: |
+          set -euo pipefail
+          test "$REQUESTED_PUBLICATION" = false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "${{ steps.nora_version.outputs.version }}" = 0.3.4
+          test "${{ steps.nora_version.outputs.base_code }}" = 253
+
       - name: Require the permanent signing secrets
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
@@ -509,7 +522,51 @@ jobs:
           done
           echo "Trusted debug APK is install-compatible with stable NoraProxy releases."
 
+      - name: Verify the fixed updater using an unpublished signed fixture on Android 15
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate'
+        env:
+          ANDROID_SERIAL: emulator-5554
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/nora-release.jks" "$RUNNER_TEMP/nora-release.signing.properties"
+          mapfile -d '' FIXTURES < <(find upstream/V2rayNG/app/build/outputs/apk/playstore/debug -maxdepth 1 -type f -name '*_x86_64.apk' -print0)
+          test "${#FIXTURES[@]}" -eq 1
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-fixed-ota"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora-fixed-ota --package "$image" --force --path "$ANDROID_AVD_HOME/nora-fixed-ota.avd"
+          test -s "$ANDROID_AVD_HOME/nora-fixed-ota.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-fixed-ota.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-fixed-ota.ini"
+          emulator -avd nora-fixed-ota -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/nora-fixed-ota-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; rm -f -- "${FIXTURES[0]}"' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || exit 1
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell wm size 1080x2340
+          adb shell wm density 420
+          python3 -B -m unittest discover -s tests -p test_nora_fixed_ota_smoke.py
+          python3 -u scripts/nora_fixed_ota_smoke.py \
+            --fixture "${FIXTURES[0]}" \
+            --fixture-sha256 "$(sha256sum "${FIXTURES[0]}" | cut -d' ' -f1)" \
+            --source-sha "$GITHUB_SHA" \
+            --apksigner "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+
       - name: Upload standalone NoraProxy VPN APK
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/release/android-stable-ota-fix-candidate'
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Native-VPN-Debug-${{ steps.nora_version.outputs.version }}
@@ -518,7 +575,7 @@ jobs:
           retention-days: 14
 
       - name: Build fixed-signature release APK
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate')
         working-directory: upstream/V2rayNG
         env:
           NORA_SIGNING_STORE_PASSWORD: ${{ secrets.NORA_SIGNING_STORE_PASSWORD }}
@@ -527,7 +584,7 @@ jobs:
         run: ./gradlew --no-daemon :app:assemblePlaystoreRelease
 
       - name: Verify release package, signature and SHA256
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate')
         shell: bash
         run: |
           set -euo pipefail
@@ -579,7 +636,7 @@ jobs:
           echo "All release APK signatures and fixed NoraProxy certificate verified."
 
       - name: Upload fixed-signature release APK
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate')
         uses: actions/upload-artifact@v4
         with:
           name: NoraProxy-Signed-Release-${{ steps.nora_version.outputs.version }}
@@ -676,7 +733,7 @@ jobs:
 
   signed-upgrade:
     needs: build-native-vpn
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-stable-ota-fix-candidate')
     permissions:
       contents: read
       actions: read

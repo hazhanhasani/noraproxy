@@ -1,0 +1,486 @@
+"""Exact public Android 0.3.4 -> 0.3.5-beta.1 through the app and OS confirmation."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+from nora_ui_smoke import APP, adb, find, launch, reveal_setting, screen_tree
+
+OLD = "0.3.4"
+NEW = "0.3.5-beta.1"
+BASELINE = "a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430"
+EXPECTED = "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12"
+INSTALLERS = {"com.android.packageinstaller", "com.google.android.packageinstaller",
+              "com.android.permissioncontroller", "com.google.android.permissioncontroller"}
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789.")
+ERRORS = {
+    "هش فایل یکسان نیست": "download_checksum",
+    "حجم APK با اطلاعات به‌روزرسانی یکسان نیست": "download_size",
+    "نوع بسته یا معماری نسخهٔ جدید": "package_abi",
+    "فایل APK قابل شناسایی نیست": "package_archive",
+    "پکیج اشتباه است": "package_name",
+    "شمارهٔ نسخهٔ APK با نسخهٔ انتخاب‌شده": "package_version",
+    "نسخه جدیدتر نیست": "package_version_code",
+    "امضای برنامه تغییر کرده": "package_signer",
+    "فایل نصب تغییر کرده": "install_recheck_checksum",
+    "خطای آماده‌سازی نصب": "install_staging",
+    "خطای نصب اندروید": "android_installer_failure",
+    "بسته معتبر نیست": "android_package_invalid",
+    "problem parsing the package": "android_package_invalid",
+    "package appears to be invalid": "android_package_invalid",
+}
+
+
+def parse_identity(dump, packages):
+    def value(key):
+        matches = re.findall(r"^\s*" + key + r"=(.+)$", dump, re.M)
+        assert matches, "missing_package_" + key
+        return matches[0].strip()
+    # Android 15 uses appId in dumpsys; the public shell command directly
+    # supplies the UID for this package and the emulator's primary user.
+    uids = re.findall(r"^package:" + re.escape(APP) + r"\s+uid:(\d+)\s*$", packages, re.M)
+    assert len(uids) == 1, "package_uid_missing_or_ambiguous"
+    return value("versionName"), value("firstInstallTime"), uids[0]
+
+
+def identity():
+    dump = adb("shell", "dumpsys", "package", APP)
+    packages = adb("shell", "pm", "list", "packages", "--user", "0", "-U", APP)
+    return parse_identity(dump, packages)
+
+
+def known_error(nodes):
+    labels = [node.get("text", "").lower() for node in nodes.iter("node")
+              if node.get("package") in INSTALLERS | {APP}]
+    return next((code for phrase, code in ERRORS.items() if any(phrase in l for l in labels)), None)
+
+
+def until(stage, accepts, seconds=100):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        nodes = screen_tree()
+        result = accepts(nodes)
+        if result is not None and result is not False:
+            return result
+        if reason := known_error(nodes):
+            raise AssertionError(stage + ":" + reason)
+        time.sleep(0.5)
+    raise AssertionError(stage + ":timeout")
+
+
+def nodes_matching(tree, packages, labels):
+    return [n for n in tree.iter("node") if n.get("package") in packages and n.get("enabled") == "true"
+            and (n.get("text", "") in labels or n.get("content-desc", "") in labels)]
+
+
+def tap(node):
+    x, y, u, v = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    assert u > x and v > y, "empty_tap_target"
+    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    time.sleep(.65)
+
+
+def update_control(root, label):
+    def normalized(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    title = normalized(label)
+    matched = []
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") == "false":
+            continue
+        labels = [normalized(node.get(key, "")) for key in ("text", "content-desc")]
+        if not any(value == title or value.startswith((title + ", ", title + "، ")) for value in labels):
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            matched.append(((node.get("clickable") == "true", (rect[2]-rect[0])*(rect[3]-rect[1])), node))
+    return max(matched, default=(None, None), key=lambda pair: pair[0])[1]
+
+
+def update_view_scroll(root):
+    rects = []
+    for node in root.iter("node"):
+        if node.get("package") != APP:
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            rects.append(((node.get("scrollable") == "true", (rect[2]-rect[0])*(rect[3]-rect[1])), rect))
+    if not rects:
+        return None
+    _, (left, top, right, bottom) = max(rects, key=lambda pair: pair[0])
+    x = str((left + right) // 2)
+    return (x, str(top + (bottom - top) * 7 // 10), x,
+            str(top + (bottom - top) // 5), "460")
+
+
+def app_control(label, stage, seconds=100):
+    scrolls = 0
+
+    def inspect(root):
+        nonlocal scrolls
+        if reason := known_error(root):
+            raise AssertionError(stage + ":" + reason)
+        target = update_control(root, label)
+        if target is not None:
+            return target
+        if scrolls < 6 and (coords := update_view_scroll(root)) is not None:
+            adb("shell", "input", "swipe", *coords)
+            scrolls += 1
+        return None
+
+    return until(stage, inspect, seconds)
+
+
+def span_hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def installed_digest():
+    paths = adb("shell", "pm", "path", APP).splitlines()
+    assert len(paths) == 1, "unexpected_installed_app_path_count"
+    path = paths[0].removeprefix("package:")
+    assert paths[0].startswith("package:") and re.fullmatch(
+        r"/data/app/[A-Za-z0-9._~=/-]+/base\.apk", path
+    ), "unexpected_installed_app_path"
+    # Hash the actual installed bytes on Android; a 45 MB ADB copy adds
+    # an unnecessary failure mode to either side of the installation.
+    checksum = adb("exec-out", "sha256sum", path).split()
+    assert len(checksum) == 2 and checksum[1] == path and re.fullmatch(
+        r"[0-9a-f]{64}", checksum[0]
+    ), "installed_app_digest_unavailable"
+    return checksum[0]
+
+
+def installer_diagnostic_categories(logs, dump):
+    # Raw dumps stay inside the disposable emulator process. Return only
+    # status IDs and fixed categories; never print intents, callers or paths.
+    allow = set(re.findall(r"\bINSTALL_FAILED_[A-Z_]{1,60}\b|\bstatus=-?[0-9]{1,3}\b", logs))
+    lines = logs.splitlines()
+    if any((APP.lower() in line.lower() or "NoraInstallResultActivity" in line)
+           and any(marker in line.lower() for marker in (
+               "background activity start denied", "background activity launch blocked",
+               "abort background activity starts", "bal_block", "background launch is not allowed",
+           )) for line in lines):
+        allow.add("nora_callback_background_launch_block")
+    for section in re.split(r"(?m)^\s*(?:Session|sessionId=)", dump):
+        if not re.search(r"installerPackageName[=:]\s*" + re.escape(APP) + r"(?=\s|$|,|})", section):
+            continue
+        allow.add("nora_packageinstaller_session_present")
+        if re.search(r"(?:committed|mCommitted)[=:]\s*true", section, re.I):
+            allow.add("nora_packageinstaller_session_committed")
+        if re.search(r"(?:sealed|mSealed)[=:]\s*true", section, re.I):
+            allow.add("nora_packageinstaller_session_sealed")
+    return " ".join(sorted(allow))
+
+
+def safe_installer_diagnostic():
+    def optional(*command):
+        try:
+            return adb(*command)
+        except AssertionError:
+            return ""
+    logs = optional("shell", "logcat", "-d", "-s", "NoraProxyInstall:E", "PackageInstaller:V",
+                    "PackageInstallerSession:V", "ActivityTaskManager:V")
+    dump = optional("shell", "dumpsys", "package", "installs")
+    return installer_diagnostic_categories(logs, dump)
+
+
+def settings_target(root):
+    # Compose exposes either the Persian Text or merged row semantics.
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") == "false":
+            continue
+        for attribute in ("text", "content-desc"):
+            label = " ".join(node.get(attribute, "").strip().split())
+            if label == "تنظیمات" or label.startswith(("تنظیمات, ", "تنظیمات، ")):
+                return node
+    return None
+
+
+def first_run_action(root):
+    # PermissionController's label is not sufficient by itself. Only decline
+    # the explicit Android notifications request; never grant permissions for
+    # update, accessibility, network, location or unrelated services.
+    for package in INSTALLERS - {"com.android.packageinstaller", "com.google.android.packageinstaller"}:
+        notification_prompt = any(
+            node.get("package") == package and ("notification" in node.get("text", "").lower() or
+                                               "اعلان" in node.get("text", ""))
+            for node in root.iter("node"))
+        if notification_prompt:
+            identities = {name + ":id/permission_deny_button" for name in (
+                "com.android.permissioncontroller", "com.google.android.permissioncontroller"
+            )}
+            for node in root.iter("node"):
+                if node.get("package") == package and node.get("resource-id") in identities:
+                    return node
+    for node in root.iter("node"):
+        if node.get("package") == APP and node.get("text") in (
+            "بدون ارسال ادامه بده", "متوجه شدم", "بستن"
+        ) and node.get("enabled") != "false":
+            return node
+    return None
+
+
+def startup_landmarks(root):
+    nodes = tuple(root.iter("node"))
+    app = [n for n in nodes if n.get("package") == APP]
+    labels = [n.get("text", "") or n.get("content-desc", "") for n in app]
+    return ",".join(key for key, present in (
+        ("app_visible", bool(app)),
+        ("system_permission", any(n.get("package") in INSTALLERS for n in nodes)),
+        ("launcher", any(n.get("package") in {"com.google.android.apps.nexuslauncher", "com.android.launcher3"} for n in nodes)),
+        ("home", any("افزودن اشتراک" in label for label in labels)),
+        ("settings_label", any("تنظیمات" in label for label in labels)),
+        ("report_modal", any("بدون ارسال" in label for label in labels)),
+        ("changes_modal", any("متوجه شدم" in label for label in labels)),
+    ) if present) or "none"
+
+
+def beta_switch_ui(root):
+    title = "دریافت نسخه‌های آزمایشی (بتا)"
+
+    def normalize(text):
+        return " ".join(text.replace("\u200c", "").split())
+
+    matches = []
+    for node in root.iter("node"):
+        if node.get("package") != APP or node.get("enabled") != "true":
+            continue
+        if not any(normalize(title) in normalize(node.get(key, ""))
+                   for key in ("text", "content-desc")):
+            continue
+        rect = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1]:
+            matches.append(((node.get("checkable") == "true",
+                             node.get("clickable") == "true",
+                             (rect[2] - rect[0]) * (rect[3] - rect[1])), node))
+    return max(matches, default=(None, None), key=lambda pair: pair[0])[1]
+
+
+def exact_beta_offer(tree):
+    return any(NEW in n.get("text", "").translate(DIGITS)
+               and "آزمایشی" in n.get("text", "")
+               for n in tree.iter("node") if n.get("package") == APP)
+
+
+def offered_state(root):
+    labels = [node.get("text", "") or node.get("content-desc", "")
+              for node in root.iter("node") if node.get("package") == APP]
+    state = set()
+    for label in labels:
+        if "بررسی نسخه جدید..." in label:
+            state.add("checking")
+        if "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست" in label:
+            state.add("no_matching_release")
+        if "بستهٔ هم‌نوع با نصب فعلی" in label:
+            state.add("no_compatible_asset")
+        if "بررسی ناموفق" in label:
+            state.add("check_failed")
+            for code in re.findall(r"\bHTTP ([45][0-9]{2})\b", label):
+                state.add("http_" + code)
+        if "نسخهٔ آزمایشی نورا منتشر شد" in label and NEW not in label.translate(DIGITS):
+            state.add("different_beta")
+    switch = beta_switch_ui(root)
+    if switch is not None and switch.get("checkable") == "true":
+        state.add("switch_on" if switch.get("checked") == "true" else "switch_off")
+    return ",".join(sorted(state)) or "no_known_state"
+
+
+def await_exact_beta():
+    observed = set()
+    retries = {"toggle": 0, "check": 0}
+
+    def inspect(root):
+        if exact_beta_offer(root):
+            return True
+        current = offered_state(root)
+        observed.add(current)
+        if "switch_off" in current and not retries["toggle"]:
+            # Replay only an unambiguously dropped tap, never toggle off a
+            # selected channel when checked state is not exposed.
+            tap(beta_switch_ui(root))
+            retries["toggle"] += 1
+        if "check_failed" in current and not retries["check"]:
+            check = update_control(root, "بررسی نسخهٔ جدید")
+            if check is not None:
+                tap(check)
+                retries["check"] += 1
+        return None
+
+    try:
+        until("exact_public_beta_not_currently_offered", inspect, 135)
+    except AssertionError as exc:
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
+def go_to_settings():
+    deadline = time.monotonic() + 85
+    seen = set()
+    for _ in range(35):
+        if time.monotonic() >= deadline:
+            break
+        root = screen_tree()
+        seen.add(startup_landmarks(root))
+        action = first_run_action(root)
+        if action is not None:
+            tap(action)
+            continue
+        settings = settings_target(root)
+        if settings is not None:
+            tap(settings)
+            print("Entered Settings after first-run consent handling.", flush=True)
+            return
+        time.sleep(0.7)
+    raise AssertionError("open_settings:timeout:" + "|".join(sorted(seen)))
+
+
+def update_confirmation(root):
+    controls = nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"})
+    if controls:
+        return controls[0]
+    # Some Android installer releases expose a generic positive-button label
+    # (or localized text). Require an unmistakable actual update confirmation
+    # window, AND a positive button owned by the same OS installer.
+    for package in INSTALLERS:
+        messages = [node.get("text", "").lower() for node in root.iter("node")
+                    if node.get("package") == package]
+        confirm = any(
+            "want to update this app" in m or "install an update" in m for m in messages)
+        if confirm:
+            for node in root.iter("node"):
+                if node.get("package") == package and node.get("resource-id") == "android:id/button1" \
+                        and node.get("enabled") == "true":
+                    return node
+    return None
+
+
+def source_permission_allowed():
+    status = adb("shell", "cmd", "appops", "get", "--user", "0", APP, "REQUEST_INSTALL_PACKAGES")
+    return re.search(r"(?m)REQUEST_INSTALL_PACKAGES:\s*allow\b", status) is not None
+
+
+def handoff_landmarks(root):
+    observed = []
+    for package, tag in ((APP, "nora"), ("com.android.settings", "source_settings"),
+                         ("com.android.packageinstaller", "aosp_installer"),
+                         ("com.google.android.packageinstaller", "google_installer"),
+                         ("com.android.permissioncontroller", "aosp_permission_controller"),
+                         ("com.google.android.permissioncontroller", "google_permission_controller"),
+                         ("com.google.android.apps.nexuslauncher", "launcher")):
+        labels = [node.get("text", "") or node.get("content-desc", "") for node in root.iter("node")
+                  if node.get("package") == package]
+        if labels:
+            observed.append(tag)
+        if package == APP:
+            for keyword, category in (
+                ("فایل به نصب‌کننده اندروید منتقل شد", "nora_session_committed"),
+                ("در حال آماده‌سازی نصب امن", "nora_staging_session"),
+                ("اجازه نصب", "nora_source_permission"),
+                ("APK و امضای آن تأیید شد", "nora_download_verified"),
+            ):
+                if any(keyword in label for label in labels):
+                    observed.append(category)
+    return ",".join(observed) or "none"
+
+
+def await_confirmation():
+    observed = set()
+    seen_retry = set()
+    def inspect(root):
+        state = handoff_landmarks(root)
+        observed.add(state)
+        for transition in ("nora_staging_session", "nora_session_committed"):
+            if transition in state and transition not in seen_retry:
+                print("Observed second-tap installer transition:", transition, flush=True)
+                seen_retry.add(transition)
+        return update_confirmation(root)
+    try:
+        return until("android_user_confirmation", inspect)
+    except AssertionError as exc:
+        # Fixed category/landmark IDs only, never raw Android UI or appops output.
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
+def main(path):
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert adb("shell", "getprop", "ro.kernel.qemu") == "1"
+    assert adb("shell", "getprop", "ro.build.version.sdk") == "35"
+    assert f"package:{APP}" not in adb("shell", "pm", "list", "packages").splitlines(), "not_disposable"
+    assert span_hash(path) == BASELINE, "wrong_baseline_bytes"
+    adb("install", str(path))  # Seed only; no adb/appops/package command can install the successor.
+    before = identity()
+    assert before[0] == OLD and installed_digest() == BASELINE, "wrong_baseline_installed"
+    print("Exact public baseline installed and its SHA-256 confirmed.", flush=True)
+    # This disposable fixture has the same first-launch notification readiness
+    # as the signed-upgrade job. Install-from-source and final update approval
+    # are still driven exclusively through the live app/Android UI below.
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    launch()
+    go_to_settings()
+    reveal_setting("به‌روزرسانی برنامه")
+    find("نسخه و به‌روزرسانی")
+    print("Updater page opened; checking visible opt-in and exact release.", flush=True)
+    opt = until("opt_in_switch", beta_switch_ui)
+    if opt.get("checkable") == "true":
+        assert opt.get("checked") == "false", "beta_on_by_default"
+    assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
+    tap(opt)
+    # Signed release preferences are intentionally not readable via run-as.
+    # Observable proof is the exact prerelease appearing only after the tap.
+    await_exact_beta()
+    print("Explicit opt-in displayed the exact public Beta.", flush=True)
+    tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
+    install = app_control("نصب به‌روزرسانی", "download_or_validation", 260)
+    print("Nora downloaded and verified the exact offered Beta; the real Install control is ready.", flush=True)
+    tap(install)
+    first = until("installer_or_source_settings", lambda root: (
+        (update_confirmation(root), "os") if update_confirmation(root) is not None
+        else ((sources[0], "settings") if (sources := nodes_matching(
+            root, {"com.android.settings"}, {"Allow from this source"})) else None)), 100)
+    button, phase = first
+    if phase == "settings":
+        # Visit the real Android UI and confirm positive authorization through a
+        # read-only appops query. Never use appops to change this permission.
+        if not source_permission_allowed():
+            tap(button)
+        until("install_source_permission_not_enabled", lambda _: source_permission_allowed(), 15)
+        print("Android approved NoraProxy as an install source via Settings.", flush=True)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        target = app_control("نصب به‌روزرسانی", "retry_after_source_permission", 100)
+        print("Retry target is an actual clickable updater control:",
+              target.get("clickable") == "true", flush=True)
+        tap(target)
+        print("Installer evidence immediately after retry:", safe_installer_diagnostic() or "none", flush=True)
+        button = await_confirmation()
+    tap(button)  # The OS's visible final confirmation on this hosted emulator.
+    print("Tapped the authenticated Android installer confirmation.", flush=True)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        after = identity()
+        if after[0] == NEW:
+            assert after[1:] == before[1:], "installation_identity_changed"
+            assert installed_digest() == EXPECTED, "wrong_successor_installed_bytes"
+            print("Public 0.3.4 opted into Beta, downloaded and installed exact public 0.3.5-beta.1 through Android confirmation; original install identity retained.")
+            return
+        if reason := known_error(screen_tree()):
+            raise AssertionError("post_confirmation:" + reason)
+        time.sleep(2)
+    raise AssertionError("post_confirmation:version_did_not_change")
+
+
+if __name__ == "__main__":
+    try:
+        main(Path(sys.argv[1]))
+    except Exception as exc:
+        # Keep logs suitable for unattended jobs: own fixed-stage messages and bounded OS identifiers only.
+        category = str(exc) if isinstance(exc, AssertionError) else type(exc).__name__
+        print(f"In-app update check stopped: {category}")
+        try:
+            print("Allowlisted package installer diagnostics:", safe_installer_diagnostic() or "none")
+        except Exception:
+            pass
+        raise SystemExit(1) from None
