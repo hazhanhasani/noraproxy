@@ -323,6 +323,45 @@ def native_documents_check():
     print("Dual-stack WireGuard and SSH persisted; disabled imports leave the encrypted vault unchanged.")
 
 
+def manual_route_check():
+    """Two separate shares must append. Picking a specific route must survive a cold start."""
+    import uuid
+    adb("uninstall", APP)
+    adb("shell", "wm", "size", "1080x2520")
+    adb("shell", "wm", "density", "350")
+    install()
+    launch()
+    decline_reports()
+    assert adb("shell", "settings", "get", "global", "airplane_mode_on") == "1"
+    for port, name in [(45001, "Germany-Alpha"), (45002, "Germany-Beta")]:
+        sample = f"vless://{uuid.uuid4()}@127.0.0.1:{port}?encryption=none&type=tcp#{name}"
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "am", "start", "-W", "-n", APP + "/com.v2ray.ang.ui.UrlSchemeActivity",
+            "-a", "android.intent.action.SEND", "-t", "text/plain", "--es",
+            "android.intent.extra.TEXT", shlex.quote(sample))
+        find("افزودن اشتراک یا کانفیگ")
+        find("وارد کردن", tap=True)
+        find("Germany-")
+    find("لوکیشن‌ها", tap=True)
+    find("همهٔ سرورها", tap=True)
+    find("Germany-Alpha")
+    find("Germany-Beta", tap=True)
+    find("انتخاب دستی")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    nodes = find("انتخاب دستی")
+    assert any("Germany-Beta" in label for label, _ in nodes), "Manual selection changed on relaunch"
+    assert "CoreVpnService" not in adb("shell", "dumpsys", "activity", "services", APP)
+    find("لوکیشن‌ها", tap=True)
+    find("انتخاب خودکار", tap=True)
+    find("Germany-")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    nodes = find("Germany-")
+    assert not any("انتخاب دستی" in label for label, _ in nodes), "Automatic selection retained a manual pin"
+    print("Confirmed shares append, exact offline selection survives relaunch and automatic mode clears the pin.")
+
+
 def run():
     # Wait until Android's initial setup finishes changing display and radio settings.
     time.sleep(6)
@@ -448,6 +487,7 @@ def run():
     print("Offline upgrade, navigation, history search, relaunch and compact clean install passed.")
     native_profile_check()
     native_documents_check()
+    manual_route_check()
 
 
 if __name__ == '__main__':

@@ -36,7 +36,8 @@ internal object SharedTunnel {
             Toast.makeText(context, "فایل یا متن ورودی معتبر نیست", Toast.LENGTH_LONG).show()
             return true
         }
-        if (uri == null && TunnelProfiles.detect(text) == null) return false
+        // ACTION_SEND text follows the same confirmation and append path as a file.
+        // Decoding an entire URI here would corrupt escaped delimiters and literal '+'.
         pending.value = Incoming(text)
         return true
     }

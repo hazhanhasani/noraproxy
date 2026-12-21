@@ -58,6 +58,7 @@ internal object NoraImportCoordinator {
                         onSuccess = { count ->
                             if (count > 0) {
                                 viewModel.setupGroupTab(forceRefresh = true).join()
+                                NoraForegroundSubscriptions.imported()
                                 message("تعداد $count کانفیگ خام به Default اضافه شد")
                             } else {
                                 message("کانفیگ معتبری دریافت نشد؛ اطلاعات قبلی حفظ شدند")
@@ -85,7 +86,10 @@ internal object NoraImportCoordinator {
                                     val current = MmkvManager.decodeSubscription(resolved.guid)
                                     // Fetch only this group under the same lock as refresh/rename/delete.
                                     val result = current?.let {
-                                        AngConfigManager.updateConfigViaSub(SubscriptionCache(resolved.guid, it))
+                                        NoraForegroundSubscriptions.updateKeepingMeasuredDelays(
+                                            SubscriptionCache(resolved.guid, it),
+                                            activity.getSharedPreferences(NoraRoutePreferences.FILE, android.content.Context.MODE_PRIVATE)
+                                        )
                                     }
                                     if (result != null && result.successCount > 0) {
                                         updated++
@@ -104,6 +108,7 @@ internal object NoraImportCoordinator {
                     }
 
                     viewModel.setupGroupTab(forceRefresh = true).join()
+                    NoraForegroundSubscriptions.imported()
                     val newSelection = report.third.second
                     // Switching groups during an active VPN session is unsafe.
                     if (!viewModel.uiState.value.isRunning && newSelection != null) {

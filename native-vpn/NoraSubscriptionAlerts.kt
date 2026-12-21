@@ -10,8 +10,8 @@ internal data class NoraSubscriptionAlert(
 )
 
 internal object NoraSubscriptionAlerts {
-    private const val WARNING_TRAFFIC = 0.80f
-    private const val CRITICAL_TRAFFIC = 0.90f
+    private const val WARNING_TRAFFIC = 80
+    private const val CRITICAL_TRAFFIC = 90
     private const val EXPIRY_WARNING_SECONDS = 3L * 24 * 60 * 60
 
     /** Alerts use only verified provider metadata; missing fields never become guessed values. */
@@ -31,26 +31,30 @@ internal object NoraSubscriptionAlerts {
                     NoraSubscriptionAlertLevel.Critical
                 )
                 remaining <= EXPIRY_WARNING_SECONDS -> {
-                    val days = ((remaining + 86_399L) / 86_400L).coerceAtLeast(1L)
                     alerts += NoraSubscriptionAlert(
                         "expiring", "نزدیک‌شدن به پایان اعتبار",
-                        "حدود ${persianNumber(days.toString())} روز تا پایان اعتبار باقی مانده است.",
+                        "${remainingDuration(remaining)} تا پایان اعتبار باقی مانده است.",
                         NoraSubscriptionAlertLevel.Warning
                     )
                 }
             }
         }
-        val percent = usage.usagePercent()
+        val percent = usage.wholeUsagePercent()
         if (percent != null) {
             when {
+                percent == 100 -> alerts += NoraSubscriptionAlert(
+                    "traffic_exhausted", "حجم اشتراک تمام شده",
+                    "طبق آخرین گزارش ارائه‌دهنده، حجم باقی‌مانده صفر است.",
+                    NoraSubscriptionAlertLevel.Critical
+                )
                 percent >= CRITICAL_TRAFFIC -> alerts += NoraSubscriptionAlert(
                     "traffic_critical", "مصرف اشتراک به سقف نزدیک شده",
-                    "${persianNumber((percent * 100).toInt().toString())}٪ از حجم اشتراک مصرف شده است.",
+                    "${persianNumber(percent.toString())}٪ از حجم اشتراک مصرف شده است.",
                     NoraSubscriptionAlertLevel.Critical
                 )
                 percent >= WARNING_TRAFFIC -> alerts += NoraSubscriptionAlert(
                     "traffic_warning", "هشدار مصرف اینترنت",
-                    "${persianNumber((percent * 100).toInt().toString())}٪ از حجم اشتراک مصرف شده است.",
+                    "${persianNumber(percent.toString())}٪ از حجم اشتراک مصرف شده است.",
                     NoraSubscriptionAlertLevel.Warning
                 )
             }

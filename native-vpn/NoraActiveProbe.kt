@@ -7,6 +7,45 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** A stalled worker must not block all further scans. Size of a healthy batch is unbounded. */
+internal class NoraBatchTimeout(
+    private val scope: CoroutineScope,
+    private val clockMs: () -> Long,
+    private val onTimeout: (String) -> Unit,
+    private val pause: suspend (Long) -> Unit = { delay(it) }
+) {
+    private var request: String? = null
+    private var lastProgress = 0L
+    private var watchdog: Job? = null
+
+    fun start(id: String) {
+        stop()
+        request = id
+        lastProgress = clockMs()
+        watchdog = scope.launch {
+            while (request == id) {
+                val remaining = 60_000L - (clockMs() - lastProgress)
+                if (remaining <= 0L) {
+                    request = null
+                    onTimeout(id)
+                    return@launch
+                }
+                pause(remaining)
+            }
+        }
+    }
+
+    fun progress(id: String) {
+        if (id == request) lastProgress = clockMs()
+    }
+
+    fun stop() {
+        request = null
+        watchdog?.cancel()
+        watchdog = null
+    }
+}
+
 internal enum class NoraProbeStatus { Idle, Measuring, Completed, Incomplete, TimedOut }
 
 /** In-memory identity is used for correlation only and never enters a report. */

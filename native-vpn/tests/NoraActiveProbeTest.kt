@@ -20,6 +20,29 @@ class NoraActiveProbeTest {
 
     @AfterEach fun cleanup() { scope.cancel() }
 
+    @Test fun onlyAnIdleCurrentBatchTimesOutAndAllowsRetry() {
+        var now = 0L
+        val timedOut = mutableListOf<String>()
+        val timer = NoraBatchTimeout(scope, { now }, { timedOut.add(it) }) { ticks.receive() }
+        timer.start("first")
+        now = 50_000
+        timer.progress("first")
+        now = 60_000
+        check(ticks.trySend(Unit).isSuccess)
+        assertTrue(timedOut.isEmpty())
+        now = 100_000
+        timer.progress("stale")
+        now = 110_000
+        check(ticks.trySend(Unit).isSuccess)
+        assertEquals(listOf("first"), timedOut)
+        timer.start("cancelled")
+        timer.stop()
+        timer.start("retry")
+        now += 60_000
+        check(ticks.trySend(Unit).isSuccess)
+        assertEquals(listOf("first", "retry"), timedOut)
+    }
+
     @Test fun ignoresStaleAndDuplicateRepliesWithoutCancellingCurrentMeasurement() {
         assertTrue(probe.begin("1", route, manual = true))
         assertFalse(probe.begin("2", route, manual = false))

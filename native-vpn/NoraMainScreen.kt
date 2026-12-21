@@ -398,19 +398,29 @@ fun MainScreen(
     // Keep the user's preferred country across app restarts, while the real
     // selected server GUID remains managed by the VPN backend.
     val routePreferences = remember(context) {
-        context.getSharedPreferences("nora_route", android.content.Context.MODE_PRIVATE)
+        context.getSharedPreferences(NoraRoutePreferences.FILE, android.content.Context.MODE_PRIVATE)
     }
     var selectedCountry by remember(appState.selectedGroupId) {
         mutableStateOf(routePreferences.getString("preferred_country:" + appState.selectedGroupId, null))
     }
-    var pinnedRouteGuid by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf<String?>(null) } }
-    var manualRoutePinned by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf(false) } }
+    var pinnedRouteGuid by key(appState.selectedGroupId) {
+        rememberSaveable { mutableStateOf(NoraRoutePreferences.pin(routePreferences, appState.selectedGroupId)) }
+    }
+    var manualRoutePinned by key(appState.selectedGroupId) {
+        rememberSaveable { mutableStateOf(pinnedRouteGuid != null) }
+    }
     var countryServerPicker by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf<String?>(null) } }
     val refreshedRoutes by NoraForegroundSubscriptions.routeReplacements.collectAsStateWithLifecycle()
     LaunchedEffect(refreshedRoutes, appState.selectedGroupId, pinnedRouteGuid) {
-        val replacements = refreshedRoutes[appState.selectedGroupId]
-        val replacement = pinnedRouteGuid?.let { replacements?.get(it) }
-        if (replacement != null) pinnedRouteGuid = replacement
+        val group = appState.selectedGroupId
+        val old = pinnedRouteGuid ?: selectedCountry?.takeIf { it.startsWith("UNKNOWN:") }
+            ?.substringAfter(':') ?: return@LaunchedEffect
+        val next = if (manualRoutePinned) NoraRoutePreferences.pin(routePreferences, group)
+            else NoraSelectionPolicy.replacement(refreshedRoutes, group, old)
+        if (next != null && next != old) {
+            selectedCountry = NoraSelectionPolicy.rekeyCountry(selectedCountry, old, next)
+            if (pinnedRouteGuid != null) pinnedRouteGuid = next
+        }
     }
     var recentCountry by remember {
         mutableStateOf(routePreferences.getString("recent_country:" + appState.selectedGroupId, null))
@@ -462,6 +472,7 @@ fun MainScreen(
         } == true || !appState.isRunning || sessionClock.isSwitching) NoraProbeState() else currentProbe
     val connectedPing = activeProbe.latest
     val globalPingProgress by mainViewModel.noraGlobalPingProgress.collectAsStateWithLifecycle()
+    val scanTimedOut by mainViewModel.noraGlobalPingTimedOut.collectAsStateWithLifecycle()
     val globalPingCompletedAt by mainViewModel.noraGlobalPingCompletedAtMs.collectAsStateWithLifecycle()
     var handledProbe by remember(mainViewModel) {
         mutableStateOf(mainViewModel.noraCompletedProbe.value?.first)
@@ -484,7 +495,7 @@ fun MainScreen(
     LaunchedEffect(appState.groups, appState.isTesting, loading) { refreshTick++ }
     // MMKV profile parsing and quality sorting can touch hundreds of nodes:
     // keep both strictly off the Compose UI thread during scrolling.
-    var routeSnapshot by remember(appState.selectedGroupId) {
+    var routeSnapshot by remember(appState.selectedGroupId, refreshedRoutes) {
         mutableStateOf<List<NoraNode>?>(null)
     }
     LaunchedEffect(
@@ -587,6 +598,13 @@ fun MainScreen(
     }
     var usageByGroup by remember { mutableStateOf<Map<String, NoraSubscriptionUsage>>(emptyMap()) }
     var usageRefresh by remember { mutableIntStateOf(0) }
+    val importRevision by NoraForegroundSubscriptions.importRevision.collectAsStateWithLifecycle()
+    LaunchedEffect(importRevision) {
+        if (importRevision > 0L) {
+            refreshTick++
+            usageRefresh++
+        }
+    }
     // Quota/expiry comes from the same provider response used for subscription refresh.
     // Never issue a separate direct request from the app process.
     LaunchedEffect(subscriptions, usageRefresh) {
@@ -600,12 +618,24 @@ fun MainScreen(
                 .toMap()
         }
     }
-    var groupQuery by remember { mutableStateOf("") }
+    // One foreground clock for Home, subscription cards and the warning filter.
+    // Metadata changes and app resume restart it without a subscription request.
+    var usageNow by remember { mutableStateOf(System.currentTimeMillis() / 1000L) }
+    LaunchedEffect(appVisible, usageByGroup) {
+        while (appVisible) {
+            val now = System.currentTimeMillis()
+            usageNow = now / 1000L
+            val next = usageByGroup.values.mapNotNull { it.nextChangeInSeconds(usageNow) }
+                .minOrNull() ?: break
+            delay(next.coerceAtMost(60L) * 1000L - now % 1000L)
+        }
+    }
+    var groupQuery by rememberSaveable { mutableStateOf("") }
     var groupFilter by rememberSaveable { mutableStateOf(NoraGroupFilter.All) }
-    val matchingGroups = remember(subscriptions, groupQuery, groupFilter, usageByGroup, groupRefreshStatuses, refreshTick) {
+    val matchingGroups = remember(subscriptions, groupQuery, groupFilter, usageByGroup, groupRefreshStatuses, usageNow) {
         subscriptions.filter { group ->
             val warning = groupRefreshStatuses[group.guid]?.phase == NoraGroupRefreshPhase.Failed ||
-                NoraSubscriptionAlerts.highest(usageByGroup[group.guid]) != null
+                NoraSubscriptionAlerts.highest(usageByGroup[group.guid], usageNow) != null
             groupFilter.accepts(group.guid.isEmpty(), group.subscription.url.isNotBlank(),
                 group.subscription.enabled, warning) && NoraSettingsSearch.matches(groupQuery, group.noraTitle())
         }
@@ -742,13 +772,17 @@ fun MainScreen(
         val groupNodes = withContext(Dispatchers.IO) {
             val groupIds = if (probe.second.isNotEmpty()) listOf(probe.second)
                 else NoraForegroundSubscriptions.pingGroupIds(MmkvManager.decodeSubscriptions())
-            groupIds.distinct().mapNotNull { groupId ->
+            val measuredGroups = groupIds.distinct().mapNotNull { groupId ->
                 val loaded = NoraRouteSelector.load(groupId)
                 val measured = loaded.mapNotNull { node ->
                     probe.third[node.guid]?.let { node.copy(latencyMs = it) }
                 }
                 if (measured.isEmpty()) null else groupId to measured
             }
+            // Reuse only fresh replies from enabled groups in the aggregate view.
+            if (probe.second.isEmpty() && measuredGroups.isNotEmpty()) {
+                measuredGroups + ("" to measuredGroups.flatMap { it.second }.distinctBy { it.guid })
+            } else measuredGroups
         }
         if (transport != networkTransport || pingTransportAtStart != transport) return@LaunchedEffect
         groupNodes.forEach { (groupId, measured) ->
@@ -941,10 +975,21 @@ fun MainScreen(
             displayedRoute?.protocol.orEmpty(), hideWidgetName
         )
     }
-    val canChooseRoute = !tunnel.active && !syncingGroups && !powerPending && !groupSwitchBusy &&
-        !groupBusy && !sessionClock.isSwitching && !adShowing && !loading
+    val routeBlock = when {
+        tunnel.active -> "برای تغییر مسیر، ابتدا تونل فعلی را قطع کنید."
+        syncingGroups -> "اشتراک‌ها در حال به‌روزرسانی‌اند. پس از پایان، سرور را انتخاب کنید."
+        sessionClock.isSwitching -> "در حال تعویض مسیر. پس از پایان، دوباره انتخاب کنید."
+        powerPending || adShowing -> "منتظر پایان عملیات اتصال بمانید."
+        groupSwitchBusy || groupBusy || loading || routesLoading -> "در حال آماده‌سازی فهرست سرورها…"
+        else -> null
+    }
+    val canChooseRoute = routeBlock == null
     fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
         if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
+            !NativeSession.state.value.active && !mainViewModel.noraPower.state.value.pending &&
+            !mainViewModel.noraPermissionPending.value && !mainViewModel.isLoading.value &&
+            refreshedRoutes == NoraForegroundSubscriptions.routeReplacements.value &&
+            routeSnapshot?.any { it.launchable && it.guid == route.guid && it.countryCode == route.countryCode } == true &&
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
@@ -965,11 +1010,8 @@ fun MainScreen(
                     recentCountries.joinToString(",")
                 ).apply()
             }
-            routePreferences.edit().apply {
-                val preferenceKey = "preferred_country:" + appState.selectedGroupId
-                if (country == null) remove(preferenceKey)
-                else putString(preferenceKey, country)
-            }.apply()
+            NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, country,
+                route.guid.takeIf { manualServer })
             // This goes through MainActivity.setSelectServer -> ViewModel/MMKV.
             // The activity restarts the native service if already running.
             tunnelControls.selection = null
@@ -977,7 +1019,8 @@ fun MainScreen(
             tab = NoraTab.Home
             return true
         }
-        Toast.makeText(context, "انتخاب ثبت نشد. پس از آماده شدن فهرست دوباره تلاش کنید",
+        refreshTick++
+        Toast.makeText(context, routeBlock ?: "انتخاب ثبت نشد. پس از آماده شدن فهرست دوباره تلاش کنید",
             Toast.LENGTH_SHORT).show()
         return false
     }
@@ -1037,10 +1080,11 @@ fun MainScreen(
                             NoraRouteSelector.forConnectionInOrder(routes, country, pinnedGuid)
                         else NoraRouteSelector.forConnection(routes, country, pinnedGuid))
                             ?: pinnedGuid?.let { old ->
-                                NoraForegroundSubscriptions.routeReplacements.value[groupId]
-                                    ?.get(old)?.let { replacement ->
-                                        if (smartMode) NoraRouteSelector.forConnectionInOrder(routes, country, replacement)
-                                        else NoraRouteSelector.forConnection(routes, country, replacement)
+                                NoraSelectionPolicy.replacement(
+                                    NoraForegroundSubscriptions.routeReplacements.value, groupId, old
+                                )?.let { replacement ->
+                                        val updated = NoraSelectionPolicy.rekeyCountry(country, old, replacement)
+                                        NoraRouteSelector.forConnectionInOrder(routes, updated, replacement)
                                     }
                             }
                         if (route == null) {
@@ -1119,14 +1163,13 @@ fun MainScreen(
                     },
                     onBack = { advancedProfilesVisible = false; refreshTick++ },
                     onNativeAction = { action ->
-                        if (action is MainAction.SelectServer &&
-                            action.guid != mainViewModel.uiState.value.selectedGuid) {
+                        if (action is MainAction.SelectServer && action.guid.isNotBlank()) {
                             pinnedRouteGuid = action.guid
                             manualRoutePinned = true
                             selectedCountry = null
-                            routePreferences.edit().remove(
-                                "preferred_country:" + mainViewModel.uiState.value.selectedGroupId
-                            ).apply()
+                            NoraRoutePreferences.save(routePreferences, mainViewModel.uiState.value.selectedGroupId,
+                                null, action.guid)
+                            tunnelControls.selection = null
                             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
                         }
                     }
@@ -1199,7 +1242,7 @@ fun MainScreen(
                 NoraCountryServersDialog(
                     options = routesByCountry[countryCode].orEmpty(),
                     selectedGuid = pinnedRouteGuid ?: appState.selectedGuid,
-                    canChoose = canChooseRoute,
+                    blockedReason = routeBlock,
                     onDismiss = { countryServerPicker = null },
                     onChoose = { route ->
                         if (chooseRoute(route, countryCode, manualServer = true)) {
@@ -1282,7 +1325,8 @@ fun MainScreen(
                         rechecking = nativeRow == null && power.checks > 0,
                         unconfirmedStop = nativeRow == null && power.unconfirmedTarget == false,
                         usage = usageByGroup[appState.selectedGroupId].takeIf { nativeRow == null },
-                        usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId]).takeIf { nativeRow == null },
+                        usageNow = usageNow,
+                        usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId], usageNow).takeIf { nativeRow == null },
                         testing = appState.isTesting,
                         updateAnnouncement = updateState.announcement(),
                         onToggle = startOrStop,
@@ -1327,6 +1371,8 @@ fun MainScreen(
                         NoraTab.Home -> Unit
                         NoraTab.Locations -> {
                             item {
+                                routeBlock?.let { Text(it, color = amber, fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp)) }
                                 NoraSearch(locationQuery, "کشور، پرچم، پروتکل یا نام سرور") { locationQuery = it }
                                 Spacer(Modifier.height(10.dp))
                                 NoraSegments(NoraLocationTab.entries, locationTab, { it.label }) {
@@ -1365,6 +1411,7 @@ fun MainScreen(
                                                 when {
                                                     syncingGroups -> "در حال به‌روزرسانی اشتراک‌ها"
                                                     appState.isTesting -> "در حال سنجش؛ نمایش آخرین نتیجه"
+                                                    scanTimedOut -> "سنجش متوقف شد. برای تلاش دوباره پینگ را بزنید."
                                                     qualityFilter != NoraQualityFilter.All -> "فیلتر: " + qualityFilter.label
                                                     else -> if (measured > 0) "آخرین نتایج · فیلتر پینگ" else "فیلتر پینگ"
                                                 },
@@ -1372,13 +1419,18 @@ fun MainScreen(
                                             )
                                         }
                                         Button(
-                                            onClick = { importScope.launch { pingAllGroups(showEmpty = true) } },
-                                            enabled = !appState.isTesting && !foregroundWork && !foregroundScanPending &&
-                                                !pingPreparing && !syncingGroups,
+                                            onClick = {
+                                                if (globalPingProgress != null) {
+                                                    pingTransportAtStart = "unknown"
+                                                    mainViewModel.cancelAllPing()
+                                                } else importScope.launch { pingAllGroups(showEmpty = true) }
+                                            },
+                                            enabled = globalPingProgress != null || (!appState.isTesting &&
+                                                !foregroundWork && !foregroundScanPending && !pingPreparing && !syncingGroups),
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp)
                                         ) {
-                                            Text("پینگ", fontSize = 12.sp)
+                                            Text(if (globalPingProgress != null) "توقف" else "پینگ", fontSize = 12.sp)
                                         }
                                     }
                                     if (routeCounts.total > 0) NoraQualityOverview(routeCounts)
@@ -1593,6 +1645,7 @@ fun MainScreen(
                                         numberOfNodes = groupNodeCounts[group.guid] ?: 0,
                                         active = group.guid == appState.selectedGroupId,
                                         usage = usageByGroup[group.guid],
+                                        usageNow = usageNow,
                                         remote = group.subscription.url.isNotBlank(),
                                         subscriptionEnabled = group.subscription.enabled,
                                         refreshStatus = groupRefreshStatuses[group.guid] ?: NoraGroupRefreshStatus(),
@@ -1643,7 +1696,10 @@ fun MainScreen(
                                                                 System.currentTimeMillis(), selectionGoal
                                                             ) else NoraRouteSelector.rank(base)
                                                         }
-                                                        val selected = NoraRouteSelector.bestInOrder(routes, savedCountry)
+                                                        val savedPin = NoraRoutePreferences.pin(routePreferences, group.guid)
+                                                        val selected = NoraRouteSelector.forConnectionInOrder(
+                                                            routes, savedCountry, savedPin
+                                                        )
                                                         if (NoraForegroundSubscriptions.running.value ||
                                                             mainViewModel.noraSessionClock.value.isSwitching ||
                                                             mainViewModel.noraPower.state.value.pending) {
@@ -1652,7 +1708,7 @@ fun MainScreen(
                                                         } else if (selected == null && mainViewModel.uiState.value.isRunning) {
                                                             Toast.makeText(context,
                                                                 if (routes.isEmpty()) "برای انتخاب گروه بدون سرور ابتدا اتصال را قطع کنید"
-                                                                else "کشور ذخیره‌شده موجود نیست. ابتدا اتصال را قطع و مسیر دیگری انتخاب کن.",
+                                                                else "مسیر ذخیره‌شده موجود نیست. ابتدا اتصال را قطع و مسیر دیگری انتخاب کن.",
                                                                 Toast.LENGTH_LONG).show()
                                                         } else {
                                                             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
@@ -2182,6 +2238,7 @@ fun MainScreen(
                                 try {
                                     withContext(Dispatchers.IO) {
                                         NoraGroupRepository.remove(target.guid)
+                                        NoraRoutePreferences.save(routePreferences, target.guid, null, null)
                                     }
                                     deletingGroup = null
                                     onAction(MainAction.RefreshGroups)
@@ -2236,6 +2293,7 @@ private fun NoraHomeContent(
     rechecking: Boolean,
     unconfirmedStop: Boolean,
     usage: NoraSubscriptionUsage?,
+    usageNow: Long,
     usageAlert: NoraSubscriptionAlert?,
     testing: Boolean,
     updateAnnouncement: String?,
@@ -2459,10 +2517,10 @@ private fun NoraHomeContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         NoraInfoTile("حجم اشتراک", usage.remainingTrafficLabel(), Modifier.weight(1f))
                         Box(Modifier.width(1.dp).height(32.dp).background(edge))
-                        NoraInfoTile("اعتبار اشتراک", usage.remainingTimeLabel(),
+                        NoraInfoTile("اعتبار اشتراک", usage.remainingTimeLabel(usageNow),
                             Modifier.weight(1f).padding(start = 14.dp))
                     }
-                    usage.usagePercent()?.let { NoraUsageMeter(it) }
+                    usage.wholeUsagePercent()?.let { NoraUsageMeter(it) }
                 }
             } else {
                 NoraActionRow(R.drawable.nora_tab_subscription,
@@ -2491,10 +2549,11 @@ private fun NoraInfoTile(title: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun NoraUsageMeter(used: Float, modifier: Modifier = Modifier) {
+private fun NoraUsageMeter(percent: Int, modifier: Modifier = Modifier) {
+    val used = percent / 100f
     val tint by animateColorAsState(if (used >= .8f) amber else cyan, label = "quota")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(persianNumber((used * 100).toInt().toString()) + "٪ مصرف شده",
+        Text(persianNumber(percent.toString()) + "٪ مصرف شده",
             color = tint, style = MaterialTheme.typography.labelMedium)
         LinearProgressIndicator(progress = { used },
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
@@ -2840,6 +2899,7 @@ private fun NoraSubscriptionGroupCard(
     numberOfNodes: Int,
     active: Boolean,
     usage: NoraSubscriptionUsage?,
+    usageNow: Long,
     remote: Boolean,
     subscriptionEnabled: Boolean,
     refreshStatus: NoraGroupRefreshStatus,
@@ -2897,7 +2957,7 @@ private fun NoraSubscriptionGroupCard(
             }
         }
         if (remote) {
-            NoraSubscriptionAlerts.highest(usage)?.let { alert ->
+            NoraSubscriptionAlerts.highest(usage, usageNow)?.let { alert ->
                 val alertColor = if (alert.level == NoraSubscriptionAlertLevel.Critical)
                     noraTone(0xFFFF8585, 0xFFB42318) else amber
                 Text(alert.title + " · " + alert.message,
@@ -2937,11 +2997,11 @@ private fun NoraSubscriptionGroupCard(
                 Text(usage?.remainingTrafficLabel() ?: "حجم نامشخص",
                     modifier = Modifier.weight(1f), color = light, fontSize = 11.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(usage?.remainingTimeLabel() ?: "اعتبار نامشخص",
+                Text(usage?.remainingTimeLabel(usageNow) ?: "اعتبار نامشخص",
                     modifier = Modifier.weight(1f), color = muted, fontSize = 11.sp,
                     textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            usage?.usagePercent()?.let { percent ->
+            usage?.wholeUsagePercent()?.let { percent ->
                 NoraUsageMeter(percent, Modifier.padding(start = 2.dp, end = 8.dp))
             }
         }
@@ -3180,7 +3240,7 @@ private fun NoraDiagnosticsDialog(
 private fun NoraCountryServersDialog(
     options: List<NoraNode>,
     selectedGuid: String?,
-    canChoose: Boolean,
+    blockedReason: String?,
     onDismiss: () -> Unit,
     onChoose: (NoraNode) -> Unit
 ) {
@@ -3190,7 +3250,9 @@ private fun NoraCountryServersDialog(
         title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن") },
         text = {
             val recommended = options.firstOrNull()
-            if (recommended == null) {
+            if (blockedReason != null) {
+                Text(blockedReason, color = amber)
+            } else if (recommended == null) {
                 Text("فهرست تغییر کرده است؛ دوباره لوکیشن را انتخاب کنید.")
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp),
@@ -3201,7 +3263,7 @@ private fun NoraCountryServersDialog(
                             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) noraTone(0xFF202C47, 0xFFDEE7FB) else surface2)
-                                .selectable(selected = selected, enabled = canChoose,
+                                .selectable(selected = selected,
                                     role = Role.RadioButton, onClick = { onChoose(route) })
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
