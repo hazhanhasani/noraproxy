@@ -100,17 +100,32 @@ def tap(bounds):
     time.sleep(1)
 
 
+def tap_download(tree):
+    for node in tree.iter("node"):
+        if (node.get("package", "").endswith(".documentsui")
+                and node.get("text") == name(BETA)):
+            print("Opening the verified APK from Downloads", node.get("bounds"))
+            tap(node.get("bounds"))
+            return True
+    return False
+
+
 def confirm(first, from_downloads=False):
     last_view = None
-    for _ in range(11):
+    taps = 0
+    for _ in range(12):
         if package_state()[0] == BETA:
             check_upgrade(first)
             return
         tree = screen_tree()
+        if from_downloads and taps < 3 and tap_download(tree):
+            taps += 1
+            time.sleep(2)
+            continue
         view = [(n.get("package"), n.get("text", "")[:85]) for n in tree.iter("node")
                 if n.get("package", "").endswith(".packageinstaller") and n.get("text")]
         if view != last_view:
-            print("Installer dialog", view)
+            print("Installer dialog", view, sorted({n.get("package", "") for n in tree.iter("node")}))
             last_view = view
         for node in tree.iter("node"):
             if (node.get("package") not in ("com.google.android.packageinstaller", "com.android.packageinstaller")
@@ -126,6 +141,7 @@ def confirm(first, from_downloads=False):
                 tap(node.get("bounds"))
                 break
             if action in ("install", "update") and any("NoraProxy" in s for s in labels):
+                from_downloads = False
                 tap(node.get("bounds"))
                 break
         time.sleep(1)
@@ -144,18 +160,9 @@ def downloads():
         if "package:" + package in adb("shell", "pm", "list", "packages", package).splitlines():
             adb("shell", "appops", "set", package, "REQUEST_INSTALL_PACKAGES", "allow")
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW_DOWNLOADS")
-    find_file = False
-    for _ in range(6):
-        for node in screen_tree().iter("node"):
-            if (node.get("package", "").endswith(".documentsui")
-                    and "NoraProxy-0.3.5" in node.get("text", "")):
-                tap(node.get("bounds"))
-                find_file = True
-                break
-        if find_file:
-            break
-        time.sleep(1)
-    require(find_file, "Could not locate beta in system Downloads")
+    # DocumentsUI switches from a loading grid to list layout after the scanner broadcast.
+    # Read fresh bounds before every tap, and never retry once the installer takes over.
+    time.sleep(4)
     confirm(first, from_downloads=True)
     print("Verified full upgrade from Android Downloads using the system confirmation dialog")
 
@@ -192,7 +199,7 @@ def test():
     abis = adb("shell", "getprop", "ro.product.cpu.abilist").split(",")
     print("AVD supported ABIs", abis)
     direct()
-    cases = [downloads, updater, lambda: direct("x86_64")]
+    cases = [downloads, lambda: direct("x86_64"), updater]
     if "arm64-v8a" in abis:
         cases.extend([lambda: direct("arm64-v8a"), lambda: direct("arm64-v8a", "arm64-v8a")])
     failures = []
