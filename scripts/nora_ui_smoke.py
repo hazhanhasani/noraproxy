@@ -366,7 +366,9 @@ def manual_route_check():
               key=lambda b: int(re.findall(r"\d+", b)[1]))
     x, y, u, v = map(int, re.findall(r"\d+", tab))
     adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    find("۲ کانفیگ")
     find("اشتراک آنلاین", tap=True)
+    find("گروهی با این شرایط پیدا نشد")
     find("android.widget.EditText", tap=True)
     adb("shell", "input", "text", "plan12")
     time.sleep(.8)
@@ -379,10 +381,23 @@ def manual_route_check():
     nodes = [node for node in screen_tree().iter("node") if node.get("package") == APP]
     assert any(node.get("class") == "android.widget.EditText" and "plan12" in node.get("text", "")
                for node in nodes), "Group search did not survive density change"
-    assert any("اشتراک آنلاین" in (node.get("text", "") + node.get("content-desc", "")) and
-               "true" in (node.get("selected"), node.get("checked")) for node in nodes), "Group filter was reset"
+    # Compose exposes the FilterChip text and checked state on different nodes.
+    # Clear only the query. The online filter must still hide the local fixture.
+    find("پاک کن", tap=True)
+    nodes = find("گروهی با این شرایط پیدا نشد")
+    assert not any("۲ کانفیگ" in label or "پاک کن" in label for label, _ in nodes)
+    assert not any(node.get("class") == "android.widget.EditText" and "plan12" in node.get("text", "")
+                   for node in screen_tree().iter("node") if node.get("package") == APP)
+    # Repopulate the query to verify the combined reset actually clears both.
+    find("android.widget.EditText", tap=True)
+    adb("shell", "input", "text", "plan12")
+    time.sleep(.8)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("پاک کن")
     find("نمایش همهٔ گروه‌ها", tap=True)
-    assert not any("گروهی با این شرایط" in label for label, _ in screen())
+    nodes = find("۲ کانفیگ")
+    assert not any("گروهی با این شرایط" in label or "پاک کن" in label for label, _ in nodes)
     print("Group search and filter survived display density change and cleared together.")
 
 

@@ -12,8 +12,7 @@ import time
 from zipfile import ZipFile
 
 from nora_signed_pause_ui import settings_ready, share
-from nora_ui_smoke import APP, adb, find
-from xml.etree import ElementTree
+from nora_ui_smoke import APP, adb, find, screen_tree
 
 BASE = "https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.3/"
 FULL = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
@@ -81,11 +80,11 @@ def check_theme(select):
     if select:
         find("تاریک", tap=True)
     for _ in range(6):
-        adb("shell", "uiautomator", "dump", "/sdcard/nora-current.xml")
-        tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/nora-current.xml"))
-        if any(node.get("package") == APP and node.get("selected") == "true" and
-               "تاریک" in (node.get("text", ""), node.get("content-desc", ""))
-               for node in tree.iter("node")):
+        # A selectable Compose tab can have a separate, unselected child Text.
+        if any(tab.get("package") == APP and tab.get("selected") == "true" and
+               any("تاریک" in (label.get("text", ""), label.get("content-desc", ""))
+                   for label in tab.iter("node"))
+               for tab in screen_tree().iter("node")):
             return
         time.sleep(1)
     raise AssertionError("The chosen Dark app setting is not selected")
@@ -165,4 +164,3 @@ if __name__ == "__main__":
     except Exception as exc:
         print(str(exc) if isinstance(exc, AssertionError) else type(exc).__name__)
         raise SystemExit(1) from None
-
