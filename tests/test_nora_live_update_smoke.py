@@ -87,3 +87,14 @@ class PackageIdentityTest(unittest.TestCase):
         x, start, x2, end, _ = smoke.update_view_scroll(tree)
         self.assertEqual(x, x2)
         self.assertTrue(140 < int(end) < int(start) < 710)
+
+    def test_installer_fallback_requires_real_os_update_confirmation(self):
+        from xml.etree import ElementTree as ET
+        tree = ET.fromstring('''<hierarchy>
+          <node package="com.google.android.packageinstaller" text="Do you want to update this app?"/>
+          <node package="com.google.android.packageinstaller" resource-id="android:id/button1" enabled="true" text="Continue"/>
+        </hierarchy>''')
+        self.assertIsNotNone(smoke.update_confirmation(tree))
+        tree.find("node").set("text", "Allow other apps to install unknown apps?")
+        self.assertIsNone(smoke.update_confirmation(tree))
+        self.assertEqual(smoke.handoff_landmarks(tree), "google_installer")

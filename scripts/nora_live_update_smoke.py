@@ -260,6 +260,67 @@ def go_to_settings():
     raise AssertionError("open_settings:timeout:" + "|".join(sorted(seen)))
 
 
+def update_confirmation(root):
+    controls = nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"})
+    if controls:
+        return controls[0]
+    # Some Android installer releases expose a generic positive-button label
+    # (or localized text). Require an unmistakable actual update confirmation
+    # window, AND a positive button owned by the same OS installer.
+    for package in INSTALLERS:
+        messages = [node.get("text", "").lower() for node in root.iter("node")
+                    if node.get("package") == package]
+        confirm = any(
+            "want to update this app" in m or "install an update" in m for m in messages)
+        if confirm:
+            for node in root.iter("node"):
+                if node.get("package") == package and node.get("resource-id") == "android:id/button1" \
+                        and node.get("enabled") == "true":
+                    return node
+    return None
+
+
+def source_permission_allowed():
+    status = adb("shell", "cmd", "appops", "get", "--user", "0", APP, "REQUEST_INSTALL_PACKAGES")
+    return re.search(r"(?m)REQUEST_INSTALL_PACKAGES:\s*allow\b", status) is not None
+
+
+def handoff_landmarks(root):
+    observed = []
+    for package, tag in ((APP, "nora"), ("com.android.settings", "source_settings"),
+                         ("com.android.packageinstaller", "aosp_installer"),
+                         ("com.google.android.packageinstaller", "google_installer"),
+                         ("com.android.permissioncontroller", "aosp_permission_controller"),
+                         ("com.google.android.permissioncontroller", "google_permission_controller"),
+                         ("com.google.android.apps.nexuslauncher", "launcher")):
+        labels = [node.get("text", "") or node.get("content-desc", "") for node in root.iter("node")
+                  if node.get("package") == package]
+        if labels:
+            observed.append(tag)
+        if package == APP:
+            for keyword, category in (
+                ("فایل به نصب‌کننده اندروید منتقل شد", "nora_session_committed"),
+                ("در حال آماده‌سازی نصب امن", "nora_staging_session"),
+                ("اجازه نصب", "nora_source_permission"),
+                ("APK و امضای آن تأیید شد", "nora_download_verified"),
+            ):
+                if any(keyword in label for label in labels):
+                    observed.append(category)
+    return ",".join(observed) or "none"
+
+
+def await_confirmation():
+    observed = set()
+    def inspect(root):
+        observed.add(handoff_landmarks(root))
+        return update_confirmation(root)
+    try:
+        return until("android_user_confirmation", inspect)
+    except AssertionError as exc:
+        # Fixed category/landmark IDs only, never raw Android UI or appops output.
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
 def main(path):
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1"
@@ -289,17 +350,26 @@ def main(path):
     until("exact_public_beta_not_currently_offered", exact_beta_offer, 120)
     print("Explicit opt-in displayed the exact public Beta.", flush=True)
     tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
-    tap(app_control("نصب به‌روزرسانی", "download_or_validation", 260))
-    choice = until("installer_or_source_settings", lambda root: (
-        nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"})
-        + nodes_matching(root, {"com.android.settings"}, {"Allow from this source"})) or None, 100)
-    if choice[0].get("package") == "com.android.settings":
-        tap(choice[0])
+    install = app_control("نصب به‌روزرسانی", "download_or_validation", 260)
+    print("Nora downloaded and verified the exact offered Beta; the real Install control is ready.", flush=True)
+    tap(install)
+    first = until("installer_or_source_settings", lambda root: (
+        (update_confirmation(root), "os") if update_confirmation(root) is not None
+        else ((sources[0], "settings") if (sources := nodes_matching(
+            root, {"com.android.settings"}, {"Allow from this source"})) else None)), 100)
+    button, phase = first
+    if phase == "settings":
+        # Visit the real Android UI and confirm positive authorization through a
+        # read-only appops query. Never use appops to change this permission.
+        if not source_permission_allowed():
+            tap(button)
+        until("install_source_permission_not_enabled", lambda _: source_permission_allowed(), 15)
+        print("Android approved NoraProxy as an install source via Settings.", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap(app_control("نصب به‌روزرسانی", "retry_after_source_permission", 100))
-        choice = until("android_user_confirmation", lambda root: (
-            nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"}) or None))
-    tap(choice[0])  # The OS's visible final confirmation on this hosted emulator.
+        button = await_confirmation()
+    tap(button)  # The OS's visible final confirmation on this hosted emulator.
+    print("Tapped the authenticated Android installer confirmation.", flush=True)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         after = identity()
