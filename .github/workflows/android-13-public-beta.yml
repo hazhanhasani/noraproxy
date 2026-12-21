@@ -29,13 +29,16 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm; sudo chmod g+rw /dev/kvm; fi
-          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-api33"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/nora-api33/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           image="system-images;android-33;google_apis_playstore;x86_64"
           sdkmanager --install emulator platform-tools "$image"
           echo no | avdmanager create avd --name nora --device pixel_5 --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
           printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
+          # Start ADB before the new Play AVD, so both see this job's generated host key.
+          adb start-server
+          test -s "$ANDROID_USER_HOME/adbkey.pub"
           # A host loopback resolver is not reachable as localhost from the guest.
           python3 -c 'import ipaddress,socket; print("Runner uses loopback for public API:", ipaddress.ip_address(socket.gethostbyname("api.github.com")).is_loopback)'
           emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -dns-server 8.8.8.8,8.8.4.4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -43,6 +46,7 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           for i in {1..120}; do
             kill -0 "$pid"
+            if [ "$i" -gt 35 ] && adb devices | grep -qw unauthorized; then echo 'AVD could not accept this runner'; exit 1; fi
             if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
             sleep 2
           done
