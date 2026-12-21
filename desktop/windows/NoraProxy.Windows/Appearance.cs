@@ -10,6 +10,20 @@ public partial class MainWindow
 {
     private string _appearanceMode = "system";
     private bool _appearanceReady;
+    private bool _themeLight;
+
+    private void ApplyThemeTint()
+    {
+        var tint = CurrentThemePresentation()?.Tint;
+        Color Tone(string day, string night, double amount)
+        {
+            var original = (Color)ColorConverter.ConvertFromString(_themeLight ? day : night)!;
+            return tint.HasValue ? Mix(original,tint.Value,amount) : original;
+        }
+        Resources["CanvasBrush"] = new SolidColorBrush(Tone("#F2F6FB","#08111F",.048));
+        Resources["SurfaceBrush"] = new SolidColorBrush(Tone("#FFFFFF","#111E2F",.035));
+        Resources["Surface2Brush"] = new SolidColorBrush(Tone("#E4ECF6","#1A2B41",.04));
+    }
     private static readonly string AppearancePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoraProxy", "appearance.txt");
 
@@ -88,6 +102,9 @@ public partial class MainWindow
         Brush("InputBrush", "#0A1728", "#FFFFFF");
         Resources["HeroBrush"] = new LinearGradientBrush(
             Parse(light ? "#DDEDFC" : "#122E4A"), Parse(light ? "#FFFFFF" : "#111E2F"), 40);
+        _themeLight = light;
+        ApplyThemeTint();
+        if (IsLoaded) AnimateHome(TunnelState.Text, force:true, themeRefresh:true);
         RefreshTabColors();
     }
 }

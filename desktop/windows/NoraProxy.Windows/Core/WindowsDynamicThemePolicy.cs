@@ -8,7 +8,12 @@ internal enum DynamicOccasion { None, Yalda, Nowruz, NewYear }
 
 // This value is presentation-only. It contains no location, account or connection data.
 internal readonly record struct DynamicThemeScene(
-    DynamicSeason Season, DynamicDaypart Daypart, DynamicOccasion Occasion);
+    DynamicSeason Season, DynamicDaypart Daypart, DynamicOccasion Occasion)
+{
+    internal int PersianMonth { get; init; }
+    internal int PersianDay { get; init; }
+    internal int EsfandLength { get; init; }
+}
 
 internal static class WindowsDynamicThemePolicy
 {
@@ -39,10 +44,12 @@ internal static class WindowsDynamicThemePolicy
         };
         var persian = new PersianCalendar();
         var occasion = DynamicOccasion.None;
+        int month = 0, day = 0, length = 0;
         if (local >= persian.MinSupportedDateTime)
         {
-            var month = persian.GetMonth(local);
-            var day = persian.GetDayOfMonth(local);
+            month = persian.GetMonth(local);
+            day = persian.GetDayOfMonth(local);
+            if (month == 12 && day >= 22) length = persian.GetDaysInMonth(persian.GetYear(local), 12);
             if ((month == 9 && day == 30 && local.Hour >= 18) ||
                 (month == 10 && day == 1 && local.Hour < 6))
                 occasion = DynamicOccasion.Yalda;
@@ -52,6 +59,6 @@ internal static class WindowsDynamicThemePolicy
         if (occasion == DynamicOccasion.None && local.Month == 1 && local.Day == 1)
             occasion = DynamicOccasion.NewYear;
 
-        return new DynamicThemeScene(season, daypart, occasion);
+        return new DynamicThemeScene(season, daypart, occasion) { PersianMonth = month, PersianDay = day, EsfandLength = length };
     }
 }

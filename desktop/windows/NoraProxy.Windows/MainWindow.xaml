@@ -153,6 +153,7 @@
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Border x:Name="NoraHero" Grid.Row="1" Grid.RowSpan="4" CornerRadius="23" Padding="17,11"
                 Background="{DynamicResource HeroBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
@@ -172,6 +173,9 @@
               <local:NoraThemeArtwork x:Name="HomeThemeArtwork" Grid.Column="1"
                                       FlowDirection="LeftToRight" IsHitTestVisible="False"
                                       Focusable="False" ClipToBounds="True"/>
+              <Image x:Name="ThemeImage" Grid.Column="1" Opacity=".32" Stretch="Uniform" IsHitTestVisible="False"/>
+              <local:ThemeParticleField x:Name="ThemeParticles" Grid.Column="1" FlowDirection="LeftToRight"
+                                        IsHitTestVisible="False" Focusable="False" ClipToBounds="True"/>
               <local:NoraOrbitGlyph x:Name="HomeOrbit" Grid.Column="1" Height="112"
                                    FlowDirection="LeftToRight" IsHitTestVisible="False" />
             </Grid>
@@ -262,6 +266,25 @@
                        FontSize="14" VerticalAlignment="Center"/>
           </Grid>
         </Button>
+        <StackPanel Grid.Row="10">
+          <Border x:Name="ThemeIntro" CornerRadius="16" Background="{DynamicResource SurfaceBrush}"
+                  Padding="12,9" Margin="0,6" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="آب‌وهوای محلی" FontWeight="SemiBold"/>
+              <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,4"
+                         Text="نورا برای هماهنگ کردن ظاهر برنامه با آب‌وهوا و مناسبت‌های منطقهٔ شما، به موقعیت تقریبی دستگاه نیاز دارد."/>
+              <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                         Text="هنگام استفاده از خانه، محدودهٔ ۰٫۲۵ درجه‌ای از طریق سرویس نورا در Cloudflare به MET Norway می‌رسد. نام شهر روی دستگاه تشخیص داده می‌شود. نورا تاریخچهٔ مکان نمی‌سازد. رد مجوز روی اتصال اثری ندارد."/>
+              <WrapPanel>
+                <Button x:Name="ThemeAsk" Content="بررسی مجوز" Click="ThemePermission_Click" Style="{StaticResource FlatLinkStyle}"/>
+                <Button Content="بدون موقعیت" Click="ThemePermission_Click" Style="{StaticResource FlatLinkStyle}"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="ThemeProvider" Visibility="Collapsed" FontSize="10" TextWrapping="Wrap"
+                     Text="بازنمایی نورا · MET Norway · https://creativecommons.org/licenses/by/4.0/"
+                     Foreground="{DynamicResource MutedBrush}"/>
+        </StackPanel>
       </Grid>
       </ScrollViewer>
 

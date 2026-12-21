@@ -22,6 +22,8 @@ public partial class MainWindow
             Color.FromRgb(6, 87, 106) : Color.FromRgb(21, 75, 151);
         var theme = CurrentThemePresentation();
         HomeThemeArtwork.RenderTheme(theme?.Artwork);
+        HomeOrbit.Sea = theme?.Artwork.Scene.Occasion == Core.DynamicOccasion.Yalda
+            ? Color.FromRgb(137,37,72) : Mix(Color.FromRgb(16,69,141),theme?.Tint ?? Color.FromRgb(16,69,141),.4);
         if (!warning && !active && !busy && theme is { } ambience) sky = ambience.Tint;
         var accent = warning ? Color.FromRgb(255, 207, 132) : active ?
             Color.FromRgb(97, 243, 202) : Color.FromRgb(98, 227, 255);

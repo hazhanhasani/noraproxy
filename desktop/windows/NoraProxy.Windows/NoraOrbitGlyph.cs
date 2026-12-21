@@ -14,6 +14,10 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         nameof(Accent), typeof(Color), typeof(NoraOrbitGlyph),
         new FrameworkPropertyMetadata(Color.FromRgb(98, 227, 255), FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty SeaProperty = DependencyProperty.Register(
+        nameof(Sea), typeof(Color), typeof(NoraOrbitGlyph),
+        new FrameworkPropertyMetadata(Color.FromRgb(16,69,141), FrameworkPropertyMetadataOptions.AffectsRender));
+    public Color Sea { get => (Color)GetValue(SeaProperty); set => SetValue(SeaProperty,value); }
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public Color Accent { get => (Color)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     private static readonly Point Origin = new(0, 0);
@@ -54,7 +58,7 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         var sea = new RadialGradientBrush {
             GradientOrigin = new Point(.15, .14), Center = new Point(.23, .17),
             GradientStops = new GradientStopCollection {
-                new(Tint(Accent, .60).Color, 0), new(Color.FromRgb(16, 69, 141), .47),
+                new(Tint(Accent, .60).Color, 0), new(Sea, .47),
                 new(Color.FromRgb(11, 32, 77), 1)
             }
         };

@@ -7,7 +7,7 @@ namespace NoraProxy.Windows.Core;
 
 internal sealed record WindowsThemeRule(
     string Id, string SceneId, int Priority, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
-    string? Country, string? Region, string? City);
+    string? Country, string? Region, string? City, ThemeLayer Layer);
 
 internal sealed record WindowsThemeManifest(
     long Revision, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, IReadOnlyList<WindowsThemeRule> Rules);
@@ -25,7 +25,7 @@ internal static class WindowsThemeManifestVerifier
     private static readonly string[] EnvelopeKeys = ["schemaVersion", "keyId", "payload", "signature"];
     private static readonly string[] PayloadKeys = ["schemaVersion", "revision", "issuedAt", "expiresAt", "rules"];
     private static readonly string[] RuleKeys = ["id", "sceneId", "priority", "startsAt", "endsAt"];
-    private static readonly string[] GeographicKeys = ["country", "region", "city"];
+    private static readonly string[] GeographicKeys = ["country", "region", "city", "light", "dark", "effect", "intensity", "weather", "asset"];
     private static readonly HashSet<string> Scenes = new([
         "nora", "yalda", "nowruz", "new-year", "spring", "summer", "autumn", "winter",
         "sanandaj", "rasht", "tehran", "isfahan", "shiraz", "tabriz", "caspian", "gulf", "desert"
@@ -110,7 +110,23 @@ internal static class WindowsThemeManifestVerifier
                 (rule.TryGetProperty("region", out _) && (country is null || !Matches(region, @"\A[a-z0-9-]{1,40}\z"))) ||
                 (rule.TryGetProperty("city", out _) && (country is null || !Matches(city, @"\A[a-z0-9-]{1,40}\z"))))
                 return false;
-            list.Add(new WindowsThemeRule(id, scene, (int)priority, starts, ends, country, region, city));
+            var light = Str(rule, "light");
+            var dark = Str(rule, "dark");
+            var effect = Str(rule, "effect") ?? "auto";
+            var weather = Str(rule, "weather") ?? "show";
+            var asset = Str(rule, "asset");
+            long intensity = 36;
+            if ((rule.TryGetProperty("light", out _) && !Matches(light, @"\A[A-F0-9]{6}\z")) ||
+                (rule.TryGetProperty("dark", out _) && !Matches(dark, @"\A[A-F0-9]{6}\z")) ||
+                (rule.TryGetProperty("effect", out _) && Str(rule,"effect") is null) ||
+                effect is not ("auto" or "seeds" or "petals" or "leaves" or "snow" or "stars" or "sparks" or "still" or "dust") ||
+                (rule.TryGetProperty("weather", out _) && Str(rule,"weather") is null) ||
+                weather is not ("show" or "hide") ||
+                (rule.TryGetProperty("asset", out _) && (asset is not { Length: 64 } || !Regex.IsMatch(asset, @"\A[a-f0-9]{64}\z"))) ||
+                (rule.TryGetProperty("intensity", out _) && (!Number(rule,"intensity",out intensity) || intensity is < 0 or > 100)))
+                return false;
+            list.Add(new WindowsThemeRule(id, scene, (int)priority, starts, ends, country, region, city,
+                new ThemeLayer(scene, light, dark, effect, (int)intensity, weather == "show", asset, id)));
         }
         rules = list.AsReadOnly();
         return true;
