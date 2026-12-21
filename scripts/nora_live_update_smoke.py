@@ -34,13 +34,22 @@ ERRORS = {
 }
 
 
-def identity():
-    dump = adb("shell", "dumpsys", "package", APP)
+def parse_identity(dump, packages):
     def value(key):
         matches = re.findall(r"^\s*" + key + r"=(.+)$", dump, re.M)
         assert matches, "missing_package_" + key
         return matches[0].strip()
-    return value("versionName"), value("firstInstallTime"), value("userId")
+    # Android 15 uses appId in dumpsys; the public shell command directly
+    # supplies the UID for this package and the emulator's primary user.
+    uids = re.findall(r"^package:" + re.escape(APP) + r"\s+uid:(\d+)\s*$", packages, re.M)
+    assert len(uids) == 1, "package_uid_missing_or_ambiguous"
+    return value("versionName"), value("firstInstallTime"), uids[0]
+
+
+def identity():
+    dump = adb("shell", "dumpsys", "package", APP)
+    packages = adb("shell", "pm", "list", "packages", "--user", "0", "-U", APP)
+    return parse_identity(dump, packages)
 
 
 def known_error(nodes):
