@@ -89,17 +89,26 @@ def tap(bounds):
     time.sleep(1)
 
 
-def confirm(first):
-    for _ in range(16):
+def confirm(first, from_downloads=False):
+    for _ in range(11):
         if package_state()[0] == BETA:
             check_upgrade(first)
             return
         tree = screen_tree()
         for node in tree.iter("node"):
-            if (node.get("package") in ("com.google.android.packageinstaller", "com.android.packageinstaller")
-                    and node.get("resource-id") == "android:id/button1" and node.get("enabled") == "true"
-                    and node.get("text", "").lower() in ("install", "update")
-                    and any("NoraProxy" in n.get("text", "") for n in tree.iter("node"))):
+            if (node.get("package") not in ("com.google.android.packageinstaller", "com.android.packageinstaller")
+                    or node.get("resource-id") != "android:id/button1" or node.get("enabled") != "true"):
+                continue
+            action = node.get("text", "").lower()
+            labels = [n.get("text", "") for n in tree.iter("node")]
+            if from_downloads and action == "continue" and any(
+                    s.startswith("Your phone and personal data are more vulnerable to attack by unknown apps.")
+                    for s in labels):
+                # Only the verified public file on the fresh Downloads test AVD.
+                from_downloads = False
+                tap(node.get("bounds"))
+                break
+            if action in ("install", "update") and "NoraProxy" in labels:
                 tap(node.get("bounds"))
                 break
         time.sleep(1)
@@ -130,7 +139,7 @@ def downloads():
             break
         time.sleep(1)
     require(find_file, "Could not locate beta in system Downloads")
-    confirm(first)
+    confirm(first, from_downloads=True)
     print("Verified full upgrade from Android Downloads using the system confirmation dialog")
 
 
