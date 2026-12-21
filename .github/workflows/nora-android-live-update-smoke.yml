@@ -1,0 +1,76 @@
+name: Android public in-app Beta update regression
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/nora-android-live-update-smoke.yml'
+      - 'scripts/nora_live_update_smoke.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nora-live-updater-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  public-in-app-update:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.event.pull_request.head.repo.full_name == 'hazhanhasani/noraproxy' && github.event.pull_request.head.ref == 'test/android-public-inapp-update'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools build-tools;37.0.0'
+
+      - name: Fetch and authenticate the exact public baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 3 --retry-all-errors \
+            https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.4/NoraLite-0.3.4-x86_64.apk \
+            -o "$RUNNER_TEMP/nora-baseline.apk"
+          printf '%s  %s\n' a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430 "$RUNNER_TEMP/nora-baseline.apk" | sha256sum --check
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/nora-baseline.apk" \
+            | grep -Eq 'certificate SHA-256 digest: 248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a$'
+
+      - name: Exercise only the actual networked updater and OS package confirmation
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-public-update"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora-update --package "$image" --force --path "$ANDROID_AVD_HOME/nora-update.avd"
+          test -s "$ANDROID_AVD_HOME/nora-update.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-update.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-update.ini"
+          emulator -list-avds | grep -Fx nora-update
+          emulator -avd nora-update -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 scripts/nora_live_update_smoke.py "$RUNNER_TEMP/nora-baseline.apk"

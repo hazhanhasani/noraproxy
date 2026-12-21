@@ -1,0 +1,173 @@
+"""Exact public Android 0.3.4 -> 0.3.5-beta.1 through the app and OS confirmation."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+
+from nora_ui_smoke import APP, adb, decline_reports, find, launch, reveal_setting, screen, screen_tree
+
+OLD = "0.3.4"
+NEW = "0.3.5-beta.1"
+BASELINE = "a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430"
+EXPECTED = "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12"
+INSTALLERS = {"com.android.packageinstaller", "com.google.android.packageinstaller",
+              "com.android.permissioncontroller", "com.google.android.permissioncontroller"}
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+ERRORS = {
+    "هش فایل یکسان نیست": "download_checksum",
+    "حجم APK با اطلاعات به‌روزرسانی یکسان نیست": "download_size",
+    "نوع بسته یا معماری نسخهٔ جدید": "package_abi",
+    "فایل APK قابل شناسایی نیست": "package_archive",
+    "پکیج اشتباه است": "package_name",
+    "شمارهٔ نسخهٔ APK با نسخهٔ انتخاب‌شده": "package_version",
+    "نسخه جدیدتر نیست": "package_version_code",
+    "امضای برنامه تغییر کرده": "package_signer",
+    "فایل نصب تغییر کرده": "install_recheck_checksum",
+    "خطای آماده‌سازی نصب": "install_staging",
+    "خطای نصب اندروید": "android_installer_failure",
+    "بسته معتبر نیست": "android_package_invalid",
+    "problem parsing the package": "android_package_invalid",
+    "package appears to be invalid": "android_package_invalid",
+}
+
+
+def identity():
+    dump = adb("shell", "dumpsys", "package", APP)
+    def value(key):
+        matches = re.findall(r"^\s*" + key + r"=(.+)$", dump, re.M)
+        assert matches, "missing_package_" + key
+        return matches[0].strip()
+    return value("versionName"), value("firstInstallTime"), value("userId")
+
+
+def known_error(nodes):
+    labels = [node.get("text", "").lower() for node in nodes.iter("node")
+              if node.get("package") in INSTALLERS | {APP}]
+    return next((code for phrase, code in ERRORS.items() if any(phrase in l for l in labels)), None)
+
+
+def until(stage, accepts, seconds=100):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        nodes = screen_tree()
+        result = accepts(nodes)
+        if result is not None and result is not False:
+            return result
+        if reason := known_error(nodes):
+            raise AssertionError(stage + ":" + reason)
+        time.sleep(0.5)
+    raise AssertionError(stage + ":timeout")
+
+
+def nodes_matching(tree, packages, labels):
+    return [n for n in tree.iter("node") if n.get("package") in packages and n.get("enabled") == "true"
+            and (n.get("text", "") in labels or n.get("content-desc", "") in labels)]
+
+
+def tap(node):
+    x, y, u, v = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    assert u > x and v > y, "empty_tap_target"
+    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    time.sleep(.65)
+
+
+def app_control(label, stage, seconds=100):
+    return until(stage, lambda root: (nodes_matching(root, {APP}, {label}) or [None])[0], seconds)
+
+
+def span_hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def installed_digest():
+    path, = adb("shell", "pm", "path", APP).splitlines()
+    assert path.startswith("package:") and path.endswith("/base.apk"), "unexpected_installed_app_path"
+    with tempfile.TemporaryDirectory() as work:
+        apk = Path(work) / "base.apk"
+        adb("pull", path.removeprefix("package:"), str(apk))
+        return span_hash(apk)
+
+
+def safe_installer_diagnostic():
+    # Report Android status/error IDs only, never raw logcat, profile or UI content.
+    data = adb("shell", "logcat", "-d", "-s", "NoraProxyInstall:E", "PackageInstaller:E")
+    return " ".join(sorted(set(re.findall(r"\bINSTALL_FAILED_[A-Z_]{1,60}\b|\bstatus=-?[0-9]{1,3}\b", data))))
+
+
+def main(path):
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert adb("shell", "getprop", "ro.kernel.qemu") == "1"
+    assert adb("shell", "getprop", "ro.build.version.sdk") == "35"
+    assert f"package:{APP}" not in adb("shell", "pm", "list", "packages").splitlines(), "not_disposable"
+    assert span_hash(path) == BASELINE, "wrong_baseline_bytes"
+    adb("install", str(path))  # Seed only; no adb/appops/package command can install the successor.
+    before = identity()
+    assert before[0] == OLD and installed_digest() == BASELINE, "wrong_baseline_installed"
+    launch()
+    decline_reports()
+    if any("متوجه شدم" in l for l, _ in screen()):
+        find("متوجه شدم", tap=True)
+    tap(app_control("تنظیمات", "open_settings"))
+    reveal_setting("به‌روزرسانی برنامه")
+    title = "دریافت نسخه‌های آزمایشی (بتا)"
+    def switch(tree):
+        titled = nodes_matching(tree, {APP}, {title})
+        for node in titled:
+            if node.get("checkable") == "true":
+                return node
+        # Compose may put content-description on the row and checked semantics on a child.
+        for node in titled:
+            for child in node.iter("node"):
+                if child.get("checkable") == "true":
+                    return child
+        return None
+    opt = until("opt_in_switch", switch)
+    assert opt.get("checked") == "false", "beta_on_by_default"
+    tap(opt)
+    until("opt_in_persisted", lambda tree: (s := switch(tree)) is not None and s.get("checked") == "true")
+    until("exact_public_beta_not_currently_offered", lambda tree: any(
+        NEW in n.get("text", "").translate(DIGITS)
+        and "آزمایشی" in n.get("text", "")
+        for n in tree.iter("node") if n.get("package") == APP), 120)
+    tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
+    tap(app_control("نصب به‌روزرسانی", "download_or_validation", 260))
+    choice = until("installer_or_source_settings", lambda root: (
+        nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"})
+        + nodes_matching(root, {"com.android.settings"}, {"Allow from this source"})) or None, 100)
+    if choice[0].get("package") == "com.android.settings":
+        tap(choice[0])
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap(app_control("نصب به‌روزرسانی", "retry_after_source_permission", 100))
+        choice = until("android_user_confirmation", lambda root: (
+            nodes_matching(root, INSTALLERS, {"Update", "Install", "UPDATE", "INSTALL"}) or None))
+    tap(choice[0])  # The OS's visible final confirmation on this hosted emulator.
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        after = identity()
+        if after[0] == NEW:
+            assert after[1:] == before[1:], "installation_identity_changed"
+            assert installed_digest() == EXPECTED, "wrong_successor_installed_bytes"
+            print("Public 0.3.4 opted into Beta, downloaded and installed exact public 0.3.5-beta.1 through Android confirmation; original install identity retained.")
+            return
+        if reason := known_error(screen_tree()):
+            raise AssertionError("post_confirmation:" + reason)
+        time.sleep(2)
+    raise AssertionError("post_confirmation:version_did_not_change")
+
+
+if __name__ == "__main__":
+    try:
+        main(Path(sys.argv[1]))
+    except Exception as exc:
+        # Keep logs suitable for unattended jobs: own fixed-stage messages and bounded OS identifiers only.
+        category = str(exc) if isinstance(exc, AssertionError) else type(exc).__name__
+        print(f"In-app update check stopped: {category}")
+        try:
+            print("Allowlisted package installer diagnostics:", safe_installer_diagnostic() or "none")
+        except Exception:
+            pass
+        raise SystemExit(1) from None
