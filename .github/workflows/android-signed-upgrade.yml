@@ -16,6 +16,8 @@ on:
       - ".github/workflows/android-signed-upgrade.yml"
       - "scripts/nora_signed_pause_ui.py"
       - "scripts/nora_signed_current_upgrade.py"
+      - "scripts/nora_signed_upgrade_catalog.py"
+      - "tests/test_nora_signed_upgrade_catalog.py"
       - "tests/test_nora_signed_pause_ui.py"
 
 permissions:
@@ -26,7 +28,7 @@ jobs:
   signed-upgrade:
     name: Verify the signed stable-to-candidate Android upgrade
     runs-on: ubuntu-24.04
-    timeout-minutes: 34
+    timeout-minutes: 49
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
@@ -79,7 +81,8 @@ jobs:
           persist-credentials: false
       - name: Exercise signed acceptance fixture sequencing
         run: |
-          python3 -m py_compile scripts/nora_signed_current_upgrade.py
+          python3 -m py_compile scripts/nora_signed_current_upgrade.py scripts/nora_signed_upgrade_catalog.py
+          python3 -m unittest discover -s tests -p test_nora_signed_upgrade_catalog.py
           python3 -m unittest discover -s tests -p test_nora_signed_pause_ui.py
       - uses: actions/download-artifact@v4
         with:
