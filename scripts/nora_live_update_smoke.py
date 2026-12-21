@@ -129,9 +129,11 @@ def first_run_action(root):
                                                "اعلان" in node.get("text", ""))
             for node in root.iter("node"))
         if notification_prompt:
-            expected_id = package + ":id/permission_deny_button"
+            identities = {name + ":id/permission_deny_button" for name in (
+                "com.android.permissioncontroller", "com.google.android.permissioncontroller"
+            )}
             for node in root.iter("node"):
-                if node.get("package") == package and node.get("resource-id") == expected_id:
+                if node.get("package") == package and node.get("resource-id") in identities:
                     return node
     for node in root.iter("node"):
         if node.get("package") == APP and node.get("text") in (
@@ -187,6 +189,10 @@ def main(path):
     before = identity()
     assert before[0] == OLD and installed_digest() == BASELINE, "wrong_baseline_installed"
     print("Exact public baseline installed and its SHA-256 confirmed.", flush=True)
+    # This disposable fixture has the same first-launch notification readiness
+    # as the signed-upgrade job. Install-from-source and final update approval
+    # are still driven exclusively through the live app/Android UI below.
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     launch()
     go_to_settings()
     reveal_setting("به‌روزرسانی برنامه")
