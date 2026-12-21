@@ -678,6 +678,7 @@ fun MainScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) {
                 appVisible = true
+                updater.resumeInstallationState()
                 if (reportDestination != null) importScope.launch {
                     runCatching { NoraBugReports.onForeground(context) }
                 }
@@ -1824,10 +1825,12 @@ fun MainScreen(
                                     "نسخهٔ فعلی، دانلود و تغییرات نورا را یک‌جا ببین.") }
                                 item {
                                     NoraUpdateCard(updateState, onBetaChange = updater::setBetaEnabled, onAction = {
-                                        if (updateState.downloaded) updater.install()
+                                        if (updateState.confirmationReady) updater.continueInstallation(context.noraActivity())
+                                        else if (updateState.installPending) updater.cancelPendingInstallation()
+                                        else if (updateState.downloaded) updater.install()
                                         else if (updateState.available) updater.download()
                                         else updater.check()
-                                    })
+                                    }, onCancelInstall = updater::cancelPendingInstallation)
                                 }
                                 item {
                                     NoraSettingsPanel("تغییرات برنامه") {

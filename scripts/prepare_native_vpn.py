@@ -413,8 +413,9 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraUpdater.kt"),
         ("native-vpn/NoraTapsellAds.kt",
          "java/com/v2ray/ang/ui/main/NoraTapsellAds.kt"),
-        ("native-vpn/NoraInstallResultActivity.kt",
-         "java/com/v2ray/ang/ui/main/NoraInstallResultActivity.kt"),
+        ("native-vpn/NoraInstallFlow.kt", "java/com/v2ray/ang/ui/main/NoraInstallFlow.kt"),
+        ("native-vpn/NoraInstallResultReceiver.kt",
+         "java/com/v2ray/ang/ui/main/NoraInstallResultReceiver.kt"),
         ("native-vpn/assets/nora_icon.jpg",
          "res/drawable/nora_brand.jpg"),
         ("native-vpn/res/nora_provider_paths.xml",
@@ -441,7 +442,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -706,7 +707,10 @@ dependencies {
     replace(manifest,
             '<uses-permission android:name="android.permission.INTERNET" />',
             '<uses-permission android:name="android.permission.INTERNET" />\n'
-            '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />')
+            '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
+            '    <queries>\n'
+            '        <intent><action android:name="android.content.pm.action.CONFIRM_INSTALL" /></intent>\n'
+            '    </queries>')
     marker = (
         '        <activity\n'
         '            android:name=".ui.UrlSchemeActivity"\n'
@@ -732,14 +736,13 @@ dependencies {
         '                android:resource="@xml/nora_provider_paths" />\n'
         '        </provider>\n'
     )
-    callback_activity = (
-        '        <activity\n'
-        '            android:name=".ui.main.NoraInstallResultActivity"\n'
-        '            android:exported="false"\n'
-        '            android:theme="@android:style/Theme.Translucent.NoTitleBar" />\n'
+    callback_receiver = (
+        '        <receiver\n'
+        '            android:name=".ui.main.NoraInstallResultReceiver"\n'
+        '            android:exported="false" />\n'
     )
     replace(manifest, '    </application>',
-            callback_activity + provider + '    </application>')
+            callback_receiver + provider + '    </application>')
 
     view_model = SRC / "java/com/v2ray/ang/vm/MainViewModel.kt"
     preserve_nora_ping_results(view_model)
