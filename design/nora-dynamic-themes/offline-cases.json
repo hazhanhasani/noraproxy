@@ -1,0 +1,15 @@
+[
+  {"name":"yalda before evening","wall":"2026-12-21T17:59","latitude":null,"season":"winter","daypart":"sunset","occasion":null},
+  {"name":"yalda starts","wall":"2026-12-21T18:00","latitude":35.3,"season":"winter","daypart":"sunset","occasion":"yalda"},
+  {"name":"yalda before dawn","wall":"2026-12-22T05:59","latitude":35.3,"season":"winter","daypart":"dawn","occasion":"yalda"},
+  {"name":"yalda ends","wall":"2026-12-22T06:00","latitude":35.3,"season":"winter","daypart":"sunrise","occasion":null},
+  {"name":"persian leap day is not nowruz","wall":"2025-03-20T06:30","latitude":null,"season":"spring","daypart":"sunrise","occasion":null},
+  {"name":"nowruz first morning","wall":"2025-03-21T08:00","latitude":37.3,"season":"spring","daypart":"morning","occasion":"nowruz"},
+  {"name":"nowruz third day south","wall":"2026-03-23T12:00","latitude":-33.9,"season":"autumn","daypart":"noon","occasion":"nowruz"},
+  {"name":"nowruz has ended","wall":"2026-03-24T00:00","latitude":null,"season":"spring","daypart":"midnight","occasion":null},
+  {"name":"gregorian new year","wall":"2026-01-01T21:00","latitude":-33.9,"season":"summer","daypart":"evening","occasion":"new-year"},
+  {"name":"southern winter","wall":"2026-06-01T14:00","latitude":-33.9,"season":"winter","daypart":"afternoon","occasion":null},
+  {"name":"northern autumn","wall":"2026-09-01T16:59","latitude":null,"season":"autumn","daypart":"afternoon","occasion":null},
+  {"name":"early night edge","wall":"2026-07-01T19:00","latitude":null,"season":"summer","daypart":"evening","occasion":null},
+  {"name":"midnight palette edge","wall":"2026-07-01T23:00","latitude":0,"season":"summer","daypart":"midnight","occasion":null}
+]
