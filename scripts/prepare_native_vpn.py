@@ -351,6 +351,8 @@ def prepare():
         ("native-vpn/NoraDynamicThemeResolver.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeResolver.kt"),
         ("native-vpn/NoraDynamicThemeAndroid.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeAndroid.kt"),
         ("native-vpn/NoraDynamicThemeVisuals.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeVisuals.kt"),
+        ("native-vpn/NoraThemeManifestValidator.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestValidator.kt"),
+        ("native-vpn/NoraThemeManifestRepository.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestRepository.kt"),
         ("native-vpn/assets/font/vazirmatn_regular.ttf", "res/font/vazirmatn_regular.ttf"),
         ("native-vpn/assets/font/vazirmatn_medium.ttf", "res/font/vazirmatn_medium.ttf"),
         ("native-vpn/assets/font/vazirmatn_bold.ttf", "res/font/vazirmatn_bold.ttf"),
@@ -444,7 +446,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)

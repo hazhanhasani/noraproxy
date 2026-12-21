@@ -21,15 +21,20 @@ import androidx.core.content.ContextCompat
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-private val persianCalendarLocale = ULocale("en_US@calendar=persian")
+private val persianCalendarLocale by lazy { ULocale("en_US@calendar=persian") }
 
-private fun resolveThemeAt(now: Long): NoraThemeScene {
-    val zone = TimeZone.getDefault()
+private fun resolveThemeAt(
+    now: Long,
+    includePersian: Boolean = true,
+    zone: TimeZone = TimeZone.getDefault()
+): NoraThemeScene {
     val civil = GregorianCalendar(zone).apply { timeInMillis = now }
     // The public ICU factory is available on API 24. The concrete PersianCalendar is not public.
-    val persian = try {
+    val persian = if (!includePersian) null else try {
         IcuCalendar.getInstance(IcuTimeZone.getTimeZone(zone.id), persianCalendarLocale)
             .takeIf { it.type == "persian" }?.apply { timeInMillis = now }
     } catch (_: RuntimeException) {
@@ -51,7 +56,10 @@ internal data class NoraHomeAmbient(val scene: NoraThemeScene, val animate: Bool
 internal fun rememberNoraHomeAmbient(visible: Boolean): NoraHomeAmbient {
     val context = LocalContext.current.applicationContext
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
-    var scene by remember { mutableStateOf(resolveThemeAt(System.currentTimeMillis())) }
+    // The first frame has a useful civil scene. Load ICU data off the main thread.
+    var scene by remember {
+        mutableStateOf(resolveThemeAt(System.currentTimeMillis(), includePersian = false))
+    }
     var powerSave by remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }
     var clockRevision by remember { mutableIntStateOf(0) }
     DisposableEffect(context, visible) {
@@ -82,7 +90,7 @@ internal fun rememberNoraHomeAmbient(visible: Boolean): NoraHomeAmbient {
         if (visible) {
             while (true) {
                 val now = System.currentTimeMillis()
-                scene = resolveThemeAt(now)
+                scene = withContext(Dispatchers.Default) { resolveThemeAt(now) }
                 delay(60_000L - Math.floorMod(now, 60_000L))
             }
         }

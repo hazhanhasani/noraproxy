@@ -4,6 +4,7 @@ using System.Text;
 if (args is ["--dynamic-theme"])
 {
     WindowsDynamicThemeTests.Run();
+    WindowsThemeManifestTests.Run();
     return;
 }
 if (args is ["--sing-box-schema-fixture"])
@@ -74,6 +75,7 @@ WindowPlacementPolicyTests.Run();
 WindowsLaunchPreferencesTests.Run();
 WindowsSettingsSearchTests.Run();
 WindowsDynamicThemeTests.Run();
+WindowsThemeManifestTests.Run();
 
 static void Assert(bool value, string message)
 {
