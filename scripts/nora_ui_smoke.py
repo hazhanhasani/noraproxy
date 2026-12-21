@@ -361,6 +361,30 @@ def manual_route_check():
     assert not any("انتخاب دستی" in label for label, _ in nodes), "Automatic selection retained a manual pin"
     print("Confirmed shares append, exact offline selection survives relaunch and automatic mode clears the pin.")
 
+    # Keep a non-default filter and a visible synthetic query through Activity recreation.
+    tab = max((b for label, b in screen() if label == "اشتراک"),
+              key=lambda b: int(re.findall(r"\d+", b)[1]))
+    x, y, u, v = map(int, re.findall(r"\d+", tab))
+    adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    find("اشتراک آنلاین", tap=True)
+    find("android.widget.EditText", tap=True)
+    adb("shell", "input", "text", "plan12")
+    time.sleep(.8)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("گروهی با این شرایط پیدا نشد")
+    adb("shell", "wm", "density", "380")
+    time.sleep(2)
+    find("نمایش همهٔ گروه‌ها")
+    nodes = [node for node in screen_tree().iter("node") if node.get("package") == APP]
+    assert any(node.get("class") == "android.widget.EditText" and "plan12" in node.get("text", "")
+               for node in nodes), "Group search did not survive density change"
+    assert any("اشتراک آنلاین" in (node.get("text", "") + node.get("content-desc", "")) and
+               "true" in (node.get("selected"), node.get("checked")) for node in nodes), "Group filter was reset"
+    find("نمایش همهٔ گروه‌ها", tap=True)
+    assert not any("گروهی با این شرایط" in label for label, _ in screen())
+    print("Group search and filter survived display density change and cleared together.")
+
 
 def run():
     # Wait until Android's initial setup finishes changing display and radio settings.

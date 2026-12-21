@@ -437,7 +437,9 @@ fun MainScreen(
         val state = mainViewModel.uiState.value
         if (NoraSelectionPolicy.shouldChange(state.selectedGuid, guid)) {
             if (NoraSelectionPolicy.mustRestart(state.isRunning)) {
-                onAction(MainAction.SelectServer(guid))
+                if (mainViewModel.beginNoraHandoff(manual = true)) {
+                    onAction(MainAction.SelectServer(guid))
+                }
             } else {
                 mainViewModel.updateSelectedGuid(guid)
             }
@@ -825,7 +827,7 @@ fun MainScreen(
                 qualityByGuid = quality,
                 selectionGoal = selectionGoal
             )
-            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+            if (replacement != null && mainViewModel.beginNoraHandoff(manual = false)) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
                 recordConnectionEvent("failover")
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
@@ -916,7 +918,7 @@ fun MainScreen(
                 qualityByGuid = quality,
                 selectionGoal = selectionGoal
             )
-            if (replacement != null && mainViewModel.beginNoraAutomaticHandoff()) {
+            if (replacement != null && mainViewModel.beginNoraHandoff(manual = false)) {
                 smartEngine.recordAutomaticSwitch(SystemClock.elapsedRealtime())
                 recordConnectionEvent("failover")
                 if (pinnedRouteGuid != null) pinnedRouteGuid = replacement.guid
@@ -963,6 +965,8 @@ fun MainScreen(
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
+    val homeUsage = if (nativeRow != null) null else
+        NoraRouteSelector.usageGroup(appState.selectedGroupId, displayedRoute)?.let { usageByGroup[it] }
     val reportIssue = if (nativeRow == null) diagnosticCause
         else NoraConnectionDiagnostics.tunnelIssue(nativeRow, tunnel)
     val diagnosticPing = if (nativeRow != null) null else if (appState.isRunning) connectedPing?.latencyMs else completedProbe
@@ -1083,9 +1087,9 @@ fun MainScreen(
                                 NoraSelectionPolicy.replacement(
                                     NoraForegroundSubscriptions.routeReplacements.value, groupId, old
                                 )?.let { replacement ->
-                                        val updated = NoraSelectionPolicy.rekeyCountry(country, old, replacement)
-                                        NoraRouteSelector.forConnectionInOrder(routes, updated, replacement)
-                                    }
+                                    val updated = NoraSelectionPolicy.rekeyCountry(country, old, replacement)
+                                    NoraRouteSelector.forConnectionInOrder(routes, updated, replacement)
+                                }
                             }
                         if (route == null) {
                             refreshTick++
@@ -1324,9 +1328,9 @@ fun MainScreen(
                         permissionPending = permissionPending,
                         rechecking = nativeRow == null && power.checks > 0,
                         unconfirmedStop = nativeRow == null && power.unconfirmedTarget == false,
-                        usage = usageByGroup[appState.selectedGroupId].takeIf { nativeRow == null },
+                        usage = homeUsage,
                         usageNow = usageNow,
-                        usageAlert = NoraSubscriptionAlerts.highest(usageByGroup[appState.selectedGroupId], usageNow).takeIf { nativeRow == null },
+                        usageAlert = NoraSubscriptionAlerts.highest(homeUsage, usageNow),
                         testing = appState.isTesting,
                         updateAnnouncement = updateState.announcement(),
                         onToggle = startOrStop,
