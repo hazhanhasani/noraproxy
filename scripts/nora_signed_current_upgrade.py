@@ -15,6 +15,7 @@ from nora_signed_pause_ui import settings_ready, share
 from nora_ui_smoke import APP, adb, find, screen_tree
 
 BASE = "https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.3/"
+EXPECTED_CERT = "248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a"
 FULL = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 LANES = (
     ("NoraProxy-0.3.3.apk", "07fd0848944f71d0c2d7b1d8a73bc7170757c95ec5238119e397ccb6a89ba06b", FULL),
@@ -39,14 +40,29 @@ def native_abis(path):
                 if len(parts := name.split("/")) == 3 and parts[0] == "lib" and parts[2].endswith(".so")}
 
 
+def signer_digest(lines):
+    # apksigner may identify certificates by SDK range instead of signer index.
+    # Require exactly one verified signer and the fixed NoraProxy certificate.
+    counts = [line.strip() for line in lines.splitlines() if line.strip().startswith("Number of signers:")]
+    require(counts == ["Number of signers: 1"], "Expected one verified APK signer")
+    marker = "certificate SHA-256 digest:"
+    certs = [line.strip() for line in lines.splitlines() if marker in line]
+    require(len(certs) == 1 and certs[0].startswith("Signer "),
+            "Expected one APK signer certificate digest")
+    raw = certs[0].partition(marker)[2].strip().lower()
+    require(re.fullmatch(r"[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2}", raw),
+            "Malformed signer certificate digest")
+    digest = raw.replace(":", "")
+    require(digest == EXPECTED_CERT, "Unexpected NoraProxy signing certificate")
+    return digest
+
+
 def signer(apksigner, path):
     lines = subprocess.check_output(
-        [apksigner, "verify", "--print-certs", str(path)], text=True,
+        [apksigner, "verify", "--verbose", "--print-certs", str(path)], text=True,
         stderr=subprocess.DEVNULL, timeout=70,
     )
-    cert = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$", lines, re.M)
-    require(len(cert) == 1, "Expected exactly one verified APK certificate")
-    return cert[0].lower()
+    return signer_digest(lines)
 
 
 def package_state():
@@ -90,13 +106,17 @@ def check_theme(select):
     raise AssertionError("The chosen Dark app setting is not selected")
 
 
+def download_public(previous, digest):
+    subprocess.run(["curl", "--retry", "3", "--fail", "--silent", "--show-error",
+                    "--location", "--proto", "=https", "--proto-redir", "=https",
+                    "--max-time", "120", BASE + previous.name, "-o", str(previous)], check=True)
+    require(sha(previous) == digest, "The exact public predecessor checksum does not match")
+
+
 def lane(directory, version, apksigner, temporary, name, digest, arch):
     previous = temporary / name
     candidate = directory / name.replace("0.3.3", version)
-    subprocess.run(["curl", "--retry", "3", "--fail", "--silent", "--show-error",
-                    "--location", "--proto", "=https", "--proto-redir", "=https",
-                    "--max-time", "120", BASE + name, "-o", str(previous)], check=True)
-    require(sha(previous) == digest, "The exact public predecessor checksum does not match")
+    download_public(previous, digest)
     manifest = candidate.with_name(candidate.name + ".sha256").read_text().split()
     require(len(manifest) == 2 and manifest[1].lstrip("*") == candidate.name and
             re.fullmatch(r"[a-f0-9]{64}", manifest[0]) and sha(candidate) == manifest[0],

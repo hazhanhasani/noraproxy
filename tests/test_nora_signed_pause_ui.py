@@ -3,6 +3,7 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,50 @@ class SignedPauseUiTest(unittest.TestCase):
         with patch.object(sys, "argv", ["fixture", "verify"]):
             with self.assertRaisesRegex(AssertionError, "SSH"):
                 mod.run()
+
+
+class SignedUpgradeCertificateTest(unittest.TestCase):
+    def setUp(self):
+        helper = types.ModuleType("nora_ui_smoke")
+        helper.APP = "app.noraproxy"
+        helper.adb = helper.find = helper.screen_tree = None
+        spec = importlib.util.spec_from_file_location(
+            "signed_current", ROOT / "scripts/nora_signed_current_upgrade.py")
+        self.module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"nora_ui_smoke": helper, "nora_signed_pause_ui": fixture()[0]}):
+            spec.loader.exec_module(self.module)
+
+    def test_digest_formats_and_signer_identity(self):
+        digest = "248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a"
+        separated = ":".join(digest[i:i + 2].upper() for i in range(0, 64, 2))
+        count = "Number of signers: 1\n"
+        modern = "Signer (minSdkVersion=28, maxSdkVersion=35) certificate SHA-256 digest: " + separated
+        old = "Signer #1 certificate SHA-256 digest: " + digest
+        for line in (modern, old):
+            self.assertEqual(self.module.signer_digest(count + line), digest)
+        for invalid in ("", count, old, "Number of signers: 2\n" + old,
+                        count + old + "\n" + modern, count + old[:-1], count + old[:-1] + "b",
+                        count + old.replace("certificate", "public key"),
+                        count + old.replace("Signer #1", "Source Stamp Signer")):
+            with self.assertRaises(AssertionError):
+                self.module.signer_digest(invalid)
+
+    @unittest.skipUnless(os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and
+                         os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+                         os.environ.get("ANDROID_SERIAL") == "emulator-5554",
+                         "Requires the read-only hosted Android acceptance workflow")
+    def test_public_lite_with_real_android_signer(self):
+        import subprocess
+        root = Path(os.environ["ANDROID_HOME"])
+        tool = root / "build-tools/37.0.0/apksigner"
+        if not tool.is_file():
+            subprocess.run([root / "cmdline-tools/latest/bin/sdkmanager", "--install",
+                            "build-tools;37.0.0"], check=True, timeout=180)
+        name, digest, _ = self.module.LANES[1]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / name
+            self.module.download_public(path, digest)
+            self.assertEqual(self.module.signer(tool, path), self.module.EXPECTED_CERT)
 
 
 if __name__ == "__main__":
