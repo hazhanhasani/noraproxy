@@ -46,12 +46,28 @@ internal static class WindowsThemeSkyTests
         Require(summer.Mode == ThemeSolarMode.PolarDay && summer.SunriseUtc is null &&
             winter.Mode == ThemeSolarMode.PolarNight && winter.SunsetUtc is null, "polar status without invented crossings");
         var fallback = WindowsThemeSky.SolarForCivilDay("2026-02-30", "UTC", ny);
-        Require(fallback.Mode == ThemeSolarMode.ClockFallback &&
-            WindowsThemeSky.SolarForCivilDay("2026-03-20", "not-a-zone", ny).Mode == ThemeSolarMode.ClockFallback &&
-            WindowsThemeSky.SolarForCivilDay("2026-03-20", "UTC", null).Mode == ThemeSolarMode.ClockFallback &&
-            WindowsThemeSky.SolarForCivilDay("2011-12-30", "Pacific/Apia",
-                CoarseThemeLocation.FromCoordinates(-13.75, -171.75)).Mode == ThemeSolarMode.ClockFallback,
-            "bad or skipped civil dates, invalid timezone, and no location fallback");
+        Require(fallback.Mode == ThemeSolarMode.ClockFallback, "invalid Gregorian date");
+        Require(WindowsThemeSky.SolarForCivilDay("2026-03-20", "not-a-zone", ny).Mode == ThemeSolarMode.ClockFallback,
+            "unknown timezone");
+        Require(WindowsThemeSky.SolarForCivilDay("2026-03-20", "UTC", null).Mode == ThemeSolarMode.ClockFallback,
+            "no location");
+        var apia = CoarseThemeLocation.FromCoordinates(-13.75, -171.75);
+        Require(WindowsThemeSky.SolarForCivilDay("2011-12-30", "Pacific/Apia", apia).Mode == ThemeSolarMode.ClockFallback,
+            "Apia missing civil date via IANA ID");
+        // Deliberately emulate OS rules that do not encode the historical skip. Both IDs still
+        // reject just the missing date, not any instant or date in Samoa or a fixed UTC+14 zone.
+        foreach (var alias in new[] { "Pacific/Apia", "Samoa Standard Time" })
+        {
+            var uncorrectedZone = TimeZoneInfo.CreateCustomTimeZone(alias, TimeSpan.FromHours(14), alias, alias);
+            Require(WindowsThemeSky.SolarForCivilDay(new(2011, 12, 30), uncorrectedZone, apia) is
+                { Mode: ThemeSolarMode.ClockFallback, SunriseUtc: null, SunsetUtc: null },
+                "Apia missing civil day even when OS admits it: " + alias);
+            Require(WindowsThemeSky.SolarForCivilDay(new(2011, 12, 31), uncorrectedZone, apia).Mode == ThemeSolarMode.Normal,
+                "Apia adjacent civil day remains valid: " + alias);
+        }
+        var otherZone = TimeZoneInfo.CreateCustomTimeZone("test-utc-plus-14", TimeSpan.FromHours(14), "Other", "Other");
+        Require(WindowsThemeSky.SolarForCivilDay(new(2011, 12, 30), otherZone, apia).Mode == ThemeSolarMode.Normal,
+            "no global blanket skip for a real civil day in another zone");
 
         var rise = nyTimes.SunriseUtc!.Value;
         var noon = nyTimes.NoonUtc!.Value;

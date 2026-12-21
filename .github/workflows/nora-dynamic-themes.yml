@@ -5,6 +5,7 @@ on:
     paths:
       - 'design/nora-dynamic-themes/**'
       - 'services/theme-worker/**'
+      - 'services/theme-weather/**'
       - '.github/workflows/nora-dynamic-themes.yml'
 
 permissions:
@@ -23,5 +24,5 @@ jobs:
           node-version: '24'
       - name: Test calendar, artwork and Worker behavior
         run: |
-          node --test design/nora-dynamic-themes/*.test.mjs services/theme-worker/*.test.mjs
+          node --test design/nora-dynamic-themes/*.test.mjs design/nora-dynamic-themes/calendar/*.test.mjs services/theme-worker/*.test.mjs services/theme-weather/*.test.mjs
           python3 -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'

@@ -14,6 +14,8 @@
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/location-catalog.json"
+                      LogicalName="NoraProxy.Windows.ThemeLocationCatalog.json" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/nora_icon.jpg" />
     <Resource Include="Assets/Flags.zip" />

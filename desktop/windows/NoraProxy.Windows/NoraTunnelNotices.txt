@@ -68,3 +68,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Nora Dynamic Themes offline location catalog
+===========================================
+
+Public city-center and administrative reference data: GeoNames.
+Sources: https://www.geonames.org/117574/sanandaj.html
+         https://www.geonames.org/IR/largest-cities-in-iran.html
+         https://www.geonames.org/IR/administrative-division-iran.html
+Terms: https://www.geonames.org/export/
+License: Creative Commons Attribution 4.0 International,
+https://creativecommons.org/licenses/by/4.0/
+Nora rounded the public city points, normalized names and slugs, and authored
+the visual coverage radii and region-to-scene mapping. These are not boundaries.

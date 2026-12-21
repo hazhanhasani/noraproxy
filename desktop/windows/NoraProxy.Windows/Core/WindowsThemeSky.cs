@@ -63,7 +63,8 @@ internal static class WindowsThemeSky
 
     internal static ThemeSolarDay SolarForCivilDay(DateOnly civil, TimeZoneInfo? zone, CoarseThemeLocation? position)
     {
-        if (civil.Year is < 1901 or > 2099 || zone is null || position is not { } loc) return default;
+        if (civil.Year is < 1901 or > 2099 || zone is null || position is not { } loc ||
+            IsKnownSkippedCivilDate(civil, zone.Id)) return default;
         // An event for the requested civil day need not occur on the same UTC date.
         var nominalUtc = new DateTimeOffset(civil.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         (UtcSolar Event, int NoonWallMinute)? best = null;
@@ -118,6 +119,15 @@ internal static class WindowsThemeSky
         var solar = SolarForCivilDay(DateOnly.FromDateTime(local.DateTime), zone, position);
         return SolarDaypart(instant, solar) is { } part ? scene with { Daypart = part } : scene;
     }
+
+    // IANA australasia/Pacific/Apia records skipping 2011-12-30 in the dateline transition.
+    // Windows' Samoa Standard Time historical base-offset transition is not equivalent
+    // (dotnet/runtime#96269); IsInvalidTime alone does not recognize the missing day.
+    // Do not let those historical OS rules invent a visual sunrise for this civil date.
+    private static bool IsKnownSkippedCivilDate(DateOnly civil, string zoneId) =>
+        civil == new DateOnly(2011, 12, 30) &&
+        (string.Equals(zoneId, "Pacific/Apia", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(zoneId, "Samoa Standard Time", StringComparison.OrdinalIgnoreCase));
 
     private static int Round(double value) => (int)Math.Floor(value + .5);
     private static int WallMinute(DateTimeOffset local) => local.Hour * 60 + local.Minute;
