@@ -1135,13 +1135,19 @@ fun MainScreen(
     val isDark = LocalDarkTheme.current
     val dynamicTheme by ThemeManager.dynamicColorEnabled.collectAsStateWithLifecycle()
     val systemColors = MaterialTheme.colorScheme
+    val ambient = rememberNoraHomeAmbient(appVisible)
+    val decor = noraAmbientPalette(ambient.scene, isDark, ambient.presentation.layer)
+    val wash = decor.halo
+    fun tint(c: Color, amount: Float) = androidx.compose.ui.graphics.lerp(c, wash, amount)
+    val themedCanvas = tint(ink, .048f)
+    val themedSurface = tint(surface, .035f)
     val noraColors = (if (isDark) darkColorScheme() else lightColorScheme()).copy(
         primary = if (dynamicTheme && android.os.Build.VERSION.SDK_INT >= 31) systemColors.primary else cyan,
         onPrimary = if (dynamicTheme && android.os.Build.VERSION.SDK_INT >= 31) systemColors.onPrimary else
             noraTone(0xFF0B2049, 0xFFFFFFFF),
-        secondary = blue, background = ink, surface = surface, surfaceVariant = surface2,
+        secondary = blue, background = themedCanvas, surface = themedSurface, surfaceVariant = tint(surface2, .04f),
         onSurface = light, onSurfaceVariant = muted, onBackground = light, outlineVariant = edge,
-        surfaceContainer = surface2, surfaceContainerLow = surface, surfaceContainerHigh = surface2,
+        surfaceContainer = tint(surface2, .04f), surfaceContainerLow = themedSurface, surfaceContainerHigh = tint(surface2, .04f),
         surfaceContainerHighest = surface2, outline = muted,
         primaryContainer = cyan.copy(alpha = .14f), onPrimaryContainer = light,
         secondaryContainer = blue.copy(alpha = .16f), onSecondaryContainer = light
@@ -1259,7 +1265,7 @@ fun MainScreen(
             BackHandler(enabled = tab != NoraTab.Home, onBack = navigateBack)
             val canImport = canChooseRoute && !routesLoading
             Scaffold(
-                containerColor = ink,
+                containerColor = themedCanvas,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
                     NoraBottomBar(
@@ -1277,7 +1283,7 @@ fun MainScreen(
                                 tab = target
                             }
                         },
-                        modifier = Modifier.background(surface).navigationBarsPadding()
+                        modifier = Modifier.background(themedSurface).navigationBarsPadding()
                     )
                 }
             ) { inner ->
@@ -1285,6 +1291,7 @@ fun MainScreen(
                     NoraHomeContent(
                         modifier = Modifier.fillMaxSize().padding(inner).noraEntrance(tab),
                         visible = appVisible,
+                        ambient = ambient,
                         logo = originalLogo,
                         seller = brand,
                         connected = appState.isRunning || tunnel.online,
@@ -2309,8 +2316,9 @@ private fun NoraHomeContent(
     onOpenUpdate: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSubscription: () -> Unit,
-    foregroundFix: NoraThemeForegroundFix? = null
+    ambient: NoraHomeAmbient
 ) {
+    val contextForTheme = LocalContext.current
     var observedSeconds by remember(sessionStartedAtMs) {
         mutableIntStateOf(NoraSessionClock.elapsedSeconds(sessionStartedAtMs, SystemClock.elapsedRealtime()))
     }
@@ -2372,9 +2380,8 @@ private fun NoraHomeContent(
         connected -> Color(0xFF06576A)
         else -> Color(0xFF154B97)
     }, tween(490), label = "connection sky")
-    val ambient = rememberNoraHomeAmbient(visible, foregroundFix)
     val dark = LocalDarkTheme.current
-    val palette = remember(ambient.scene, dark) { noraAmbientPalette(ambient.scene, dark) }
+    val palette = remember(ambient.presentation, dark) { noraAmbientPalette(ambient.scene, dark, ambient.presentation.layer) }
     val sceneSky by animateColorAsState(palette.sky, tween(if (ambient.animate) 460 else 0),
         label = "decorative sky")
     BoxWithConstraints(modifier = modifier.noraAmbientWash(palette)) {
@@ -2420,11 +2427,16 @@ private fun NoraHomeContent(
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
-                    noraRegionalDrawable(ambient.presentation.location.sceneId)?.let { sceneArt ->
+                    noraRegionalDrawable(ambient.presentation.layer.landscape ?: ambient.presentation.location.sceneId)?.let { sceneArt ->
                         Image(painterResource(sceneArt), contentDescription = null,
                             modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.FillBounds, alpha = if (palette.isNight) .32f else .24f)
                     }
+                    ambient.image?.let {
+                        Image(it, contentDescription = null, modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.Fit, alpha = .32f)
+                    }
+                    NoraThemeParticles(ambient, palette, Modifier.matchParentSize())
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
                         .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),
@@ -2496,6 +2508,14 @@ private fun NoraHomeContent(
                         Text("عیب‌یابی اتصال", color = Color.White)
                     }
                 }
+            }
+            NoraThemePermissionCard(visible, ambient.consent, ambient.decide)
+            if (ambient.weather != null) {
+                Text("MET Norway · CC BY 4.0 · بازنمایی نورا", color = muted, fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        contextForTheme.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://creativecommons.org/licenses/by/4.0/")))
+                    })
             }
             if (updateAnnouncement != null) {
                 NoraActionRow(R.drawable.ic_check_update_24dp, updateAnnouncement,

@@ -19,7 +19,7 @@ internal data class NoraAmbientPalette(
 )
 
 /** All tones are decorative; none are used for controls, labels, text or VPN status. */
-internal fun noraAmbientPalette(scene: NoraThemeScene, dark: Boolean): NoraAmbientPalette {
+internal fun noraAmbientPalette(scene: NoraThemeScene, dark: Boolean, layer: NoraLayer = NoraLayer()): NoraAmbientPalette {
     val (seasonTone, seasonMotif) = when (scene.season) {
         NoraThemeSeason.SPRING -> Color(0xFF65CEB7) to NoraThemeMotif.PETALS
         NoraThemeSeason.SUMMER -> Color(0xFFEFB36C) to NoraThemeMotif.SUN
@@ -43,10 +43,11 @@ internal fun noraAmbientPalette(scene: NoraThemeScene, dark: Boolean): NoraAmbie
         NoraThemeDaypart.EVENING -> Color(0xFF565E98)
         NoraThemeDaypart.MIDNIGHT -> Color(0xFF344077)
     }
-    val halo = lerp(tone, phaseTone, if (night) .28f else .20f)
+    val custom = (if (dark) layer.dark else layer.light)?.let { Color(0xFF000000L or it.toLong(16)) }
+    val halo = lerp(custom ?: tone, phaseTone, if (night) .28f else .20f)
     return NoraAmbientPalette(
         sky = lerp(Color(0xFF10234D), halo, if (night) .16f else .22f),
-        globe = lerp(Color(0xFF10458D), halo, if (night) .22f else .32f),
+        globe = if (scene.occasion == NoraThemeOccasion.YALDA) Color(0xFF892548) else lerp(Color(0xFF10458D), halo, if (night) .22f else .32f),
         halo = halo,
         ink = halo.copy(alpha = if (dark) .12f else .14f),
         motif = motif,

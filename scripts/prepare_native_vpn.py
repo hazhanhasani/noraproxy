@@ -354,6 +354,9 @@ def prepare():
         ("native-vpn/NoraDynamicThemeResolver.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeResolver.kt"),
         ("native-vpn/NoraThemeAstronomy.kt", "java/com/v2ray/ang/ui/main/NoraThemeAstronomy.kt"),
         ("native-vpn/NoraThemeGeography.kt", "java/com/v2ray/ang/ui/main/NoraThemeGeography.kt"),
+        ("native-vpn/NoraThemeLayers.kt", "java/com/v2ray/ang/ui/main/NoraThemeLayers.kt"),
+        ("native-vpn/NoraThemeRuntime.kt", "java/com/v2ray/ang/ui/main/NoraThemeRuntime.kt"),
+        ("native-vpn/NoraThemeParticles.kt", "java/com/v2ray/ang/ui/main/NoraThemeParticles.kt"),
         ("native-vpn/NoraDynamicThemeAndroid.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeAndroid.kt"),
         ("native-vpn/NoraDynamicThemeVisuals.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeVisuals.kt"),
         ("native-vpn/NoraThemeManifestValidator.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestValidator.kt"),
@@ -657,6 +660,12 @@ dependencies {
     apply_advanced_overlay(SRC / "java/com/v2ray/ang/ui/mobile")
 
     manifest = SRC / "AndroidManifest.xml"
+    if 'android.permission.ACCESS_COARSE_LOCATION' not in manifest.read_text():
+        replace(manifest, '<application', '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <application')
+    theme_assets = SRC / 'assets/nora-theme'
+    theme_assets.mkdir(parents=True, exist_ok=True)
+    for name in ('service.txt', 'events.txt', 'areas.gz'):
+        shutil.copyfile(ROOT / 'design/nora-dynamic-themes/runtime' / name, theme_assets / name)
 
     # Brand the inherited v2rayNG Quick Settings tile while retaining its
     # original LauncherManager toggle path and VPN service implementation.

@@ -23,6 +23,13 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
 import java.util.Locale
+import android.location.LocationManager
+import android.app.ActivityManager
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -33,7 +40,9 @@ private fun resolveThemeAt(
     now: Long,
     includePersian: Boolean = true,
     zone: TimeZone = TimeZone.getDefault(),
-    fix: NoraThemeForegroundFix? = null
+    fix: NoraThemeForegroundFix? = null,
+    calendar: NoraCalendarEngine? = null,
+    manifest: NoraThemeManifest? = null
 ): NoraThemePresentation {
     val civil = GregorianCalendar(zone).apply { timeInMillis = now }
     // The public ICU factory is available on API 24. The concrete PersianCalendar is not public.
@@ -51,26 +60,91 @@ private fun resolveThemeAt(
         persianDay = persian?.get(IcuCalendar.DAY_OF_MONTH)
     )
     val date = String.format(Locale.ROOT, "%04d-%02d-%02d", civil.get(Calendar.YEAR), clock.month, clock.day)
-    return NoraThemePresentationResolver.resolve(clock, date, zone.id, now, SystemClock.elapsedRealtime(), fix)
+    val base = NoraThemePresentationResolver.resolve(clock, date, zone.id, now, SystemClock.elapsedRealtime(), fix)
+    val epoch = Math.floorDiv(now + zone.getOffset(now), 86_400_000L).toInt()
+    val lastTuesday = civil.get(Calendar.DAY_OF_WEEK) == Calendar.TUESDAY && clock.persianMonth == 12 &&
+        persian != null && (persian.getActualMaximum(IcuCalendar.DAY_OF_MONTH) - persian.get(IcuCalendar.DAY_OF_MONTH)) in 1..7
+    val layer = calendar?.resolve(clock,epoch,lastTuesday,base.location,manifest,now) ?: return base
+    val scene = base.scene.copy(
+        season = when (layer.scene) {
+            "spring" -> NoraThemeSeason.SPRING
+            "summer" -> NoraThemeSeason.SUMMER
+            "autumn" -> NoraThemeSeason.AUTUMN
+            "winter" -> NoraThemeSeason.WINTER
+            else -> base.scene.season
+        },
+        occasion = when (layer.scene) {
+            "yalda" -> NoraThemeOccasion.YALDA
+            "nowruz" -> NoraThemeOccasion.NOWRUZ
+            "new-year" -> NoraThemeOccasion.GREGORIAN_NEW_YEAR
+            else -> if (layer.id == null) base.scene.occasion else NoraThemeOccasion.NONE
+        })
+    return base.copy(scene = scene, layer = layer)
 }
 
-internal data class NoraHomeAmbient(val presentation: NoraThemePresentation, val animate: Boolean) {
+internal data class NoraHomeAmbient(val presentation: NoraThemePresentation, val animate: Boolean,
+    val weather: String?, val image: ImageBitmap?, val consent: Int, val decide: (Int) -> Unit) {
     val scene get() = presentation.scene
 }
 
-/** Runs only while the composed Home surface is foreground. Nothing persists or goes over the network. */
+/** Owns all asynchronous work above the tabs. Never reconstructs the VPN models. */
 @Composable
 internal fun rememberNoraHomeAmbient(
-    visible: Boolean,
-    foregroundFix: NoraThemeForegroundFix? = null
+    appVisible: Boolean
 ): NoraHomeAmbient {
     val context = LocalContext.current.applicationContext
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
-    // Discard any themed location immediately on hide or removal; never persist the fix.
-    val effectiveFix = foregroundFix.takeIf { visible }
-    // The first frame has a useful civil scene. Load ICU data off the main thread.
-    var presentation by remember(effectiveFix) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val visible = appVisible && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val remote = remember(context) { NoraRemoteThemeManager(context) }
+    val service = remember(context) { NoraThemeLocationService(context) }
+    val calendar = remember(context) { lazy { NoraCalendarEngine(context.assets.open("nora-theme/events.txt")) } }
+    var consent by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(context) {
+        consent = withContext(Dispatchers.IO) {
+            if (context.getSharedPreferences("nora-ambient", 0).getBoolean("asked", false)) 1 else 0
+        }
+    }
+    var locationRevision by remember { mutableIntStateOf(0) }
+    var effectiveFix by remember(visible, locationRevision) { mutableStateOf<NoraThemeForegroundFix?>(null) }
+    var manifest by remember { mutableStateOf<NoraThemeManifest?>(null) }
+    var presentation by remember(visible,locationRevision) {
         mutableStateOf(resolveThemeAt(System.currentTimeMillis(), includePersian = false))
+    }
+    val lowRam = remember { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false }
+    var allowMotion by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        manifest = withContext(Dispatchers.IO) { runCatching { remote.cached() }.getOrNull() }
+        while (true) {
+            manifest = withContext(Dispatchers.IO) { runCatching { remote.refresh() }.getOrNull() }
+            delay(60_000)
+        }
+    }
+    LaunchedEffect(visible, consent, locationRevision) {
+        if (!visible || consent < 1) return@LaunchedEffect
+        while (true) {
+            effectiveFix = withContext(Dispatchers.IO) { runCatching { service.read() }.getOrNull() }
+            delay(if (effectiveFix == null) 120_000L else 480_000L)
+        }
+    }
+    val cell = effectiveFix?.let { NoraWeatherPolicy.cell(it.latitude, it.longitude) }
+    var weather by remember(cell) { mutableStateOf<NoraThemeWeather?>(null) }
+    LaunchedEffect(cell, visible) {
+        if (cell == null || !visible) return@LaunchedEffect
+        while (service.available()) {
+            val result = withContext(Dispatchers.IO) { runCatching { remote.weather(cell) }.getOrNull() }
+            weather = if (service.available()) result else null
+            delay(((result?.until ?: 0L) - System.currentTimeMillis()).coerceIn(300_000L, 3_600_000L))
+            weather = null
+        }
+    }
+    var image by remember(presentation.layer.asset) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(presentation.layer.asset, manifest, visible) {
+        val hash = presentation.layer.asset
+        image = if (visible && hash != null) withContext(Dispatchers.IO) {
+            runCatching { remote.image(hash) }.getOrNull()
+        } else null
     }
     var powerSave by remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }
     var clockRevision by remember { mutableIntStateOf(0) }
@@ -82,6 +156,7 @@ internal fun rememberNoraHomeAmbient(
             val change = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     when (intent.action) {
+                        LocationManager.MODE_CHANGED_ACTION, LocationManager.PROVIDERS_CHANGED_ACTION -> locationRevision++
                         PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> powerSave = power?.isPowerSaveMode == true
                         Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
                         Intent.ACTION_DATE_CHANGED -> clockRevision++
@@ -89,6 +164,8 @@ internal fun rememberNoraHomeAmbient(
                 }
             }
             val filter = IntentFilter().apply {
+                addAction(LocationManager.MODE_CHANGED_ACTION)
+                addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -98,14 +175,29 @@ internal fun rememberNoraHomeAmbient(
             onDispose { context.unregisterReceiver(change) }
         }
     }
-    LaunchedEffect(visible, clockRevision, effectiveFix) {
+    LaunchedEffect(visible, clockRevision, effectiveFix, manifest, weather) {
         if (visible) {
             while (true) {
                 val now = System.currentTimeMillis()
-                presentation = withContext(Dispatchers.Default) { resolveThemeAt(now, fix = effectiveFix) }
-                delay(60_000L - Math.floorMod(now, 60_000L))
+                allowMotion = !lowRam && Settings.Global.getFloat(context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+                if (effectiveFix != null && !service.available()) effectiveFix = null
+                val fix = effectiveFix
+                presentation = withContext(Dispatchers.Default) {
+                    resolveThemeAt(now, fix = fix, calendar = runCatching { calendar.value }.getOrNull(), manifest = manifest)
+                }
+                var wake = now + 60_000L - Math.floorMod(now, 60_000L)
+                fun consider(t: Long?) { if (t != null && t > now && t < wake) wake = t }
+                manifest?.rules?.forEach { consider(it.startsAt); consider(it.endsAt) }
+                consider(manifest?.expiresAt)
+                consider(weather?.until)
+                if ((weather?.until ?: Long.MAX_VALUE) <= now) weather = null
+                delay((wake - System.currentTimeMillis()).coerceAtLeast(10L))
             }
         }
     }
-    return NoraHomeAmbient(presentation, animate = visible && !powerSave)
+    val effect = weather?.takeIf { visible && it.until > System.currentTimeMillis() &&
+        presentation.layer.weather && effectiveFix != null }?.effect
+    return NoraHomeAmbient(presentation, visible && allowMotion && !powerSave && presentation.layer.effect != "still",
+        effect, image, consent) { consent = it }
 }
