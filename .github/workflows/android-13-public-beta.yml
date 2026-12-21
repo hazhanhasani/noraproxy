@@ -32,9 +32,9 @@ jobs:
           export ANDROID_USER_HOME="$RUNNER_TEMP/nora-api33"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          image="system-images;android-33;google_apis;x86_64"
+          image="system-images;android-33;google_apis_playstore;x86_64"
           sdkmanager --install emulator platform-tools "$image"
-          echo no | avdmanager create avd --name nora --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
+          echo no | avdmanager create avd --name nora --device pixel_5 --package "$image" --force --path "$ANDROID_AVD_HOME/nora.avd"
           printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
           # A host loopback resolver is not reachable as localhost from the guest.
           python3 -c 'import ipaddress,socket; print("Runner uses loopback for public API:", ipaddress.ip_address(socket.gethostbyname("api.github.com")).is_loopback)'

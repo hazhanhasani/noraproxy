@@ -223,8 +223,7 @@ def test():
             and adb("shell", "getprop", "ro.build.version.sdk") == "33", "Expected an Android 13 AVD")
     abis = adb("shell", "getprop", "ro.product.cpu.abilist").split(",")
     print("AVD supported ABIs", abis)
-    direct()
-    cases = [downloads, lambda: direct("x86_64"), updater]
+    cases = [downloads, direct, lambda: direct("x86_64"), updater]
     if "arm64-v8a" in abis:
         cases.extend([lambda: direct("arm64-v8a"), lambda: direct("arm64-v8a", "arm64-v8a")])
     failures = []
@@ -251,8 +250,8 @@ def test():
             print("Installer codes", sorted(set(re.findall(r"INSTALL_(?:PARSE_)?FAILED_[A-Z_]+", logs))))
             if case == downloads:
                 for line in logs.splitlines():
-                    if re.search(r" (?:[IWED] (?:PackageInstaller|InstallStaging|InstallInstalling|InstallFailed|DocumentsUI)\w*\s*:|E AndroidRuntime: (?:FATAL|java\.)|I ActivityTaskManager: START.*android.intent.action.VIEW)", line):
-                        print("Installer log", line.split("https://")[0][:190])
+                    if re.search(r" (?:[IWED] (?:PackageInstaller|Install\w*|DocumentsUI)\w*\s*:|E AndroidRuntime: (?:FATAL|java\.)|I ActivityTaskManager: START.*(?:android.intent.action.VIEW|com.google.android.packageinstaller)|[WE] [^:]+: .*(?:packageinstaller|INSTALL_PACKAGES|[Pp]ermission [Dd]enial))", line):
+                        print("Installer log", line.split("https://")[0][:350])
             failures.append(case.__name__)
     require(not failures, "Checks needing review: " + ", ".join(failures))
 
