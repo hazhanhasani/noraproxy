@@ -40,6 +40,15 @@ def predecessor_lanes(version: str) -> tuple[Lane, ...]:
             Lane("0.3.3", 4000253, "07fd0848944f71d0c2d7b1d8a73bc7170757c95ec5238119e397ccb6a89ba06b", True),
             Lane("0.3.3", 4000253, "94f1e754a902603b9f96fba7dbfef05f6b341c25cf6de2d795e1015670528f8b", False),
         )
+    if version == "0.3.6":
+        return (
+            Lane("0.3.5", 4000256, "d91f80c913728ade4394c740266cc03c178dc2484d289c68385f6edb1ae775df", True),
+            Lane("0.3.5", 4000256, "5b648cadd955139d1babc3b054de20974b1776c1a8fc9aa93d1e2056321cc0cd", False),
+            Lane("0.3.5-beta.1", 4000255, "7ac570c5518847d4c15943e181bcb278706dca0fe931ceaff7357d05042ecdfd", True),
+            Lane("0.3.5-beta.1", 4000255, "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12", False),
+        )
+    if version != "0.3.5":
+        raise ValueError("Populate exact published predecessors before preparing this stable release")
     return (
         Lane("0.3.4", 4000254, "d0b9c14d9aa8ac19f36cba155f682cce248080eff6ed72f966d1cce4ff49a82b", True),
         Lane("0.3.4", 4000254, "a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430", False),

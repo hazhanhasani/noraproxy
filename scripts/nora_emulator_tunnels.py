@@ -155,11 +155,18 @@ def wireguard():
         stamp = int(tool("sudo", "wg", "show", name, "latest-handshakes").split()[-1])
         assert abs(time.time() - stamp) < 90, "Host did not confirm a new handshake"
         adb("shell", "ping", "-c", "1", "-W", "4", "198.18.92.1")
+        if THEME_QA:
+            from nora_theme_emulator_qa import exercise
+            exercise(adb, screen, launch, APP)
         disconnect()
         print("Android WireGuard handshake, bidirectional data through the interface and stop passed.")
     finally:
         tool("sudo", "ip", "link", "delete", name)
 
+
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--theme-qa"):
+    raise SystemExit("Usage: nora_emulator_tunnels.py <disposable APK> [--theme-qa]")
+THEME_QA = len(sys.argv) == 3
 
 adb("shell", "wm", "size", "1080x2340")
 adb("shell", "wm", "density", "420")

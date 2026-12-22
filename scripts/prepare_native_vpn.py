@@ -10,12 +10,14 @@ if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
+    from .nora_theme_geo_overlay import prepare_nora_theme_geography
     from .nora_settings_overlay import apply_settings_overlay
     from .nora_advanced_overlay import apply_advanced_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
+    from nora_theme_geo_overlay import prepare_nora_theme_geography
     from nora_settings_overlay import apply_settings_overlay
     from nora_advanced_overlay import apply_advanced_overlay
 
@@ -339,6 +341,7 @@ def prepare():
                 return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unsupported")""")
     patch_subscription_identity(SRC / "java/com/v2ray/ang")
     prepare_geo_asset_tests(APP)
+    prepare_nora_theme_geography(SRC)
 
     copies = (
         ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
@@ -348,6 +351,16 @@ def prepare():
         ("native-vpn/NoraProfileFormats.kt", "java/com/v2ray/ang/ui/main/NoraProfileFormats.kt"),
         ("native-vpn/NoraConnectionTools.kt", "java/com/v2ray/ang/ui/main/NoraConnectionTools.kt"),
         ("native-vpn/NoraVisuals.kt", "java/com/v2ray/ang/ui/main/NoraVisuals.kt"),
+        ("native-vpn/NoraDynamicThemeResolver.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeResolver.kt"),
+        ("native-vpn/NoraThemeAstronomy.kt", "java/com/v2ray/ang/ui/main/NoraThemeAstronomy.kt"),
+        ("native-vpn/NoraThemeGeography.kt", "java/com/v2ray/ang/ui/main/NoraThemeGeography.kt"),
+        ("native-vpn/NoraThemeLayers.kt", "java/com/v2ray/ang/ui/main/NoraThemeLayers.kt"),
+        ("native-vpn/NoraThemeRuntime.kt", "java/com/v2ray/ang/ui/main/NoraThemeRuntime.kt"),
+        ("native-vpn/NoraThemeParticles.kt", "java/com/v2ray/ang/ui/main/NoraThemeParticles.kt"),
+        ("native-vpn/NoraDynamicThemeAndroid.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeAndroid.kt"),
+        ("native-vpn/NoraDynamicThemeVisuals.kt", "java/com/v2ray/ang/ui/main/NoraDynamicThemeVisuals.kt"),
+        ("native-vpn/NoraThemeManifestValidator.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestValidator.kt"),
+        ("native-vpn/NoraThemeManifestRepository.kt", "java/com/v2ray/ang/ui/main/NoraThemeManifestRepository.kt"),
         ("native-vpn/assets/font/vazirmatn_regular.ttf", "res/font/vazirmatn_regular.ttf"),
         ("native-vpn/assets/font/vazirmatn_medium.ttf", "res/font/vazirmatn_medium.ttf"),
         ("native-vpn/assets/font/vazirmatn_bold.ttf", "res/font/vazirmatn_bold.ttf"),
@@ -442,7 +455,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -503,8 +516,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 255')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.5"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 256')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.6"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -648,6 +661,12 @@ dependencies {
     apply_advanced_overlay(SRC / "java/com/v2ray/ang/ui/mobile")
 
     manifest = SRC / "AndroidManifest.xml"
+    if 'android.permission.ACCESS_COARSE_LOCATION' not in manifest.read_text():
+        replace(manifest, '<application', '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <application')
+    theme_assets = SRC / 'assets/nora-theme'
+    theme_assets.mkdir(parents=True, exist_ok=True)
+    for name in ('service.txt', 'events.txt', 'areas.gz'):
+        shutil.copyfile(ROOT / 'design/nora-dynamic-themes/runtime' / name, theme_assets / name)
 
     # Brand the inherited v2rayNG Quick Settings tile while retaining its
     # original LauncherManager toggle path and VPN service implementation.
@@ -961,7 +980,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.5 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.6 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

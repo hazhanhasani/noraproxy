@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -13,7 +13,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/runtime/*.txt;../../../design/nora-dynamic-themes/runtime/*.gz"
+                      LogicalName="Nora.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/location-catalog.json"
+                      LogicalName="NoraProxy.Windows.ThemeLocationCatalog.json" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/scenes.json"
+                      LogicalName="NoraProxy.Windows.ThemeSceneries.json" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets/nora_icon.jpg" />
     <Resource Include="Assets/Flags.zip" />

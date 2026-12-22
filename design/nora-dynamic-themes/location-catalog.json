@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "attribution": {
+    "name": "GeoNames",
+    "terms": "https://www.geonames.org/export/",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "sources": [
+      "https://www.geonames.org/117574/sanandaj.html",
+      "https://www.geonames.org/IR/largest-cities-in-iran.html",
+      "https://www.geonames.org/IR/administrative-division-iran.html"
+    ],
+    "modification": "City centers rounded to 0.01 degree; radii, slugs and region-to-scene choices authored by Nora."
+  },
+  "cities": [
+    {
+      "id": "sanandaj",
+      "country": "IR",
+      "region": "kurdistan",
+      "latitude": 35.31,
+      "longitude": 47,
+      "radiusKm": 8
+    },
+    {
+      "id": "rasht",
+      "country": "IR",
+      "region": "gilan",
+      "latitude": 37.28,
+      "longitude": 49.59,
+      "radiusKm": 10
+    },
+    {
+      "id": "tehran",
+      "country": "IR",
+      "region": "tehran",
+      "latitude": 35.69,
+      "longitude": 51.42,
+      "radiusKm": 14
+    },
+    {
+      "id": "isfahan",
+      "country": "IR",
+      "region": "isfahan",
+      "latitude": 32.65,
+      "longitude": 51.68,
+      "radiusKm": 12
+    },
+    {
+      "id": "shiraz",
+      "country": "IR",
+      "region": "fars",
+      "latitude": 29.61,
+      "longitude": 52.53,
+      "radiusKm": 12
+    },
+    {
+      "id": "tabriz",
+      "country": "IR",
+      "region": "east-azerbaijan",
+      "latitude": 38.08,
+      "longitude": 46.29,
+      "radiusKm": 12
+    }
+  ],
+  "regions": [
+    {
+      "country": "IR",
+      "region": "gilan",
+      "sceneId": "caspian"
+    },
+    {
+      "country": "IR",
+      "region": "mazandaran",
+      "sceneId": "caspian"
+    },
+    {
+      "country": "IR",
+      "region": "golestan",
+      "sceneId": "caspian"
+    },
+    {
+      "country": "IR",
+      "region": "hormozgan",
+      "sceneId": "gulf"
+    },
+    {
+      "country": "IR",
+      "region": "bushehr",
+      "sceneId": "gulf"
+    },
+    {
+      "country": "IR",
+      "region": "yazd",
+      "sceneId": "desert"
+    }
+  ]
+}

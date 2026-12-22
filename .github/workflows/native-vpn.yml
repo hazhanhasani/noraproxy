@@ -19,6 +19,9 @@ on:
       - "tests/test_nora_packages.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
+      - "scripts/nora_theme_geo_overlay.py"
+      - "design/nora-dynamic-themes/location-catalog.json"
+      - "design/nora-dynamic-themes/scenes.json"
       - "scripts/enable_release_signing.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
@@ -52,6 +55,8 @@ on:
       - "tests/test_nora_packages.py"
       - "scripts/nora_ui_smoke.py"
       - "scripts/nora_emulator_tunnels.py"
+      - "scripts/nora_theme_emulator_qa.py"
+      - "tests/test_nora_theme_emulator_qa.py"
       - "scripts/telegram_release.py"
       - "scripts/nora_physical_release_gate.py"
       - "scripts/nora_paused_release.py"
@@ -67,6 +72,9 @@ on:
       - "tests/ssh_loopback.py"
       - "scripts/nora_subscription_privacy.py"
       - "scripts/nora_geo_asset_tests.py"
+      - "scripts/nora_theme_geo_overlay.py"
+      - "design/nora-dynamic-themes/location-catalog.json"
+      - "design/nora-dynamic-themes/scenes.json"
       - ".github/workflows/native-vpn.yml"
   workflow_dispatch:
     inputs:
@@ -167,6 +175,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_telegram*.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_physical_release_gate.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_theme_emulator_qa.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_settings_*.py' -v
@@ -517,6 +526,79 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build and verify a separately installable Theme QA package
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-035' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          QA="$RUNNER_TEMP/nora-themeqa"
+          test ! -e "$QA"
+          mkdir -p "$QA"
+          rsync -a --exclude=.git --exclude=.gradle --exclude=build upstream/V2rayNG/ "$QA/"
+          python3 - "$QA" <<'PYQA'
+          import sys
+          from pathlib import Path
+          from scripts.nora_themeqa import apply
+          apply(Path(sys.argv[1]))
+          PYQA
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-themeqa-debug-home"
+          unset ANDROID_SDK_HOME
+          test ! -e "$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_USER_HOME"
+          (cd "$QA" && bash ./gradlew --no-daemon :app:assemblePlaystoreDebug)
+          mkdir -p themeqa
+          mapfile -d '' APKS < <(find "$QA/app/build/outputs/apk/playstore/debug" -name '*.apk' -print0)
+          test "${#APKS[@]}" -ge 5
+          python3 - "${APKS[@]}" <<'PYQA'
+          import os, sys
+          from scripts.nora_themeqa_emulator import verify_qa
+          sdk = os.environ["ANDROID_HOME"] + "/build-tools/37.0.0/"
+          for apk in sys.argv[1:]:
+              verify_qa(sdk+"aapt2", sdk+"apksigner", apk)
+          PYQA
+          cp "${APKS[@]}" themeqa/
+          (cd themeqa && sha256sum ./*.apk > SHA256SUMS)
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm; sudo chmod g+rw /dev/kvm; fi
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora-themeqa --package "$image" --force --path "$ANDROID_AVD_HOME/nora-themeqa.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-themeqa.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-themeqa.ini"
+          emulator -avd nora-themeqa -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/themeqa-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -Fxq 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fxq 1
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          curl --retry 3 --fail --location --max-time 120 https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.5/NoraLite-0.3.5-x86_64.apk -o "$RUNNER_TEMP/nora-stable.apk"
+          echo "5b648cadd955139d1babc3b054de20974b1776c1a8fc9aa93d1e2056321cc0cd  $RUNNER_TEMP/nora-stable.apk" | sha256sum --check
+          mapfile -t QA_LITE < <(find themeqa -type f -name '*_x86_64.apk')
+          test "${#QA_LITE[@]}" -eq 1
+          python3 scripts/nora_themeqa_emulator.py --emulator emulator-5554 \
+            --aapt "$ANDROID_HOME/build-tools/37.0.0/aapt2" \
+            --apksigner "$ANDROID_HOME/build-tools/37.0.0/apksigner" \
+            --qa-apk "${QA_LITE[0]}" --baseline-apk "$RUNNER_TEMP/nora-stable.apk"
+
+      - name: Keep only verified independent Theme QA APKs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-035' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Theme-QA-independent
+          path: themeqa/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build fixed-signature release APK
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: upstream/V2rayNG
@@ -624,7 +706,7 @@ jobs:
       - name: Install local peer test tools on the hosted runner
         if: matrix.check == 'local-vpn-sessions'
         run: |
-          python3 -m pip install --disable-pip-version-check paramiko==5.1.0
+          python3 -m pip install --disable-pip-version-check paramiko==5.1.0 pillow==13.0.0
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wireguard-tools openvpn
       - name: Start a disposable emulator for the selected test suite
@@ -664,8 +746,16 @@ jobs:
           if [[ "${{ matrix.check }}" == "offline-upgrade" ]]; then
             python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
           else
-            python3 -u scripts/nora_emulator_tunnels.py debug/*_x86_64.apk
+            python3 -u scripts/nora_emulator_tunnels.py debug/*_x86_64.apk --theme-qa
           fi
+      - name: Keep only decorative Android theme crops
+        if: always() && matrix.check == 'local-vpn-sessions'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Android-Theme-Proof
+          path: android-theme-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Keep review images from the empty offline emulator
         if: always() && matrix.check == 'offline-upgrade'
         uses: actions/upload-artifact@v4

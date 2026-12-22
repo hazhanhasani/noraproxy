@@ -21,8 +21,11 @@ public partial class MainWindow : Window
     private bool _storageAvailable = true;
     public ObservableCollection<SubscriptionEntry> Entries { get; } = new();
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(Func<DateTimeOffset, ThemeHomeForegroundSample?>? readThemeForeground)
     {
+        _readThemeForeground = readThemeForeground;
         InitializeComponent();
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, workArea.Width - 24));
@@ -30,6 +33,7 @@ public partial class MainWindow : Window
         InitializeWindowPlacement();
         DataContext = this;
         InitializeAppearance();
+        InitializeDynamicThemes();
         InitializeGeneralSettings();
         _connectionClock.Tick += (_, _) => RenderSessionClock();
         Closed += (_, _) => _connectionClock.Stop();
@@ -44,6 +48,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             AnimateHome(TunnelState.Text, force: true);
+            UpdateThemeClock();
             if (_automaticUpdatesStarted) return;
             _automaticUpdatesStarted = true;
             _ = RunAutomaticUpdatesAsync(_updateCancellation.Token);

@@ -1,0 +1,33 @@
+name: Nora Dynamic Themes contract and artwork
+
+on:
+  pull_request:
+    paths:
+      - 'design/nora-dynamic-themes/**'
+      - 'services/theme-worker/**'
+      - 'services/theme-weather/**'
+      - 'scripts/nora_themeqa*.py'
+      - 'tests/test_nora_themeqa.py'
+      - 'tests/test_nora_theme_motion_lifecycle.py'
+      - '.github/workflows/nora-dynamic-themes.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test calendar, artwork and Worker behavior
+        run: |
+          node --test design/nora-dynamic-themes/*.test.mjs design/nora-dynamic-themes/calendar/*.test.mjs services/theme-worker/*.test.mjs services/theme-weather/*.test.mjs
+          python3 -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'
+          python3 -m unittest discover -s tests -p 'test_nora_themeqa.py'
+          python3 -m unittest discover -s tests -p 'test_nora_theme_motion_lifecycle.py'

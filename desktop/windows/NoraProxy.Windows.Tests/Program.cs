@@ -1,6 +1,14 @@
 using NoraProxy.Windows.Core;
 using System.Text;
 
+if (args is ["--dynamic-theme"])
+{
+    WindowsDynamicThemeTests.Run();
+    WindowsThemeSkyTests.Run();
+    WindowsThemeLocationTests.Run();
+    WindowsThemeManifestTests.Run();
+    return;
+}
 if (args is ["--sing-box-schema-fixture"])
 {
     Console.Write(WindowsSingBoxHysteria2CheckTests.SyntheticConfig());
@@ -68,6 +76,10 @@ WindowsDefaultRouteEvidenceTests.Run();
 WindowPlacementPolicyTests.Run();
 WindowsLaunchPreferencesTests.Run();
 WindowsSettingsSearchTests.Run();
+WindowsDynamicThemeTests.Run();
+WindowsThemeSkyTests.Run();
+WindowsThemeLocationTests.Run();
+WindowsThemeManifestTests.Run();
 
 static void Assert(bool value, string message)
 {
