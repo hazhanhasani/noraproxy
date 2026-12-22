@@ -34,6 +34,18 @@ class Upstream247Test(unittest.TestCase):
         self.assertNotIn('CheckUpdateViewModel', tv)
         self.assertNotIn('openUri(', tv)
 
+    def test_gallery_import_calls_public_bounded_qr_decoder(self):
+        # 2.4.7 made the Bitmap overload private. Calling it from Nora's
+        # Compose screen fails compilation; the public URI overload handles
+        # image bounds and sampling, without allocating an extra bitmap.
+        source = (ROOT / 'native-vpn/NoraMainScreen.kt').read_text()
+        gallery = source.split('val galleryPicker =', 1)[1].split('val configFilePicker =', 1)[0]
+        self.assertIn('QRCodeDecoder.syncDecodeQRCode(context.contentResolver, uri)', gallery)
+        self.assertNotIn('BitmapFactory.decodeStream', gallery)
+        self.assertIn('withContext(Dispatchers.IO)', gallery)
+        self.assertIn('payload.length <= 65536', gallery)
+        self.assertIn('onAction(MainAction.ImportBatchConfig(payload))', gallery)
+
     @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
     def test_prepared_sources_preserve_new_upstream_fixes_and_nora_paths(self):
         import subprocess

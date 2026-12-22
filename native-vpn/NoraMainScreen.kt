@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import android.content.Intent
 import android.content.ClipboardManager
-import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
@@ -352,16 +351,7 @@ fun MainScreen(
             importScope.launch {
                 val payload = withContext(Dispatchers.IO) {
                     runCatching {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        context.contentResolver.openInputStream(uri)?.use {
-                            BitmapFactory.decodeStream(it, null, bounds)
-                        }
-                        val sample = ((maxOf(bounds.outWidth, bounds.outHeight) + 1599) / 1600).coerceAtLeast(1)
-                        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                        val bitmap = context.contentResolver.openInputStream(uri)?.use {
-                            BitmapFactory.decodeStream(it, null, options)
-                        }
-                        bitmap?.let { QRCodeDecoder.syncDecodeQRCode(it).also { _ -> it.recycle() } }
+                        QRCodeDecoder.syncDecodeQRCode(context.contentResolver, uri)
                     }.getOrNull()
                 }
                 if (!payload.isNullOrBlank() && payload.length <= 65536) {
