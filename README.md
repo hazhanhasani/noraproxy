@@ -7,7 +7,7 @@
 
 <a href="https://github.com/hazhanhasani/noraproxy/releases/latest"><img src="assets/readme/download-android.svg" alt="آخرین نسخهٔ رسمی اندروید" width="174" height="48"></a>
 &nbsp;
-<a href="https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.5"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۵ برای x64" width="174" height="48"></a>
+<a href="https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.6"><img src="assets/readme/download-windows.svg" alt="دانلود پیش‌نمایش ویندوز ۰٫۲٫۶ برای x64" width="174" height="48"></a>
 
 [وب‌سایت رسمی](https://hazhanhasani.github.io/noraproxy/) · [نسخه‌های منتشرشده](https://github.com/hazhanhasani/noraproxy/releases) · [گزارش مشکل](https://github.com/hazhanhasani/noraproxy/issues/new)
 
@@ -18,8 +18,8 @@
 ## دانلود
 
 - **اندروید · آخرین نسخهٔ رسمی** | برای اندروید ۷ به بالا. اگر نمی‌دونی کدوم فایل مناسب گوشیته، از صفحهٔ انتشار، بستهٔ جامع رو بگیر. [بسته‌های کم‌حجم‌تر](https://hazhanhasani.github.io/noraproxy/#download) · [یادداشت نسخه و فایل SHA‑256](https://github.com/hazhanhasani/noraproxy/releases/latest)
-- **ویندوز · پیش‌نمایش ۰٫۲٫۵** | برای ویندوز ۱۰ و ۱۱ (x64). در [صفحهٔ انتشار](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.5) فقط یکی از دو نصاب را بگیرید: بستهٔ یکپارچه با Xray (نیازمند دسترسی مدیر) یا نصاب دسکتاپ. هر دو بدون امضای ناشرند؛ پیش از اجرا، SHA‑256 فایل را با فایل هم‌نام در همان صفحه مقایسه کنید.
-- **ارتقا از ویندوز ۰٫۲٫۴** | اتصال را قطع کنید، نورا را ببندید و نصاب هم‌نوع نسخهٔ نصب‌شده را اجرا کنید. نسخهٔ قبلی را حذف نکنید. حفظ پروفایل‌ها، اشتراک‌ها و تنظیم‌ها برای هر دو نوع نصب در آزمون ارتقا تأیید شده است. این آزمون، ارتقا از نسخه‌های قدیمی‌تر یا موتور جداگانه را پوشش نمی‌دهد. [راهنمای ویندوز](docs/WINDOWS.md)
+- **ویندوز · پیش‌نمایش ۰٫۲٫۶** | برای ویندوز ۱۰ و ۱۱ (x64). در [صفحهٔ انتشار](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.6) فقط یکی از دو نصاب را بگیرید: بستهٔ یکپارچه با Xray (نیازمند دسترسی مدیر) یا نصاب دسکتاپ. هر دو بدون امضای ناشرند؛ پیش از اجرا، SHA‑256 فایل را با فایل هم‌نام در همان صفحه مقایسه کنید.
+- **ارتقا از ویندوز ۰٫۲٫۵** | اتصال را قطع کنید، نورا را ببندید و نصاب هم‌نوع نسخهٔ نصب‌شده را اجرا کنید. نسخهٔ قبلی را حذف نکنید. حفظ پروفایل‌ها، اشتراک‌ها و تنظیم‌ها برای هر دو نوع نصب در آزمون ارتقا تأیید شده است. این آزمون، ارتقا از نسخه‌های قدیمی‌تر یا موتور جداگانه را پوشش نمی‌دهد. [راهنمای ویندوز](docs/WINDOWS.md)
 
 خود برنامه رایگان و متن‌بازه. لینک اشتراک یا تنظیمات اتصال رو باید از ارائه‌دهندهٔ خودت بگیری.
 

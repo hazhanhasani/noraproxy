@@ -38,15 +38,17 @@ with sync_playwright() as pw:
             assert not page.locator('#mobile-menu').is_visible()
         windows = page.locator('#windows-installer')
         assert windows.is_visible()
-        assert windows.get_attribute('href').endswith('/NoraProxy-Xray-Setup-0.2.5-win-x64.exe')
+        assert windows.get_attribute('href').endswith('/NoraProxy-Xray-Setup-0.2.6-win-x64.exe')
         assert page.locator('#windows-checksum').get_attribute('href') == windows.get_attribute('href') + '.sha256'
         detail = page.locator('#windows-release-detail').inner_text()
         assert 'امضای ناشر ندارد' in detail
         assert 'بدون حذف نسخهٔ قبلی' in detail
-        assert '۰٫۲٫۵' in page.locator('#windows-version').inner_text()
+        assert 'اگر ۰٫۲٫۵ دارید' in detail
+        assert page.locator('#windows-release-notes').get_attribute('href').endswith('/windows-preview-v0.2.6')
+        assert '۰٫۲٫۶' in page.locator('#windows-version').inner_text()
         upgrade = page.locator('#windows-upgrade')
         assert upgrade.is_visible()
-        assert upgrade.get_attribute('href').endswith('/NoraProxy-Setup-0.2.5-win-x64.exe')
+        assert upgrade.get_attribute('href').endswith('/NoraProxy-Setup-0.2.6-win-x64.exe')
         assert page.locator('#windows-upgrade-checksum').get_attribute('href') == upgrade.get_attribute('href') + '.sha256'
         page.locator('a[href="#windows-download"]').click()
         assert page.url.endswith('#windows-download')
@@ -77,6 +79,9 @@ with sync_playwright() as pw:
         page.route('https://api.github.com/**', lambda r: r.fulfill(json=data) if mode != 'offline' else r.abort())
         page.goto(base, wait_until='networkidle')
         assert not page.locator('[href^="https://example.org"]').count()
+        assert page.locator('#windows-installer').get_attribute('href').endswith('/NoraProxy-Xray-Setup-0.2.6-win-x64.exe')
+        assert page.locator('#windows-checksum').get_attribute('href') == page.locator('#windows-installer').get_attribute('href') + '.sha256'
+        assert 'پیش‌نمایش ۰٫۲٫۶' in page.locator('#windows-version').inner_text()
         if mode == 'bad_hash':
             assert page.locator('#package option').count() == 4
         elif mode == 'current':

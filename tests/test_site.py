@@ -98,7 +98,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertNotIn("eval(", self.js)
 
     def test_separate_public_windows_installer(self):
-        installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.5/NoraProxy-Xray-Setup-0.2.5-win-x64.exe"
+        installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Xray-Setup-0.2.6-win-x64.exe"
         self.assertIn("windows-download", self.parser.ids)
         self.assertIn("windows-installer", self.parser.ids)
         self.assertIn("#windows-download", self.parser.links)
@@ -109,6 +109,9 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn(upgrade + ".sha256", self.parser.links)
         self.assertIn("بدون حذف نسخهٔ قبلی", self.html)
         self.assertIn("امضای ناشر ندارد", self.html)
+        self.assertIn("پیش‌نمایش ۰٫۲٫۶", self.html)
+        self.assertIn("اگر ۰٫۲٫۵ دارید", self.html)
+        self.assertIn("https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.6", self.parser.links)
 
     def test_mobile_responsiveness_and_reduced_motion(self):
         self.assertIn("prefers-reduced-motion", self.css)
