@@ -1,13 +1,13 @@
 # NoraProxy for Windows — multi-protocol preview
 
-## Windows 0.2.5 preview
+## Windows 0.2.6 preview
 
-Download just one installer from the [Windows 0.2.5 release](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.5). Both installers are unsigned; Windows may show **Unknown publisher**. Keep security enabled and check the matching SHA-256 file before running the installer. This is a manual-install preview, not Windows Stable.
+Download just one installer from the [Windows 0.2.6 release](https://github.com/hazhanhasani/noraproxy/releases/tag/windows-preview-v0.2.6). Both installers are unsigned; Windows may show **Unknown publisher**. Keep security enabled and check the matching SHA-256 file before running the installer. This is a manual-install preview, not Windows Stable.
 
-- **Existing per-user 0.2.4:** Run `NoraProxy-Setup-0.2.5-win-x64.exe`.
-- **Existing combined 0.2.4, or a fresh install with Xray:** Run `NoraProxy-Xray-Setup-0.2.5-win-x64.exe`. The combined installer requires administrator approval; start the installed app normally afterward.
+- **Existing per-user 0.2.5:** Download and manually run [NoraProxy-Setup-0.2.6-win-x64.exe](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Setup-0.2.6-win-x64.exe). [SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Setup-0.2.6-win-x64.exe.sha256).
+- **Existing combined 0.2.5, or a fresh install with Xray:** Download and manually run [NoraProxy-Xray-Setup-0.2.6-win-x64.exe](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Xray-Setup-0.2.6-win-x64.exe). [SHA-256](https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Xray-Setup-0.2.6-win-x64.exe.sha256). The combined installer requires administrator approval; start the installed app normally afterward.
 
-For either supported upgrade, disconnect, exit NoraProxy, and run the matching installer **without uninstalling 0.2.4**. Release CI verified that both layouts retain profiles, subscriptions and settings. Runtime-only and other legacy layouts were not verified for in-place upgrade; do not uninstall just to retry.
+For either supported upgrade, disconnect, exit NoraProxy, and run the matching installer **without uninstalling 0.2.5**. Release CI verified that both layouts retain profiles, subscriptions and settings. Runtime-only and other legacy layouts were not verified for in-place upgrade; do not uninstall just to retry.
 
 ### Choosing a location
 
@@ -43,7 +43,7 @@ The native WPF x64 preview handles three connection families. Production signing
 
 ## Installer choices
 
-The public 0.2.5 release job tests both installers against their exact public 0.2.4 predecessors, verifies preservation of user data, and publishes the tested files and checksums. Historical checks against 0.2.1 are separate. The legacy updater is compiled from its pinned source and must verify the desktop installer. The protected client only offers combined release pages. A per-user client can also discover a newer combined-only release for manual migration. Unsigned updates use the GitHub release page in 0.2.4. The signed in-app installation path still checks the file and Authenticode. The preview does not replace the stable Android release.
+The [public 0.2.6 release job](https://github.com/hazhanhasani/noraproxy/actions/runs/51008867890) tested both installers against their exact public 0.2.5 predecessors, verified preservation of user data, and published the tested files and checksums. Historical checks against 0.2.1 are separate. The legacy updater is compiled from its pinned source and must verify the desktop installer. The protected client only offers combined release pages. A per-user client can also discover a newer combined-only release for manual migration. Unsigned updates use the GitHub release page for manual download and installation; they are not automatically executed. The signed in-app installation path still checks the file and Authenticode. The preview does not replace the stable Android release.
 
 ## Required software and privileges
 
