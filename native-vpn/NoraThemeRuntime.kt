@@ -45,10 +45,12 @@ private const val transfer = "فقط هنگام استفاده، محدودهٔ 
 @Composable
 internal fun NoraThemePermissionCard(visible: Boolean, consent: Int, onDecision: (Int) -> Unit) {
     val context = LocalContext.current.applicationContext
-    val launch = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        onDecision(if (allowed) 2 else 1)
+    val launch = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        // The system grant is checked on every read. This state records only
+        // the user's explicit choice in Nora's disclosure, not OS permission.
+        onDecision(NoraThemeConsent.REQUESTED)
     }
-    if (!visible || consent != 0) return
+    if (!visible || consent != NoraThemeConsent.INTRO) return
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("آب‌وهوای محلی", style = MaterialTheme.typography.titleMedium)
@@ -56,13 +58,13 @@ internal fun NoraThemePermissionCard(visible: Boolean, consent: Int, onDecision:
             Text(transfer, style = MaterialTheme.typography.bodySmall)
             Row {
                 TextButton(onClick = {
-                    context.getSharedPreferences("nora-ambient", 0).edit().putBoolean("asked", true).apply()
-                    onDecision(1)
+                    context.getSharedPreferences("nora-ambient", 0).edit().putBoolean("asked", true).putBoolean("requested", true).apply()
+                    onDecision(NoraThemeConsent.DECLINED) // Do not sample while the OS dialog is pending.
                     launch.launch(coarsePermission)
                 }) { Text("بررسی مجوز") }
                 TextButton(onClick = {
-                    context.getSharedPreferences("nora-ambient", 0).edit().putBoolean("asked", true).apply()
-                    onDecision(1)
+                    context.getSharedPreferences("nora-ambient", 0).edit().putBoolean("asked", true).putBoolean("requested", false).apply()
+                    onDecision(NoraThemeConsent.DECLINED)
                 }) { Text("بدون موقعیت") }
             }
         }

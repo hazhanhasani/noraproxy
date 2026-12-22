@@ -102,10 +102,11 @@ internal fun rememberNoraHomeAmbient(
     val remote = remember(context) { NoraRemoteThemeManager(context) }
     val service = remember(context) { NoraThemeLocationService(context) }
     val calendar = remember(context) { lazy { NoraCalendarEngine(context.assets.open("nora-theme/events.txt")) } }
-    var consent by remember { mutableIntStateOf(-1) }
+    var consent by remember { mutableIntStateOf(NoraThemeConsent.LOADING) }
     LaunchedEffect(context) {
         consent = withContext(Dispatchers.IO) {
-            if (context.getSharedPreferences("nora-ambient", 0).getBoolean("asked", false)) 1 else 0
+            val prefs = context.getSharedPreferences("nora-ambient", 0)
+            NoraThemeConsent.restore(prefs.getBoolean("asked", false), prefs.getBoolean("requested", false))
         }
     }
     var locationRevision by remember { mutableIntStateOf(0) }
@@ -148,7 +149,7 @@ internal fun rememberNoraHomeAmbient(
         }
     }
     LaunchedEffect(visible, consent, locationRevision) {
-        if (!visible || consent < 1) return@LaunchedEffect
+        if (!visible || !NoraThemeConsent.mayLocate(consent)) return@LaunchedEffect
         while (true) {
             effectiveFix = withContext(Dispatchers.IO) { runCatching { service.read() }.getOrNull() }
             delay(if (effectiveFix == null) 120_000L else 480_000L)

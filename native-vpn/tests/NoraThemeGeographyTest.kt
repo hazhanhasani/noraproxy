@@ -9,6 +9,17 @@ class NoraThemeGeographyTest {
     private fun fix(latitude: Double, longitude: Double, accuracy: Double = 1500.0, elapsed: Long = now - 1000,
         area: NoraThemeAreaEvidence? = null) = NoraThemeForegroundFix(latitude, longitude, accuracy, elapsed, area)
 
+    @Test fun disclosureChoiceNeverTreatsADeclineAsLocationConsent() {
+        assertEquals(NoraThemeConsent.INTRO, NoraThemeConsent.restore(false, false))
+        assertEquals(NoraThemeConsent.INTRO, NoraThemeConsent.restore(false, true))
+        assertEquals(NoraThemeConsent.DECLINED, NoraThemeConsent.restore(true, false))
+        assertEquals(NoraThemeConsent.REQUESTED, NoraThemeConsent.restore(true, true))
+        for (state in listOf(NoraThemeConsent.LOADING, NoraThemeConsent.INTRO, NoraThemeConsent.DECLINED, 99)) {
+            assertFalse(NoraThemeConsent.mayLocate(state))
+        }
+        assertTrue(NoraThemeConsent.mayLocate(NoraThemeConsent.REQUESTED))
+    }
+
     @Test fun allBundledCitiesMatchTheSharedCatalogAndNothingIsNearestByDefault() {
         val expected = setOf("sanandaj", "rasht", "tehran", "isfahan", "shiraz", "tabriz")
         assertEquals(expected, NoraAndroidThemeCatalog.cities.map { it.id }.toSet())

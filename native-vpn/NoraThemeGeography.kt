@@ -8,6 +8,20 @@ import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Rationale consent is distinct from Android's system permission.
+ * Old one-bit "asked" preferences fail closed rather than treating a decline as consent. */
+internal object NoraThemeConsent {
+    const val LOADING = -1
+    const val INTRO = 0
+    const val DECLINED = 1
+    const val REQUESTED = 2
+
+    fun restore(asked: Boolean, requested: Boolean): Int =
+        if (!asked) INTRO else if (requested) REQUESTED else DECLINED
+
+    fun mayLocate(consent: Int): Boolean = consent == REQUESTED
+}
+
 internal data class NoraThemeAreaEvidence(
     val country: String, val region: String?, val observedAtElapsedMs: Long
 ) {
