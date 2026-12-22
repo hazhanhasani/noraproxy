@@ -17,7 +17,7 @@ internal static class WindowsXrayCompatibilityTests
         Reject(sample.Replace("security=tls", "security=reality"), XrayCompatibilityIssue.TransportSecurityPair);
         Reject(sample.Replace("#", "&allowInsecure=1#"), XrayCompatibilityIssue.CertificateVerification);
         Reject(sample.Replace("#", "&fixturePassword=never-leak-fixture#"), XrayCompatibilityIssue.UnsupportedOption);
-        Reject(sample.Replace("#", "&sni=bad%20name#"), XrayCompatibilityIssue.SecurityParameters);
+        Reject(sample.Replace("#", "&sni=bad%20name#"), XrayCompatibilityIssue.SecurityServerName);
         Reject(sample.Replace("#", "&path=relative#"), XrayCompatibilityIssue.TransportParameters);
         Reject(sample.Replace("#", "&encryption=unsupported#"), XrayCompatibilityIssue.Encryption);
         Reject(sample.Replace(id, "invalid"), XrayCompatibilityIssue.Malformed);

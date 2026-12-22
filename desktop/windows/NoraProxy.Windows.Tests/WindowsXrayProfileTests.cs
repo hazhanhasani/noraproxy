@@ -66,6 +66,28 @@ internal static class WindowsXrayProfileTests
         Assert((bool?)JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc.Replace("mode=multi", "mode=gun")))!["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["multiMode"] == false);
         var reality = $"vless://{id}@{host}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni={host}&fp=chrome&pbk="+new string('A', 42)+"E&sid=1234";
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(reality))!["outbounds"]![0]!["streamSettings"]!["realitySettings"]!["shortId"] == "1234");
+        // Xray 26.11.9 treats an explicitly empty spiderX as "/" and
+        // an empty serverName as the destination address. Exporters emit both.
+        Assert(WindowsXrayProfile.BuildTun(reality + "&spx=") == WindowsXrayProfile.BuildTun(reality));
+        Assert(WindowsXrayProfile.BuildTun(reality.Replace("&sni=" + host, "&sni=")) == WindowsXrayProfile.BuildTun(reality));
+        Assert(WindowsXrayProfile.BuildTun(reality.Replace("fp=chrome", "fp=Chrome")) == WindowsXrayProfile.BuildTun(reality));
+        Assert(SubscriptionImport.Parse(reality + "&spx=").Single().CanTunnel);
+        Assert(SubscriptionImport.Parse(reality.Replace("&sni=" + host, "")).Single().CanTunnel);
+        foreach (var supportedFp in new[] { "360", "qq", "randomizednoalpn" }) {
+            var tlsLink = sample.Replace("#Private", "&fp=" + supportedFp);
+            Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(tlsLink))!["outbounds"]![0]!["streamSettings"]!["tlsSettings"]!["fingerprint"] == supportedFp);
+        }
+        foreach (var (bad, expected) in new[] {
+            (reality.Replace("sni=" + host, "sni=bad%20name"), XrayCompatibilityIssue.SecurityServerName),
+            (reality.Replace("fp=chrome", "fp=unsafe"), XrayCompatibilityIssue.SecurityFingerprint),
+            (reality.Replace("pbk=" + new string('A', 42) + "E", "pbk="), XrayCompatibilityIssue.RealityKey),
+            (reality.Replace("sid=1234", "sid=bad"), XrayCompatibilityIssue.RealityShortId),
+            (reality + "&spx=relative", XrayCompatibilityIssue.RealitySpiderPath),
+            (sample.Replace("#Private", "&alpn=unknown"), XrayCompatibilityIssue.SecurityAlpn)
+        }) {
+            try { WindowsXrayProfile.BuildTun(bad); throw new Exception("Invalid security parameter accepted"); }
+            catch (XrayCompatibilityException ex) { Assert(ex.Issue == expected && !ex.Message.Contains(id) && !ex.Message.Contains(host)); }
+        }
         var xhttp = sample.Replace("type=ws", "type=xhttp&mode=stream-up&extra=%7B%7D");
         var xreality = reality.Replace("type=tcp", "type=splithttp&path=%2Fedge").Replace("&flow=xtls-rprx-vision", "");
         var upgrade = sample.Replace("type=ws", "type=httpupgrade");

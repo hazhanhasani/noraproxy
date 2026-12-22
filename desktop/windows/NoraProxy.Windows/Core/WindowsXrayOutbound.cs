@@ -61,14 +61,15 @@ internal static partial class WindowsXrayProfile
                     throw Invalid(XrayCompatibilityIssue.CertificateVerification);
             if (fields.Count != 0) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
             if (sni.Length == 0) sni = host;
-            if (!Host(sni) || (fp.Length != 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge")))
-                throw Invalid(XrayCompatibilityIssue.SecurityParameters);
+            if (!Host(sni)) throw Invalid(XrayCompatibilityIssue.SecurityServerName);
+            fp = fp.ToLowerInvariant();
+            if (!KnownFingerprint(fp)) throw Invalid(XrayCompatibilityIssue.SecurityFingerprint);
             var tlsSettings = new JsonObject { ["serverName"] = sni };
             if (fp.Length > 0) tlsSettings["fingerprint"] = fp;
             if (alpn.Length > 0)
             {
                 var values = alpn.Split(',');
-                if (values.Any(x => x is not ("h2" or "http/1.1"))) throw Invalid(XrayCompatibilityIssue.SecurityParameters);
+                if (values.Any(x => x is not ("h2" or "http/1.1"))) throw Invalid(XrayCompatibilityIssue.SecurityAlpn);
                 tlsSettings["alpn"] = JsonSerializer.SerializeToNode(values);
             }
             var stream = new JsonObject { ["network"] = transport == "ws" ? "ws" : "raw", ["security"] = "tls", ["tlsSettings"] = tlsSettings };
