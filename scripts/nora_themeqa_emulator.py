@@ -5,7 +5,6 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 try:
     from .nora_themeqa import OFFICIAL, QA_ID
@@ -16,7 +15,11 @@ OFFICIAL_CERT = "248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8
 
 
 def run(*args):
-    return subprocess.check_output(args, timeout=90, text=True, stderr=subprocess.STDOUT).strip()
+    try:
+        return subprocess.check_output(args, timeout=90, text=True, stderr=subprocess.STDOUT).strip()
+    except subprocess.CalledProcessError as error:
+        # Keep the actual emulator diagnostic visible instead of only the exit code.
+        raise SystemExit(f"ADB or verification command failed: {error.output.strip()}") from error
 
 
 def metadata(aapt, apk, package):
@@ -54,13 +57,17 @@ def snapshot(adb, package):
              if line.startswith("package:")]
     if not lines or not paths:
         raise SystemExit("Existing production app snapshot was not found")
-    with tempfile.TemporaryDirectory() as work:
-        digests = []
-        for i, apk in enumerate(paths):
-            dest = Path(work) / f"{i}.apk"
-            adb("pull", apk, str(dest))
-            with dest.open("rb") as stream:
-                digests.append(hashlib.file_digest(stream, "sha256").hexdigest())
+    digests = []
+    for apk in sorted(paths):
+        # The installed APK path is queried from the disposable emulator itself.
+        # Hash its bytes directly rather than copying the whole APK via adb sync.
+        if not re.fullmatch(r"/data/app/[A-Za-z0-9_+=./~-]+\.apk", apk):
+            fail("Unexpected installed APK path")
+        output = adb("shell", "sha256sum", apk)
+        match = re.fullmatch(r"([0-9a-fA-F]{64})[ \t]+" + re.escape(apk), output)
+        if not match:
+            fail("Could not verify the installed APK SHA-256")
+        digests.append(match[1].lower())
     return lines, tuple(digests)
 
 
@@ -85,6 +92,10 @@ def main():
         fail("Use a fresh disposable emulator; this test never updates or uninstalls an existing baseline")
     adb("install", args.baseline_apk)
     original = snapshot(adb, OFFICIAL)
+    with Path(args.baseline_apk).open("rb") as stream:
+        expected = hashlib.file_digest(stream, "sha256").hexdigest()
+    if original[1] != (expected,):
+        fail("Installed production bytes differ from the pinned baseline APK")
     adb("install", args.qa_apk)
     for package in (QA_ID, OFFICIAL):
         resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief",
