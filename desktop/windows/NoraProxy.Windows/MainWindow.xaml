@@ -300,6 +300,18 @@
                          Foreground="{DynamicResource WarningBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
           </Border>
+          <Border CornerRadius="21" Padding="16" Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,12">
+            <StackPanel>
+              <TextBlock Text="مرکز گزارش‌ها" FontSize="16" FontWeight="Bold"/>
+              <TextBlock Text="فقط شمار خطا و نسخهٔ برنامه. هیچ کانفیگی ارسال نمی‌شود."
+                         Style="{StaticResource MutedStyle}" Margin="0,4,0,6"/>
+              <CheckBox x:Name="ReportConsent" Content="ثبت خطا در همین اجرا"
+                        Checked="ReportConsent_Changed" Unchecked="ReportConsent_Changed"/>
+              <TextBlock x:Name="ReportCount" Style="{StaticResource MutedStyle}" Margin="0,6,0,6"/>
+              <Button x:Name="SendReport" Content="ارسال گزارش" Click="SendReport_Click" IsEnabled="False"/>
+              <TextBlock x:Name="ReportFeedback" Style="{StaticResource MutedStyle}"/>
+            </StackPanel>
+          </Border>
           <Border CornerRadius="20" Padding="17" Background="{DynamicResource SurfaceBrush}">
             <StackPanel>
               <TextBlock Text="حریم خصوصی" FontSize="15" FontWeight="Bold"/>
