@@ -119,6 +119,18 @@ class NoraDesignContractTest(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.home)
 
+    def test_promoted_beta_home_layout_is_identical_in_stable(self):
+        # Approved beta UX is a product feature, not a release-channel flag.
+        self.assertNotIn("NoraProbeCard(", self.home)
+        self.assertEqual(self.home.count("NoraPromotionsStrip()"), 1)
+        self.assertLess(self.home.index('"مسیر فعال"'), self.home.index("NoraPromotionsStrip()"))
+        self.assertLess(self.home.index("NoraPromotionsStrip()"), self.home.index("usage.remainingTrafficLabel()"))
+        self.assertNotIn("betaBuild", self.home)
+        self.assertNotIn("BuildConfig.VERSION_NAME", self.home)
+        self.assertIn("IconButton(onClick = onOpenDiagnostics", self.home)
+        dialog = self.ui.split("private fun NoraDiagnosticsDialog(", 1)[1]
+        self.assertIn("NoraProbeCard(probe, probeEnabled, onProbe)", dialog)
+
     def test_swipe_is_directional_and_accessible(self):
         self.assertIn("detectHorizontalDragGestures(", self.ui)
         self.assertIn("dragPx - amount", self.ui)
@@ -267,7 +279,7 @@ class NoraDesignContractTest(unittest.TestCase):
                       "val needsImport = needsRoute && !hasProfiles",
                       "onClick = if (needsImport) onAdd else onChooseLocation",
                       "NoraOrbit(accent", "liveRegion = LiveRegionMode.Polite",
-                      "connected && !phase.isBusy", "NoraProbeCard("):
+                      "connected && !phase.isBusy", "onOpenDiagnostics"):
             self.assertIn(token, self.home)
         self.assertIn("onAdd = { if (canImport) subscriptionImportVisible = true }", self.ui)
         self.assertIn("if (selected == null) return", self.ads)

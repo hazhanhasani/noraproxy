@@ -55,3 +55,12 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(json.loads(out.read_text())["0.2.45"], text)
             with self.assertRaises(SystemExit):
                 bundle_release_notes(source, out, "0.2.46")
+
+    def test_curated_beta_history_survives_stable_promotion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            out = source / "notes.json"
+            for version in ("0.3.5", "0.3.5-beta.1", "0.3.5-beta.0", "0.3.6"):
+                (source / f"v{version}.fa.txt").write_text(version, encoding="utf-8")
+            bundle_release_notes(source, out, "0.3.6")
+            self.assertEqual(set(json.loads(out.read_text())), {"0.3.5", "0.3.5-beta.1", "0.3.6"})

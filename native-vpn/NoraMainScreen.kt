@@ -1333,8 +1333,6 @@ fun MainScreen(
                             .filter { it.isNotBlank() }.joinToString(" · "),
                         locationPing = if (nativeRow != null) null else if (appState.isRunning) widgetPing else displayedRoute?.latencyMs,
                         probe = activeProbe,
-                        probeEnabled = probeEnabled,
-                        onProbe = probeNow,
                         permissionPending = permissionPending,
                         rechecking = nativeRow == null && power.checks > 0,
                         unconfirmedStop = nativeRow == null && power.unconfirmedTarget == false,
@@ -2304,8 +2302,6 @@ private fun NoraHomeContent(
     locationServerName: String,
     locationPing: Long?,
     probe: NoraProbeState,
-    probeEnabled: Boolean,
-    onProbe: () -> Unit,
     permissionPending: Boolean,
     rechecking: Boolean,
     unconfirmedStop: Boolean,
@@ -2549,9 +2545,9 @@ private fun NoraHomeContent(
                     NoraDirectionMark(muted, Modifier.size(16.dp))
                 }
             }
-            if (nativeRow == null && connected && !phase.isBusy) {
-                NoraProbeCard(probe, probeEnabled, onProbe, onOpenDiagnostics)
-            }
+            // The approved Home layout is shared by stable and beta builds.
+            // Active-route measurement remains accessible in Diagnostics.
+            NoraPromotionsStrip()
             if (usage != null && (usage.total != null || usage.expiresAtSeconds != null)) {
                 Column(Modifier.fillMaxWidth().clip(corner).background(surface)
                     .clickable(role = Role.Button, onClick = onOpenSubscription)
@@ -2577,7 +2573,6 @@ private fun NoraHomeContent(
                 NoraActionRow(R.drawable.ic_about_24dp, alert.title, alert.message,
                     onOpenSubscription, alertColor, Modifier.clip(corner).background(alertColor.copy(alpha = .10f)))
             }
-            NoraPromotionsStrip()
         }
     }
 }

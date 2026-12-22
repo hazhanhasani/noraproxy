@@ -13,6 +13,18 @@ A CI build is a build check, not a connection or touch test. Test the candidate 
 
 Use a disposable test account. Do not copy subscription URLs, access tokens, or provider credentials into GitHub, screenshots, or build logs. Record Android version, network type and steps to reproduce when reporting failures.
 
+## Beta-to-stable promotion
+
+Beta and stable are distribution channels for the same product. Keep approved beta
+features in the eventual stable build; do not gate approved layout or core behavior
+on `VERSION_NAME` or the receive-beta preference. The preference controls only update
+eligibility, never already installed product features. Explicitly document any
+unapproved feature held back, compare the beta tag to the proposed stable source, and
+retain release-history entries and regression fixtures. Before stable publication,
+exercise exact signed public stable and beta upgrades without uninstalling. Verify
+that the Home promotions strip appears once, after the route and before subscription
+information, and that active route measurements remain reachable in Diagnostics.
+
 ## Native connection diagnostics
 
 - With a controlled OpenVPN server, delay the handshake, then wait for the first

@@ -94,9 +94,9 @@ class SignedUpgradeCertificateTest(unittest.TestCase):
                 self.module.signer_digest(invalid)
 
     def public_lite_signer_lanes(self):
-        # 0.3.4 replays historical 0.3.3; 0.3.5 validates both public tracks.
-        return tuple(lane for target in ("0.3.4", "0.3.5", "0.3.6")
-                     for lane in self.module.predecessor_lanes(target) if not lane.full)
+        # Historical predecessors plus the newest public stable/beta: no redundant downloads.
+        return tuple(dict.fromkeys(lane for target in ("0.3.4", "0.3.5", "0.3.6", "0.3.7")
+                                   for lane in self.module.predecessor_lanes(target) if not lane.full))
 
     def test_public_signer_fixture_covers_legacy_stable_and_beta_lite(self):
         names = [entry.filename for entry in self.public_lite_signer_lanes()]
@@ -104,7 +104,7 @@ class SignedUpgradeCertificateTest(unittest.TestCase):
                                  "NoraLite-0.3.4-x86_64.apk",
                                  "NoraLite-0.3.5-beta.1-x86_64.apk",
                                  "NoraLite-0.3.5-x86_64.apk",
-                                 "NoraLite-0.3.5-beta.1-x86_64.apk"])
+                                 "NoraLite-0.3.6-x86_64.apk"])
 
     @unittest.skipUnless(os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and
                          os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
