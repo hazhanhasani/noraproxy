@@ -1,4 +1,4 @@
-"""Trusted Android release gate: exact public 0.3.3 Full and x86_64 Lite."""
+"""Trusted Android release gate: exact public Full/Lite predecessor packages."""
 import base64
 import hashlib
 import os
@@ -11,16 +11,17 @@ import tempfile
 import time
 from zipfile import ZipFile
 
+try:
+    from scripts.nora_signed_upgrade_catalog import predecessor_lanes
+except ModuleNotFoundError as error:
+    if error.name != "scripts":
+        raise
+    from nora_signed_upgrade_catalog import predecessor_lanes
 from nora_signed_pause_ui import settings_ready, share
 from nora_ui_smoke import APP, adb, find, screen_tree
 
-BASE = "https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.3/"
+BASE = "https://github.com/hazhanhasani/noraproxy/releases/download"
 EXPECTED_CERT = "248e68eda1329080c3d05252392c585996b014280c4a380411b0cb3e88ee9a8a"
-FULL = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
-LANES = (
-    ("NoraProxy-0.3.3.apk", "07fd0848944f71d0c2d7b1d8a73bc7170757c95ec5238119e397ccb6a89ba06b", FULL),
-    ("NoraLite-0.3.3-x86_64.apk", "94f1e754a902603b9f96fba7dbfef05f6b341c25cf6de2d795e1015670528f8b", {"x86_64"}),
-)
 ACTIVITY = APP + "/com.v2ray.ang.ui.mobile.main.MainActivity"
 
 
@@ -108,22 +109,22 @@ def check_theme(select):
     raise AssertionError("The chosen Dark app setting is not selected")
 
 
-def download_public(previous, digest):
+def download_public(previous, release):
     subprocess.run(["curl", "--retry", "3", "--fail", "--silent", "--show-error",
                     "--location", "--proto", "=https", "--proto-redir", "=https",
-                    "--max-time", "120", BASE + previous.name, "-o", str(previous)], check=True)
-    require(sha(previous) == digest, "The exact public predecessor checksum does not match")
+                    "--max-time", "120", f"{BASE}/v{release.version}/{previous.name}", "-o", str(previous)], check=True)
+    require(sha(previous) == release.sha256, "The exact public predecessor checksum does not match")
 
 
-def lane(directory, version, apksigner, temporary, name, digest, arch):
-    previous = temporary / name
-    candidate = directory / name.replace("0.3.3", version)
-    download_public(previous, digest)
+def lane(directory, version, apksigner, temporary, release):
+    previous = temporary / release.filename
+    candidate = directory / release.candidate_name(version)
+    download_public(previous, release)
     manifest = candidate.with_name(candidate.name + ".sha256").read_text().split()
     require(len(manifest) == 2 and manifest[1].lstrip("*") == candidate.name and
             re.fullmatch(r"[a-f0-9]{64}", manifest[0]) and sha(candidate) == manifest[0],
             "Candidate checksum does not match its exact canonical payload")
-    require(native_abis(previous) == arch == native_abis(candidate), "Unexpected Full/Lite ABI layout")
+    require(native_abis(previous) == release.abis == native_abis(candidate), "Unexpected Full/Lite ABI layout")
     require(signer(apksigner, previous) == signer(apksigner, candidate), "The trusted signer changed")
 
     # Reset between lanes only; never between the two installs in a lane.
@@ -131,7 +132,7 @@ def lane(directory, version, apksigner, temporary, name, digest, arch):
         require(adb("uninstall", APP) == "Success", "Could not isolate the next fixture lane")
     require("Success" in adb("install", "--no-incremental", str(previous)), "Public APK install failed")
     old_version, old_code, old_first = package_state()
-    require(old_version == "0.3.3" and old_code == 4000253, "Unexpected public version metadata")
+    require(old_version == release.version and old_code == release.version_code, "Unexpected public version metadata")
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     launch()
     settings_ready("افزودن اشتراک")
@@ -155,7 +156,7 @@ def lane(directory, version, apksigner, temporary, name, digest, arch):
     launch()
     settings_ready("انتخاب لوکیشن")
     check_theme(select=False)
-    print(f"Exact 0.3.3 {name} in-place upgrade to {version} verified, with retained profile and setting.")
+    print(f"Exact {release.filename} in-place upgrade to {version} verified, with retained profile and setting.")
 
 
 def main():
@@ -166,18 +167,16 @@ def main():
             os.environ.get("PUBLISH_PROOF") == "true" and
             adb("shell", "getprop", "ro.kernel.qemu") == "1",
             "Run only in the trusted main signed-acceptance job")
-    require(re.fullmatch(r"(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}", version) and
-            tuple(map(int, version.split("."))) > (0, 3, 3),
-            "This gate requires a new stable version above public 0.3.3")
+    current_lanes = predecessor_lanes(version)
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
     adb("shell", "cmd", "uimode", "night", "no")
     require(adb("shell", "settings", "get", "global", "airplane_mode_on") == "1",
             "Fixture must remain offline")
-    with tempfile.TemporaryDirectory(prefix="nora-public-033-") as work:
-        for name, digest, arch in LANES:
-            lane(Path(directory), version, apksigner, Path(work), name, digest, arch)
+    with tempfile.TemporaryDirectory(prefix="nora-public-upgrade-") as work:
+        for source in current_lanes:
+            lane(Path(directory), version, apksigner, Path(work), source)
 
 
 if __name__ == "__main__":

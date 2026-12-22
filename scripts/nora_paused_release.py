@@ -6,6 +6,11 @@ import json
 from pathlib import Path
 import re
 
+if __package__:
+    from .nora_signed_upgrade_catalog import predecessor_lanes
+else:
+    from nora_signed_upgrade_catalog import predecessor_lanes
+
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 BASE = {"tag": "v0.3.2", "sha256": "94b545f27a4300b570c98c8e6e03e95c905f367c80acaaaa7d4be800f42d47f8"}
 CHECKS = (
@@ -34,8 +39,13 @@ def create_proof(sha: str, run: str, version: str, directory: Path) -> dict:
             raise ValueError("Invalid signed APK input")
         with apk.open("rb") as stream:
             hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {"schema": 1, "commit": sha, "run": run, "tag": "v" + version, "base": BASE,
-            "checks": list(CHECKS), "apks": hashes}
+    proof = {"schema": 1, "commit": sha, "run": run, "tag": "v" + version, "base": BASE,
+             "checks": list(CHECKS), "apks": hashes}
+    if tuple(map(int, version.split("."))) >= (0, 3, 5):
+        proof["schema"] = 2
+        proof["checks"].append("public-stable-and-beta-full-lite-in-place")
+        proof["signed_predecessors"] = [lane.proof_identity() for lane in predecessor_lanes(version)]
+    return proof
 
 
 def verify_proof(proof: dict, sha: str, run: str, version: str, directory: Path) -> None:

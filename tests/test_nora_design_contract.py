@@ -27,7 +27,7 @@ class NoraDesignContractTest(unittest.TestCase):
 
     def test_beta_update_opt_in_revokes_stale_candidates_and_confirmation(self):
         updater = MAIN.with_name("NoraUpdater.kt").read_text(encoding="utf-8")
-        callback = MAIN.with_name("NoraInstallResultActivity.kt").read_text(encoding="utf-8")
+        callback = MAIN.with_name("NoraInstallResultReceiver.kt").read_text(encoding="utf-8")
         notes = MAIN.with_name("NoraReleaseNotes.kt").read_text(encoding="utf-8")
         self.assertIn("getBoolean(NoraBetaInstall.OPT_IN, false)", updater)
         self.assertIn("onBetaChange = updater::setBetaEnabled", self.ui)
@@ -40,8 +40,20 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("!allowed(release, data.value.betaEnabled)", install)
         self.assertIn("require(hash == release.sha)", install)
         self.assertIn("verifyPackage(file, release)", install)
-        self.assertLess(callback.index("!NoraBetaInstall.allowed(this, sessionId)"),
-                        callback.index("startActivity(confirmation)"))
+        self.assertIn("PendingIntent.getBroadcast", updater)
+        self.assertNotIn("PendingIntent.getActivity", updater)
+        self.assertIn("!active.accepts(id, result.data?.schemeSpecificPart", callback)
+        self.assertIn("PackageManager.MATCH_SYSTEM_ONLY", callback)
+        self.assertIn("flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)", callback)
+        receiver = callback.split("class NoraInstallResultReceiver", 1)[1]
+        self.assertNotIn("startActivity", receiver)
+        self.assertIn("activity.hasWindowFocus()", callback)
+        self.assertLess(callback.index("active.present()"), callback.index("activity.startActivity(trusted)"))
+        self.assertIn('state.confirmationReady -> "ادامهٔ نصب در اندروید"', notes)
+        self.assertIn("PackageInstaller.SessionParams.USER_ACTION_REQUIRED", updater)
+        manifest = (ROOT / "scripts" / "prepare_native_vpn.py").read_text(encoding="utf-8")
+        self.assertIn('android:name=".ui.main.NoraInstallResultReceiver"', manifest)
+        self.assertIn('android:exported="false"', manifest.split("callback_receiver =", 1)[1])
         for gate in ("apk.packageName == own.packageName", "newCode > oldCode",
                      "apk.versionName == release.version", "certs(own) == certs(apk)"):
             self.assertIn(gate, updater)
