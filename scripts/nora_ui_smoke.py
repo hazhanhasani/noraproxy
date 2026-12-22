@@ -323,6 +323,32 @@ def native_documents_check():
     print("Dual-stack WireGuard and SSH persisted; disabled imports leave the encrypted vault unchanged.")
 
 
+def cache_home_banner():
+    """Use one bundled test input in the offline, disposable debug app's cache."""
+    import json
+    directory = "cache/nora_promotions"
+    adb("shell", "run-as", APP, "mkdir", "-p", directory)
+    banner = Path("assets/ads/noraproxy-qr-scan.webp")
+    manifest = {"version": 1, "banners": [{"file": banner.name, "title": "Nora QR"}]}
+    for name, data in [(banner.name, banner.read_bytes()), ("manifest.json", json.dumps(manifest).encode())]:
+        subprocess.run(["adb", "-s", SERIAL, "shell", "-T", "run-as", APP, "tee", f"{directory}/{name}"],
+                       input=data, stdout=subprocess.DEVNULL, check=True, timeout=15)
+
+
+def check_home_banner():
+    nodes = find("تبلیغات")
+
+    def top(label):
+        bounds, = [b for text, b in nodes if label in text]
+        return int(re.findall(r"\d+", bounds)[1])
+
+    route, ad, plan = (top(label) for label in ("انتخاب دستی", "تبلیغات", "مدیریت اشتراک"))
+    assert route < ad < plan, "Home banner must sit between the route and subscription in every channel"
+    assert not any("کیفیت مسیر فعال" in label for label, _ in nodes)
+    capture("11-home-banner")
+    print("Verified a single cached Home banner and its position for the installed channel.")
+
+
 def manual_route_check():
     """Two separate shares must append. Picking a specific route must survive a cold start."""
     import uuid
@@ -332,6 +358,8 @@ def manual_route_check():
     install()
     launch()
     decline_reports()
+    # Decline local weather on the disposable offline test app; no location collection.
+    find("بدون موقعیت", tap=True)
     assert adb("shell", "settings", "get", "global", "airplane_mode_on") == "1"
     for port, name in [(45001, "Germany-Alpha"), (45002, "Germany-Beta")]:
         sample = f"vless://{uuid.uuid4()}@127.0.0.1:{port}?encryption=none&type=tcp#{name}"
@@ -348,9 +376,11 @@ def manual_route_check():
     find("Germany-Beta", tap=True)
     find("انتخاب دستی")
     adb("shell", "am", "force-stop", APP)
+    cache_home_banner()
     launch()
     nodes = find("انتخاب دستی")
     assert any("Germany-Beta" in label for label, _ in nodes), "Manual selection changed on relaunch"
+    check_home_banner()
     assert "CoreVpnService" not in adb("shell", "dumpsys", "activity", "services", APP)
     find("لوکیشن‌ها", tap=True)
     find("انتخاب خودکار", tap=True)

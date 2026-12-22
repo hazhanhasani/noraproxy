@@ -280,7 +280,7 @@ def bundle_release_notes(source, destination, version):
     """Ship complete curated notes even when GitHub is offline or the user skips a release."""
     notes = {}
     for path in source.glob("v*.fa.txt"):
-        match = re.fullmatch(r"v(\d{1,3}\.\d{1,3}\.\d{1,3})\.fa\.txt", path.name)
+        match = re.fullmatch(r"v((?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}(?:-beta\.[1-9][0-9]{0,8})?)\.fa\.txt", path.name)
         if match:
             notes[match[1]] = path.read_text(encoding="utf-8").strip()
     if not notes.get(version):
@@ -516,8 +516,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 256')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.6"')
+    replace(gradle, 'versionCode = 766', 'versionCode = 257')
+    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.7"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -980,7 +980,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.6 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.7 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
