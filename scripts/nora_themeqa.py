@@ -97,9 +97,18 @@ def apply(gradle_root):
     for file in app.glob("src/*/res/xml/shortcuts.xml"):
         mutate(file, lambda s: s.replace(f'android:targetPackage="{OFFICIAL}"', f'android:targetPackage="{QA_ID}"')
             .replace(f'android:targetPackage="{OFFICIAL}.fdroid"', f'android:targetPackage="{QA_ID}.fdroid"'))
-    (kotlin / "NoraTapsellAds.kt").write_text("""
+    ads_path = kotlin / "NoraTapsellAds.kt"
+    # Preserve the shared Android Context helper; it is not part of the ad SDK.
+    ads_source = ads_path.read_text(encoding="utf-8")
+    helper_anchor = "fun Context.noraActivity(): Activity? {"
+    if ads_source.count(helper_anchor) != 1:
+        raise ValueError("Missing or ambiguous shared Activity helper")
+    activity_helper = helper_anchor + ads_source.split(helper_anchor, 1)[1]
+    ads_path.write_text("""
 package com.v2ray.ang.ui.main
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 // No advertising SDK is linked into this QA package.
@@ -109,7 +118,7 @@ class NoraTapsellAds(@Suppress("UNUSED_PARAMETER") activity: Activity?) {
     fun onVpnConnected() = Unit
     fun dispose() = Unit
 }
-""".lstrip(), encoding="utf-8")
+""".lstrip() + "\n" + activity_helper, encoding="utf-8")
     def no_updates(s):
         for entry in ("fun check() {", "fun download() {", "fun install() {", "fun continueInstallation(activity: Activity?) {", "fun setBetaEnabled(enabled: Boolean) {"):
             s = replace_once(s, entry, entry + '\n        if (context.packageName == "' + QA_ID + '") return')

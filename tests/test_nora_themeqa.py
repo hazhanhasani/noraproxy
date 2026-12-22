@@ -63,10 +63,19 @@ class ThemeQaTest(unittest.TestCase):
             # Reproduce the actual installed overlay name, not the source filename.
             overlay = (root / "scripts/prepare_native_vpn.py").read_text()
             self.assertRegex(overlay, r'"native-vpn/NoraMainScreen.kt",\s*"java/com/v2ray/ang/ui/main/MainScreen.kt"')
-            for name in ("NoraUpdater.kt", "NoraMainScreen.kt", "NoraThemeRuntime.kt"):
+            for name in ("NoraUpdater.kt", "NoraMainScreen.kt", "NoraThemeRuntime.kt", "NoraTapsellAds.kt"):
                 target = "MainScreen.kt" if name == "NoraMainScreen.kt" else name
                 shutil.copyfile(root / "native-vpn" / name, kotlin / target)
             apply(checkout)
+            # The ad controller also houses an unrelated Context-to-Activity helper.
+            # Both normal home lifecycle and QA still need that exact helper.
+            helper_anchor = "fun Context.noraActivity(): Activity? {"
+            production_ads = (root / "native-vpn/NoraTapsellAds.kt").read_text()
+            qa_ads = (kotlin / "NoraTapsellAds.kt").read_text()
+            self.assertIn("import android.content.Context\n", qa_ads)
+            self.assertIn("import android.content.ContextWrapper\n", qa_ads)
+            self.assertIn(helper_anchor + production_ads.split(helper_anchor, 1)[1], qa_ads)
+            self.assertNotIn("import ir.tapsell", qa_ads)
             updater = (kotlin / "NoraUpdater.kt").read_text()
             for entry in ("fun check() {", "fun download() {", "fun install() {",
                           "fun continueInstallation(activity: Activity?) {", "fun setBetaEnabled(enabled: Boolean) {"):
