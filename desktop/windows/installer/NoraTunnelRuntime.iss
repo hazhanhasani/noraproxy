@@ -11,7 +11,13 @@
 #ifndef NoraCombinedVersion
   #define NoraCombinedVersion "0.2.4"
 #endif
+#ifndef NoraCombinedPreviousVersion
+  #define NoraCombinedPreviousVersion "0.2.4"
+#endif
 #ifdef NoraCombinedUpgradeGuard
+  #if (NoraCombinedPreviousVersion != "0.2.4") && (NoraCombinedPreviousVersion != "0.2.5")
+    #error Unknown protected public predecessor
+  #endif
   #ifndef DesktopSource
     #error Protected upgrade requires a combined desktop setup
   #endif
@@ -110,7 +116,7 @@ begin
       if CompareText(GetSHA256OfFile(Guard), '{#NoraCombinedUpgradeGuardSha256}') <> 0 then
         exit;
       Status := 1;
-      Result := Exec(Guard, '"' + Root + '" "0.2.4" "{#NoraCombinedVersion}" "prepare"',
+      Result := Exec(Guard, '"' + Root + '" "{#NoraCombinedPreviousVersion}" "{#NoraCombinedVersion}" "prepare"',
         ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) and (Status = 0);
       Log('Protected public combined ownership check status: ' + IntToStr(Status));
     finally

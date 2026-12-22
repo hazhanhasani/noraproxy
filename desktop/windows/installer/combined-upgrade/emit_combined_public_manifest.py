@@ -25,10 +25,10 @@ RELEASE_025 = {
     "size": 105802001,
     "sha256": "f3e1378ccef8ac8c522902fcd88f4cb085d4db715210e2a0b936a6f66b0fff4d",
 }
-# Do not fill the 0.2.5 pin until independent same-asset hosted captures agree
-# and a maintainer reviews both normalized inventories.
+# Reviewed byte-identical independent hosted captures 17522945615 and 17521579247
+# from run 51000843043; exact public 0.2.5 installer digest and inventory verified.
 RELEASES = {"0.2.4": RELEASE, "0.2.5": RELEASE_025}
-PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": None}
+PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783"}
 APP_ID = "{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}"
 REG_KEY = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + APP_ID + "_is1"
 GENERATED = {"tunnelruntime/unins000.dat", "tunnelruntime/unins000.exe"}

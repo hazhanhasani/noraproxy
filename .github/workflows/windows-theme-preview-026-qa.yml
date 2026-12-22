@@ -142,3 +142,39 @@ jobs:
           path: ${{ runner.temp }}/per-user-preview-candidate/
           if-no-files-found: error
           retention-days: 7
+
+  tested-runtime:
+    needs: corroborate-baseline
+    if: needs.corroborate-baseline.outputs.pin-ready == 'true' && (github.event_name == 'pull_request' && (github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-windows-026') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))))
+    uses: ./.github/workflows/windows-xray-helper.yml
+    with:
+      combined_upgrade_proof: true
+
+  combined-acceptance:
+    needs: [tested-runtime, corroborate-baseline]
+    if: needs.corroborate-baseline.outputs.pin-ready == 'true' && (github.event_name == 'pull_request' && (github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-windows-026') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))))
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-x64-runtime
+          path: out/combined-proof-runtime
+      - name: Accept exact 0.2.5 to 0.2.6 protected combined candidate
+        shell: pwsh
+        run: ./tests/windows_public_combined_upgrade.ps1 -BaselineVersion 0.2.5 -CandidateVersion 0.2.6 -StageQa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-026-combined-qa-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/combined-preview-candidate/
+          if-no-files-found: error
+          retention-days: 7
