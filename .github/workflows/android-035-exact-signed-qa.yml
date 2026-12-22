@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 3
       - name: Verify the immutable build-only artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,7 +30,8 @@ jobs:
           run='50923000825'
           artifact='17492210578'
           digest='sha256:54214de61fa9bc0b880a47a81edd56c2d5ba3a3c05bd7683db75fa648f35fd37'
-          test "$(git rev-parse HEAD^)" = "$revision"
+          git merge-base --is-ancestor "$revision" HEAD
+          test "$(git diff --name-only "$revision" HEAD)" = ".github/workflows/android-035-exact-signed-qa.yml"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
             jq -e --arg rev "$revision" --argjson run "$run" '
               .id == $run and .head_branch == "release/android-stable-0.3.5" and
