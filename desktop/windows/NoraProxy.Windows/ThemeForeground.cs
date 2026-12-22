@@ -136,7 +136,9 @@ public partial class MainWindow
                     var lon = Math.Floor(c.Point.Position.Longitude * 100 + .5)/100;
                     var fix = new ThemeForegroundFix(lat,lon,c.Accuracy);
                     var area = await Task.Run(()=>WindowsThemeLayers.Locate(lat,lon),token);
-                    if (token.IsCancellationRequested || geo.LocationStatus == PositionStatus.Disabled) return;
+                    if (token.IsCancellationRequested) return;
+                    if (geo.LocationStatus is PositionStatus.Disabled or PositionStatus.NotAvailable or PositionStatus.NoData)
+                        throw new InvalidDataException("Location provider changed while resolving the current area.");
                     _sample = new ThemeHomeForegroundSample(fix,area);
                     _sampleExpiry = Environment.TickCount64 + 490000;
                     var cell = WindowsThemeLayers.Cell(lat,lon);
@@ -145,14 +147,24 @@ public partial class MainWindow
                     if (Environment.TickCount64 >= nextForecast)
                     {
                         nextForecast = Environment.TickCount64 + 300000;
+                        var requestedSample = _sample;
                         try
                         {
                             var forecast = await Task.Run(()=>_themeRemote.Value.ForecastAsync(cell,token),token);
-                            if (token.IsCancellationRequested || _sample == null) return;
-                            _forecast = forecast;
-                            if (forecast != null) nextForecast = Math.Max(nextForecast, Environment.TickCount64 +
-                                (long)(forecast.Until - DateTimeOffset.UtcNow).TotalMilliseconds);
-                            UpdateThemeClock();
+                            if (token.IsCancellationRequested) return;
+                            if (_sample != requestedSample)
+                            {
+                                // A provider status change invalidated the position while the request ran.
+                                // Do not display its weather; keep polling so the provider can recover.
+                                nextForecast = 0;
+                            }
+                            else
+                            {
+                                _forecast = forecast;
+                                if (forecast != null) nextForecast = Math.Max(nextForecast, Environment.TickCount64 +
+                                    (long)(forecast.Until - DateTimeOffset.UtcNow).TotalMilliseconds);
+                                UpdateThemeClock();
+                            }
                         }
                         catch (Exception) { /* Local art and solar time remain usable. */ }
                     }
