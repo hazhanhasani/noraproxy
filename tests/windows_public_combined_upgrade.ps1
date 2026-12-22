@@ -1,11 +1,27 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('0.2.4', '0.2.5')][string]$BaselineVersion = '0.2.4',
+    [ValidateSet('0.2.5', '0.2.6')][string]$CandidateVersion = '0.2.5',
+    [switch]$StageQa
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$newLane = $BaselineVersion -ceq '0.2.5' -and $CandidateVersion -ceq '0.2.6'
+$oldLane = $BaselineVersion -ceq '0.2.4' -and $CandidateVersion -ceq '0.2.5'
+$themePr = $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+    $env:GITHUB_HEAD_REF -ceq 'integration/nora-dynamic-themes-windows-026' -and
+    $env:GITHUB_BASE_REF -cin @('main', 'integration/nora-dynamic-themes-035')
+if ($themePr) {
+    $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+    $themePr = $event.pull_request.head.repo.full_name -ceq 'hazhanhasani/noraproxy'
+}
+if (-not ($newLane -or $oldLane) -or ($StageQa -and -not ($newLane -and $themePr))) {
+    throw 'Only the reviewed consecutive Preview migration lanes are allowed.'
+}
 if (-not $IsWindows -or $env:GITHUB_REPOSITORY -cne 'hazhanhasani/noraproxy' -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or
-    -not (($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REF -ceq 'refs/heads/main') -or
+    -not (($newLane -and $themePr) -or ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REF -ceq 'refs/heads/main') -or
           ($env:GITHUB_EVENT_NAME -cin @('workflow_dispatch', 'push') -and $env:GITHUB_REF -ceq 'refs/heads/integration/windows-upgrade-prereqs'))) {
     throw 'Only run this fixture from the restricted canonical disposable Windows workflow.'
 }
@@ -46,16 +62,16 @@ foreach ($name in @('NoraProxy.TunnelBroker.exe','notices/Wintun.txt')) {
 $desktop = Join-Path $work 'desktop'
 dotnet build desktop/windows/NoraProxy.Windows.Tests -c Release
 Assert-Exit 'User-state fixture build'
-dotnet publish desktop/windows/NoraProxy.Windows -c Release -r win-x64 --self-contained true '-p:Version=0.2.5' '-p:PublishSingleFile=true' '-p:EnableCompressionInSingleFile=true' '-p:PublishTrimmed=false' -o $desktop
+dotnet publish desktop/windows/NoraProxy.Windows -c Release -r win-x64 --self-contained true "-p:Version=$CandidateVersion" '-p:PublishSingleFile=true' '-p:EnableCompressionInSingleFile=true' '-p:PublishTrimmed=false' -o $desktop
 Assert-Exit 'Windows desktop fixture build'
 New-Item -ItemType Directory -Path (Join-Path $work 'next') | Out-Null
 
 # Installs exact official 0.2.4 (no launch), leaving it available for same-job
 # upgrade. The fixture and its JSON remain outside artifacts on this VM.
-& './tests/windows_capture_public_combined_024.ps1'
-$snapshot = Join-Path $env:RUNNER_TEMP 'nora-public-combined-0.2.4.json'
+& './tests/windows_capture_public_combined_024.ps1' -BaselineVersion $BaselineVersion
+$snapshot = Join-Path $env:RUNNER_TEMP "nora-public-combined-$BaselineVersion.json"
 $header = Join-Path $work 'review-ownership.generated.hpp'
-python (Join-Path $source 'emit_combined_public_manifest.py') $snapshot 0.2.5 $header --pinned-canonical
+python (Join-Path $source 'emit_combined_public_manifest.py') $snapshot $CandidateVersion $header --baseline $BaselineVersion --pinned-canonical
 Assert-Exit 'Pinned canonical hosted manifest'
 $guard = Join-Path $work 'guard.exe'
 $batch = Join-Path $work 'compile.cmd'
@@ -68,8 +84,8 @@ $batch = Join-Path $work 'compile.cmd'
 Assert-Exit 'MSVC protected guard compile'
 $guardHash = (Get-FileHash -LiteralPath $guard).Hash
 $setupDir = Join-Path $work 'next'
-$setup = Join-Path $setupDir 'NoraProxy-Xray-Setup-0.2.5-win-x64.exe'
-$arguments = @('/Q', '/DPreviewBundle', '/DNoraCombinedVersion=0.2.5', "/DDesktopSource=$desktop",
+$setup = Join-Path $setupDir "NoraProxy-Xray-Setup-$CandidateVersion-win-x64.exe"
+$arguments = @('/Q', '/DPreviewBundle', "/DNoraCombinedVersion=$CandidateVersion", "/DNoraCombinedPreviousVersion=$BaselineVersion", "/DDesktopSource=$desktop",
     "/DRuntimeSource=$runtime", "/DBrokerSource=$runtime", "/DOutputPath=$setupDir", "/DNoraCombinedUpgradeGuard=$guard")
 & $iscc @arguments "/DNoraCombinedUpgradeGuardSha256=$guardHash" 'desktop/windows/installer/NoraTunnelRuntime.iss'
 Assert-Exit 'Inno protected Preview fixture compile'
@@ -108,7 +124,7 @@ function Assert-DataUnchanged {
 }
 $sentinel = Join-Path $root 'proof-foreign-file.txt'
 try {
-    if ((Read-Version) -cne '0.2.4' -or (Get-Item -LiteralPath $app).VersionInfo.FileVersion -notmatch '^0\.2\.4(?:\.0)?$') {
+    if ((Read-Version) -cne $BaselineVersion -or (Get-Item -LiteralPath $app).VersionInfo.FileVersion -notmatch ('^' + [regex]::Escape($BaselineVersion) + '(?:\.0)?$')) {
         throw 'Existing public combined installation version mismatch.'
     }
     Invoke-State 'seed'
@@ -124,7 +140,7 @@ try {
         $denyLog = Join-Path $work 'refusal.log'
         $denied = Invoke-Setup $denyLog
         if ($denied -eq 0 -or -not (Select-String -LiteralPath $denyLog -SimpleMatch 'Protected public combined ownership check status: 14' -Quiet) -or
-            (Read-Version) -cne '0.2.4' -or (Get-FileHash -LiteralPath $app).Hash -cne $oldHash -or
+            (Read-Version) -cne $BaselineVersion -or (Get-FileHash -LiteralPath $app).Hash -cne $oldHash -or
             (Get-Content -LiteralPath $sentinel -Raw) -cne 'unowned fixture') {
             throw 'Unexpected result for foreign protected-root fixture.'
         }
@@ -135,7 +151,7 @@ try {
     $okLog = Join-Path $work 'upgrade.log'
     $status = Invoke-Setup $okLog
     if ($status -ne 0 -or -not (Select-String -LiteralPath $okLog -SimpleMatch 'Protected public combined ownership check status: 0' -Quiet) -or
-        (Read-Version) -cne '0.2.5' -or (Get-Item -LiteralPath $app).VersionInfo.FileVersion -notmatch '^0\.2\.5(?:\.0)?$' -or
+        (Read-Version) -cne $CandidateVersion -or (Get-Item -LiteralPath $app).VersionInfo.FileVersion -notmatch ('^' + [regex]::Escape($CandidateVersion) + '(?:\.0)?$') -or
         (Get-FileHash -LiteralPath $app).Hash -cne (Get-FileHash -LiteralPath (Join-Path $desktop 'NoraProxy.exe')).Hash) {
         throw "Protected in-place successor installation failed (setup exit $status)."
     }
@@ -147,17 +163,18 @@ try {
 
     # Same-version reinstallation must refuse. It is not the compiled predecessor.
     $same = Invoke-Setup (Join-Path $work 'same-version.log')
-    if ($same -eq 0 -or (Read-Version) -cne '0.2.5' -or
+    if ($same -eq 0 -or (Read-Version) -cne $CandidateVersion -or
         (Get-FileHash -LiteralPath $app).Hash -cne (Get-FileHash -LiteralPath (Join-Path $desktop 'NoraProxy.exe')).Hash) {
         throw 'Same version was not refused intact.'
     }
     Assert-DataUnchanged
-    if ($env:NORA_UNSIGNED_PREVIEW_RELEASE_STAGE -ceq 'true') {
-        if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch') { throw 'Release staging is restricted to main manual dispatch.' }
+    if ($env:NORA_UNSIGNED_PREVIEW_RELEASE_STAGE -ceq 'true' -or $StageQa) {
+        if ($StageQa -and $env:NORA_UNSIGNED_PREVIEW_RELEASE_STAGE -ceq 'true') { throw 'QA cannot also stage public release.' }
+        if (-not $StageQa -and ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch')) { throw 'Release staging is restricted to main manual dispatch.' }
         . './tests/stage_windows_unsigned_preview.ps1'
-        Stage-UnsignedPreviewCandidate $setup $candidateBeforeTests (Join-Path $env:RUNNER_TEMP 'combined-preview-candidate') 'NoraProxy-Xray-Setup-0.2.5-win-x64.exe'
+        Stage-UnsignedPreviewCandidate $setup $candidateBeforeTests (Join-Path $env:RUNNER_TEMP 'combined-preview-candidate') "NoraProxy-Xray-Setup-$CandidateVersion-win-x64.exe" $CandidateVersion
     }
-    'Exact public combined 0.2.4 → unpublished 0.2.5 fixture: protected in-place setup, same HKLM64 AppId, verified runtime bytes, DPAPI profile/subscription round-trip and appearance preserved. Foreign-file and same-version refusal confirmed. No installer published.' |
+    "Exact public combined $BaselineVersion → unpublished $CandidateVersion fixture: protected in-place setup, same HKLM64 AppId, verified runtime bytes, DPAPI profile/subscription round-trip and appearance preserved. Foreign-file and same-version refusal confirmed. No installer published." |
         Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 } finally {
     $pk.Dispose()

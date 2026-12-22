@@ -19,6 +19,16 @@ RELEASE = {
     "sha256": "4a69a70534a6ff39d4d48d1fe8e0c37e8efa0a6ade216be4035552fa12d11ff5",
 }
 PINNED_CAPTURE_SHA256 = "c8bfa98961ab72a165363e201213fb36dc57364cbff8f22c586c3451ad953cf5"
+RELEASE_025 = {
+    "tag": "windows-preview-v0.2.5", "assetId": 912020830,
+    "url": "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.5/NoraProxy-Xray-Setup-0.2.5-win-x64.exe",
+    "size": 105802001,
+    "sha256": "f3e1378ccef8ac8c522902fcd88f4cb085d4db715210e2a0b936a6f66b0fff4d",
+}
+# Reviewed byte-identical independent hosted captures 17522945615 and 17521579247
+# from run 51000843043; exact public 0.2.5 installer digest and inventory verified.
+RELEASES = {"0.2.4": RELEASE, "0.2.5": RELEASE_025}
+PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783"}
 APP_ID = "{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}"
 REG_KEY = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + APP_ID + "_is1"
 GENERATED = {"tunnelruntime/unins000.dat", "tunnelruntime/unins000.exe"}
@@ -73,7 +83,9 @@ def canonical(relative):
 def validate(capture):
     require(isinstance(capture, dict) and set(capture) == {"schema", "release", "registration", "inventory"}
             and type(capture["schema"]) is int and capture["schema"] == 1, "invalid capture schema")
-    require(capture["release"] == RELEASE, "unexpected public installer evidence")
+    matches = [v for v, release in RELEASES.items() if capture["release"] == release]
+    require(len(matches) == 1, "unexpected public installer evidence")
+    previous = matches[0]
     reg = capture["registration"]
     require(isinstance(reg, dict) and set(reg) == {"hive", "view", "appId", "key", "values"}
             and reg["hive"] == "HKLM" and reg["view"] == 64 and reg["appId"] == APP_ID
@@ -84,7 +96,7 @@ def validate(capture):
     require(isinstance(fields, dict) and fields.keys() == keys
             and all(isinstance(s, str) and re.fullmatch(r"[\x20-\x7e]{1,512}", s) for s in fields.values()),
             "invalid observed registry fields")
-    require(fields["DisplayVersion"] == "0.2.4", "unexpected predecessor version")
+    require(fields["DisplayVersion"] == previous, "unexpected predecessor version")
     loc = PureWindowsPath(fields["InstallLocation"])
     require(loc.is_absolute() and len(loc.parts) == 4 and re.fullmatch(r"[a-zA-Z]:", loc.drive)
             and tuple(s.casefold() for s in loc.parts[1:]) == ("program files", "noraproxy", "tunnelruntime"),
@@ -125,13 +137,16 @@ def wide(text):
 
 
 def header(first, second, next_version, *, pinned=False):
-    require(version(next_version) > (0, 2, 4), "candidate version must be newer")
     require(first == second, "independent captures disagree; inspect rather than whitelist")
     fields, files, dirs = validate(first)
-    lines = ["// Generated from corroborated public combined 0.2.4 captures.",
+    previous = fields["DisplayVersion"]
+    require(version(next_version) > version(previous), "candidate version must be newer")
+    require(not pinned or PINNED_CAPTURE_SHA256_BY_VERSION.get(previous) is not None,
+            "no reviewed canonical capture digest for this predecessor")
+    lines = [f"// Generated from corroborated public combined {previous} captures.",
              "#pragma once", "#include <array>", "#include <utility>", "namespace nora {",
              f"inline constexpr bool kCorroboratedPublicCombined = {str(pinned).lower()};",
-             'inline constexpr auto kPreviousReviewVersion = L"0.2.4";',
+             f"inline constexpr auto kPreviousReviewVersion = {wide(previous)};",
              f"inline constexpr auto kNextReviewVersion = {wide(next_version)};",
              f"inline constexpr auto kPreviousCombinedDisplayName = {wide(fields['DisplayName'])};",
              f"inline constexpr auto kPreviousCombinedPublisher = {wide(fields['Publisher'])};",
@@ -149,6 +164,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("first", type=Path)
     parser.add_argument("second", type=Path, nargs="?")
+    parser.add_argument("--baseline", choices=tuple(RELEASES), default="0.2.4")
     parser.add_argument("--pinned-canonical", action="store_true",
                         help="require the exact privately corroborated hosted snapshot SHA-256")
     parser.add_argument("next_version")
@@ -157,12 +173,17 @@ def main():
     try:
         if args.pinned_canonical:
             require(args.second is None, "pass one file in pinned mode")
-            snapshot = read(args.first, PINNED_CAPTURE_SHA256)
+            pin = PINNED_CAPTURE_SHA256_BY_VERSION[args.baseline]
+            require(pin is not None, "no reviewed canonical capture digest for this predecessor")
+            snapshot = read(args.first, pin)
+            require(snapshot["release"] == RELEASES[args.baseline], "baseline release mismatch")
             content = header(snapshot, snapshot, args.next_version, pinned=True)
         else:
             require(args.second is not None and not args.first.samefile(args.second),
                     "pass separate capture files from independent runner jobs")
-            content = header(read(args.first), read(args.second), args.next_version)
+            first, second = read(args.first), read(args.second)
+            require(first["release"] == RELEASES[args.baseline], "baseline release mismatch")
+            content = header(first, second, args.next_version)
         # Exclusive create: do not overwrite a trusted checked-in manifest silently.
         with args.output.open("x", encoding="ascii", newline="\n") as out:
             out.write(content)

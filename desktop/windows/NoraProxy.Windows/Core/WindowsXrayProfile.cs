@@ -228,21 +228,28 @@ internal static partial class WindowsXrayProfile
             throw Invalid(XrayCompatibilityIssue.TransportSecurityPair);
 
         string sni = Option("sni");
-        if (sni.Length == 0 && security == "tls") sni = uri.IdnHost.Trim('[', ']');
-        if (!Host(sni)) throw Invalid(XrayCompatibilityIssue.SecurityParameters);
-        string fp = Option("fp");
+        // Pinned Xray-core falls back to dest.Address for empty serverName
+        // in REALITY as well as TLS. Preserve validation and peer verification.
+        if (sni.Length == 0) sni = uri.IdnHost.Trim('[', ']');
+        if (!Host(sni)) throw Invalid(XrayCompatibilityIssue.SecurityServerName);
+        string fp = Option("fp").ToLowerInvariant();
         if (fp.Length == 0 && security == "reality") fp = "chrome";
-        if (fp.Length > 0 && fp is not ("chrome" or "firefox" or "safari" or "ios" or "android" or "edge" or "random" or "randomized"))
-            throw Invalid(XrayCompatibilityIssue.SecurityParameters);
+        if (!KnownFingerprint(fp))
+            throw Invalid(XrayCompatibilityIssue.SecurityFingerprint);
         var securityConfig = new JsonObject { ["serverName"] = sni };
         if (fp.Length > 0) securityConfig["fingerprint"] = fp;
         if (security == "reality")
         {
             string key = Option("pbk"), shortId = Option("sid"), spider = Option("spx", "/");
-            if (Option("alpn").Length != 0 || key.Length != 43 || key.Any(x => !char.IsAsciiLetterOrDigit(x) && x is not ('-' or '_')) ||
-                shortId.Length > 16 || shortId.Length % 2 != 0 || shortId.Any(x => !Uri.IsHexDigit(x)) ||
-                !spider.StartsWith('/') || spider.Length > 1024)
-                throw Invalid(XrayCompatibilityIssue.SecurityParameters);
+            if (Option("alpn").Length != 0) throw Invalid(XrayCompatibilityIssue.SecurityAlpn);
+            if (key.Length != 43 || key.Any(x => !char.IsAsciiLetterOrDigit(x) && x is not ('-' or '_')))
+                throw Invalid(XrayCompatibilityIssue.RealityKey);
+            if (shortId.Length > 16 || shortId.Length % 2 != 0 || shortId.Any(x => !Uri.IsHexDigit(x)))
+                throw Invalid(XrayCompatibilityIssue.RealityShortId);
+            // The core canonicalizes an empty spiderX to "/"; do not reject equivalent share links.
+            if (spider.Length == 0) spider = "/";
+            if (!spider.StartsWith('/') || spider.Length > 1024)
+                throw Invalid(XrayCompatibilityIssue.RealitySpiderPath);
             securityConfig["password"] = key;
             securityConfig["shortId"] = shortId;
             securityConfig["spiderX"] = spider;
@@ -254,7 +261,7 @@ internal static partial class WindowsXrayProfile
             {
                 var values = alpn.Split(',');
                 if (values.Any(x => x is not ("h2" or "http/1.1")) || (grpc && !values.Contains("h2")))
-                    throw Invalid(XrayCompatibilityIssue.SecurityParameters);
+                    throw Invalid(XrayCompatibilityIssue.SecurityAlpn);
                 securityConfig["alpn"] = JsonSerializer.SerializeToNode(values);
             }
         }
@@ -332,6 +339,11 @@ internal static partial class WindowsXrayProfile
         }.ToJsonString();
     }
 
+    // Recommended presets implemented by the pinned Xray core; no unsafe/golang escape hatch.
+    // Core acceptance does not guarantee a remote REALITY server will accept that fingerprint.
+    private static bool KnownFingerprint(string value) => value is "" or "chrome" or "firefox" or
+        "safari" or "ios" or "android" or "edge" or "360" or "qq" or "random" or "randomized" or "randomizednoalpn";
+
     private static bool Host(string value) =>
         value.Length is > 0 and <= 253 && !value.Any(char.IsWhiteSpace) &&
         (Uri.CheckHostName(value) == UriHostNameType.Dns || IPAddress.TryParse(value, out _));
@@ -349,6 +361,12 @@ internal enum XrayCompatibilityIssue
     TransportSecurityPair,
     SecurityMode,
     SecurityParameters,
+    SecurityServerName,
+    SecurityFingerprint,
+    RealityKey,
+    RealityShortId,
+    RealitySpiderPath,
+    SecurityAlpn,
     CertificateVerification,
     Encryption,
     UnsupportedOption,
@@ -366,6 +384,12 @@ internal sealed class XrayCompatibilityException(XrayCompatibilityIssue issue) :
         XrayCompatibilityIssue.TransportSecurityPair => "ترکیب روش انتقال و تنظیم امنیتی در ویندوز پشتیبانی نمی‌شود.",
         XrayCompatibilityIssue.SecurityMode => "حالت امنیتی این لینک در مسیر Xray ویندوز پشتیبانی نمی‌شود.",
         XrayCompatibilityIssue.SecurityParameters => "پارامترهای TLS یا REALITY معتبر یا سازگار نیستند.",
+        XrayCompatibilityIssue.SecurityServerName => "نام مقصد امنیتی (SNI) معتبر نیست.",
+        XrayCompatibilityIssue.SecurityFingerprint => "اثر انگشت TLS (fp) در موتور ویندوز پشتیبانی نمی‌شود.",
+        XrayCompatibilityIssue.RealityKey => "کلید عمومی REALITY (pbk) ناقص یا نامعتبر است.",
+        XrayCompatibilityIssue.RealityShortId => "شناسه کوتاه REALITY (sid) معتبر نیست.",
+        XrayCompatibilityIssue.RealitySpiderPath => "مسیر REALITY (spx) معتبر نیست.",
+        XrayCompatibilityIssue.SecurityAlpn => "مقدار ALPN با روش انتقال یا تنظیمات امنیتی سازگار نیست.",
         XrayCompatibilityIssue.CertificateVerification => "لینک می‌خواهد بررسی گواهی را غیرفعال کند؛ این مجاز نیست.",
         XrayCompatibilityIssue.Encryption => "روش رمزگذاری این لینک در مسیر Xray ویندوز پشتیبانی نمی‌شود.",
         XrayCompatibilityIssue.UnsupportedOption => "لینک گزینه‌ای دارد که نورا نمی‌تواند با حفظ تنظیمات اعمال کند.",
