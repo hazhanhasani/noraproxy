@@ -1,0 +1,61 @@
+"""Pin and integration contracts for the upstream 2.4.7 migration."""
+from pathlib import Path
+import os
+import unittest
+from scripts import prepare_native_vpn as overlay
+from scripts import nora_signed_upgrade_catalog as catalog
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = 'c149b06cdcc7b548e83e2146be3cf268db8442b0'
+
+class Upstream247Test(unittest.TestCase):
+    def test_exact_pin_and_native_cache_move_together(self):
+        workflow = (ROOT / '.github/workflows/native-vpn.yml').read_text()
+        self.assertEqual(overlay.PIN, PIN)
+        self.assertIn('ref: ' + PIN, workflow)
+        self.assertIn('noraproxy-hevtun-2.4.7-c149b06-ndk30-v1', workflow)
+        self.assertNotIn('noraproxy-hevtun-2.4.6', workflow)
+
+    def test_new_stable_preserves_both_public_tracks(self):
+        lanes = catalog.predecessor_lanes('0.3.8')
+        self.assertEqual([(x.version, x.version_code, x.full) for x in lanes], [
+            ('0.3.7', 4000258, True), ('0.3.7', 4000258, False),
+            ('0.3.5-beta.1', 4000255, True), ('0.3.5-beta.1', 4000255, False)])
+        self.assertEqual(lanes[0].sha256, '0cf3882a8a4ff59ef6561f6861c90fdda9ebd043e1d0ea7ad512966e449755db')
+        self.assertEqual(lanes[1].sha256, '63244bba4860d4206beacc9af94705acd92dff5fc97e3bf49f766a2c22f3560a')
+
+    def test_tv_update_uses_the_same_secure_nora_updater(self):
+        source = (ROOT / 'scripts/prepare_native_vpn.py').read_text()
+        self.assertIn('native-vpn/NoraTvUpdateActivity.kt', source)
+        tv = (ROOT / 'native-vpn/NoraTvUpdateActivity.kt').read_text()
+        for action in ('NoraUpdater(', 'updater::setBetaEnabled', 'updater.continueInstallation(',
+                       'updater.cancelPendingInstallation()', 'updater.install()', 'updater.download()', 'updater.check()'):
+            self.assertIn(action, tv)
+        self.assertNotIn('CheckUpdateViewModel', tv)
+        self.assertNotIn('openUri(', tv)
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_prepared_sources_preserve_new_upstream_fixes_and_nora_paths(self):
+        import subprocess
+        checkout = Path(os.environ['NORA_PREPARED_UPSTREAM'])
+        base = checkout / 'V2rayNG/app/src/main/java/com/v2ray/ang'
+        self.assertEqual(subprocess.check_output(['git', '-C', checkout, 'rev-parse', 'HEAD'], text=True).strip(), PIN)
+        for path in ('core/CoreConfigManager.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
+            actual = (base / path).read_bytes()
+            original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
+            self.assertEqual(actual, original, path)
+        core = (base / 'core/CoreConfigManager.kt').read_text()
+        self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
+        self.assertIn('key.appliesToAllApps', core)
+        import_manager = (base / 'handler/AngConfigManager.kt').read_text()
+        self.assertIn('append = append || subid.isBlank()', import_manager)
+        vm = (base / 'vm/MainViewModel.kt').read_text()
+        self.assertIn('onTestsFinished(event.requestId, cancelled = true)', vm)
+        self.assertIn('if (!cancelled && noraBulkIsReal)', vm)
+        self.assertIn('if (cancelled) cancelPendingTestResults()', vm)
+        self.assertIn('val cached = cacheMutex.withLock { groupDataCache[groupId] }', vm)
+        for path in ('ui/mobile/main/MainActivity.kt', 'ui/tv/main/TvMainActivity.kt'):
+            self.assertIn('NoraImportCoordinator.accept(this, mainViewModel, text)', (base / path).read_text())
+        self.assertIn('add(indexOf(MainDestination.About), MainDestination.CheckUpdate)', (base / 'ui/tv/main/TvMainDrawer.kt').read_text())
+        self.assertEqual((base / 'ui/tv/updates/TvCheckUpdateActivity.kt').read_text(), (ROOT / 'native-vpn/NoraTvUpdateActivity.kt').read_text())
+        self.assertEqual((base / 'ui/main/MainScreen.kt').read_text(), (ROOT / 'native-vpn/NoraMainScreen.kt').read_text())

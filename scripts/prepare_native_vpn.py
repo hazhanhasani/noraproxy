@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
 APP = UPSTREAM / "V2rayNG" / "app"
 SRC = APP / "src/main"
-# v2rayNG 2.4.6 pre-release tag, 2026-12-13.
-PIN = "acffdd53f168905607303ba848f05f56648f1307"
+# v2rayNG 2.4.7 pre-release tag, 2026-12-18.
+PIN = "c149b06cdcc7b548e83e2146be3cf268db8442b0"
 PROTECTED = (
     "java/com/v2ray/ang/core/CoreServiceManager.kt",
     "java/com/v2ray/ang/core/CoreConfigManager.kt",
@@ -173,9 +173,13 @@ def preserve_nora_ping_results(view_model):
             "                noraProbe.cancel(event.requestId)\n")
     replace(view_model,
             "        if (testRequests.completeBulk(requestId) == null) return\n"
+            "        // The service may have saved results that the UI hasn't flushed yet.\n"
+            "        if (cancelled) cancelPendingTestResults()\n"
             "        resetTestStatus()\n        viewModelScope.launch(ioDispatcher)",
             "        val request = testRequests.completeBulk(requestId) ?: return\n"
-            "        if (noraBulkIsReal) {\n"
+            "        // A cancelled measurement is not a completed health report.\n"
+            "        if (cancelled) cancelPendingTestResults()\n"
+            "        if (!cancelled && noraBulkIsReal) {\n"
             "            _noraCompletedProbe.value = Triple(request.id, request.groupId, noraBatchResults.toMap())\n"
             "        }\n"
             "        if (request.id == noraGlobalPingRequestId) {\n"
@@ -346,6 +350,7 @@ def prepare():
     copies = (
         ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
         ("native-vpn/res/nora_widget.xml", "res/drawable/nora_widget.xml"),
+        ("native-vpn/NoraTvUpdateActivity.kt", "java/com/v2ray/ang/ui/tv/updates/TvCheckUpdateActivity.kt"),
         ("native-vpn/NoraReleaseNotes.kt", "java/com/v2ray/ang/ui/main/NoraReleaseNotes.kt"),
         ("native-vpn/NoraReleasePolicy.kt", "java/com/v2ray/ang/ui/main/NoraReleasePolicy.kt"),
         ("native-vpn/NoraProfileFormats.kt", "java/com/v2ray/ang/ui/main/NoraProfileFormats.kt"),
@@ -516,8 +521,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 766', 'versionCode = 257')
-    replace(gradle, 'versionName = "2.4.6"', 'versionName = "0.3.7"')
+    replace(gradle, 'versionCode = 767', 'versionCode = 258')
+    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.3.8"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -615,6 +620,20 @@ dependencies {
             '    MainDestination.Logcat,\n'
             '    MainDestination.BackupRestore,\n'
             '    MainDestination.About')
+
+    # TV has a dedicated update screen in 2.4.7. Keep this destination TV-only
+    # and point it to the same verified Nora installer as the phone.
+    tv_drawer = SRC / "java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt"
+    replace(tv_drawer, 'import com.v2ray.ang.ui.mobile.main.component.drawerItems\n',
+            'import com.v2ray.ang.ui.mobile.main.component.drawerItems as mobileDrawerItems\n')
+    replace(tv_drawer, 'private val V2rayNgFontFamily',
+            'private val drawerItems = mobileDrawerItems.toMutableList().apply {\n'
+            '    add(indexOf(MainDestination.About), MainDestination.CheckUpdate)\n'
+            '}\n\nprivate val V2rayNgFontFamily')
+    replace(app_config, 'const val TG_CHANNEL_URL = "https://t.me/github_2dust"',
+            'const val TG_CHANNEL_URL = "https://t.me/noraproxy"')
+    replace(app_config, 'const val APP_API_URL = "https://api.github.com/repos/2dust/v2rayNG/releases"',
+            'const val APP_API_URL = "https://api.github.com/repos/hazhanhasani/noraproxy/releases"')
 
     main_activity = SRC / "java/com/v2ray/ang/ui/mobile/main/MainActivity.kt"
     replace(main_activity, 'import com.v2ray.ang.ui.mobile.CheckUpdateActivity\n', '')
@@ -948,11 +967,15 @@ dependencies {
             'NoraImportCoordinator.accept(this, mainViewModel, action.configText)\n'
             '            is MainAction.ImportManually -> importManually(action.type)')
     replace(activity,
-            'mainViewModel.onAction(MainAction.ImportBatchConfig(scanResult))',
-            'NoraImportCoordinator.accept(this, mainViewModel, scanResult)')
+            'mainViewModel.onAction(MainAction.ImportBatchConfig(text))',
+            'NoraImportCoordinator.accept(this, mainViewModel, text)')
     replace(activity,
             'mainViewModel.onAction(MainAction.ImportBatchConfig(reader.readText()))',
             'NoraImportCoordinator.accept(this, mainViewModel, reader.readText())')
+
+    tv_activity = SRC / "java/com/v2ray/ang/ui/tv/main/TvMainActivity.kt"
+    replace(tv_activity, 'mainViewModel.onAction(MainAction.ImportBatchConfig(text))',
+            'com.v2ray.ang.ui.main.NoraImportCoordinator.accept(this, mainViewModel, text)')
 
     scheme = SRC / "java/com/v2ray/ang/vm/UrlSchemeViewModel.kt"
     replace(scheme, 'import com.v2ray.ang.util.LogUtil\n',
@@ -980,7 +1003,7 @@ dependencies {
             '            toast(if (imported)')
 
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.7 over v2rayNG 2.4.6 (upstream acffdd5), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.8 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

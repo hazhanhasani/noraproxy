@@ -22,7 +22,7 @@ The user's phone connects through **NoraProxy itself**, using Android VPN permis
           |
     Android TUN routing / encrypted tunnel / traffic
 
-The phone UI is a build-time overlay on [v2rayNG 2.4.6 pre-release](https://github.com/2dust/v2rayNG/commit/acffdd53f168905607303ba848f05f56648f1307). Android TV, VPN service, configuration builder and tunnel implementation come from that pin. The Nora profile adapter translates compatible node lists into native share links before the original parser runs.
+The phone UI is a build-time overlay on [v2rayNG 2.4.7 pre-release](https://github.com/2dust/v2rayNG/commit/c149b06cdcc7b548e83e2146be3cf268db8442b0). Android TV, VPN service, configuration builder and tunnel implementation come from that pin. The Nora profile adapter translates compatible node lists into native share links before the original parser runs.
 
 The Gradle app namespace remains com.v2ray.ang for source compatibility, but package/applicationId is **app.noraproxy**, branded launcher label and icon **NoraProxy**. The built app is self-contained.
 

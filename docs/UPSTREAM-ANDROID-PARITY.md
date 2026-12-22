@@ -1,8 +1,16 @@
 # Upstream Android feature parity and device QA
 
-NoraProxy 0.2.43 pins [v2rayNG 2.4.6 pre-release](https://github.com/2dust/v2rayNG/commit/acffdd53f168905607303ba848f05f56648f1307). Android TV includes the upstream routing editor, per-app settings and app picker. See [the device checks and conversion matrix](ANDROID-043.fa.md).
+NoraProxy 0.3.8 candidate pins [v2rayNG 2.4.7 pre-release](https://github.com/2dust/v2rayNG/commit/c149b06cdcc7b548e83e2146be3cf268db8442b0). Android TV includes the upstream routing editor, per-app settings and app picker. See [the device checks and conversion matrix](ANDROID-043.fa.md).
 
 The complete feature-by-feature inventory, Nora coverage map and roadmap are in [V2RAYNG-FEATURE-AUDIT.md](V2RAYNG-FEATURE-AUDIT.md).
+
+
+## 2.4.7 integration notes
+
+- Exact upstream tag `2.4.7` (`c149b06cdcc7b548e83e2146be3cf268db8442b0`); the upstream HEV submodule changes to `74a76b9eca60f34b72f333f8664d353a0c9adf20` and gets its own cache key. The existing independently validated, newer Xray AAR `v26.12.11` is retained rather than downgraded to the upstream release-note version.
+- Upstream scoped-routing rules must never become global when package UID resolution fails; retain the upstream config builder and its regression tests unchanged. Default-group imports append, and the improved cache invalidation/cancellation semantics stay intact while cancelled measurements are not published as Nora health results.
+- Preserve the Nora phone Home, dynamic themes, subscriptions, promoted beta features, consent, update validation and mobile/TV QR import coordinator. The TV updater uses the same Nora package/checksum/certificate/ABI and opt-in beta path, not v2rayNG's updater. The native TV backup, logcat, QR scanner and navigation remain upstream.
+- In addition to hosted native build, Kotlin tests, phone emulator and signed upgrade gates, test the TV remote focus, scanner and update screen on a TV device before claiming TV-device acceptance. No physical device coverage is inferred from host tests.
 
 ## Architecture and ownership
 

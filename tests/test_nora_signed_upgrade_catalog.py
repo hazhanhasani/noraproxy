@@ -29,7 +29,7 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
         self.assertEqual(lanes[0].sha256, "d91f80c913728ade4394c740266cc03c178dc2484d289c68385f6edb1ae775df")
         self.assertEqual(lanes[1].sha256, "5b648cadd955139d1babc3b054de20974b1776c1a8fc9aa93d1e2056321cc0cd")
         with self.assertRaises(ValueError):
-            catalog.predecessor_lanes("0.3.8")
+            catalog.predecessor_lanes("0.3.9")
 
     def test_promoted_home_release_keeps_signed_stable_and_beta_upgrade_paths(self):
         lanes = catalog.predecessor_lanes("0.3.7")
