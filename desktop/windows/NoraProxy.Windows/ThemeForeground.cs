@@ -152,7 +152,7 @@ public partial class MainWindow
                         {
                             var forecast = await Task.Run(()=>_themeRemote.Value.ForecastAsync(cell,token),token);
                             if (token.IsCancellationRequested) return;
-                            if (_sample != requestedSample)
+                            if (!object.Equals(_sample, requestedSample))
                             {
                                 // A provider status change invalidated the position while the request ran.
                                 // Do not display its weather; keep polling so the provider can recover.

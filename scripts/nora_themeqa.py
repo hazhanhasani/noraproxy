@@ -124,7 +124,7 @@ class NoraTapsellAds(@Suppress("UNUSED_PARAMETER") activity: Activity?) {
                                         else if (updateState.available) updater.download()
                                         else updater.check()
                                     }, onCancelInstall = updater::cancelPendingInstallation)""", '                                    Text("به‌روزرسانی در نسخهٔ مستقل بررسی تم فعال نیست.")')
-    mutate(kotlin / "NoraMainScreen.kt", no_update_ui)
+    mutate(kotlin / "MainScreen.kt", no_update_ui)
     # Review builds exercise the existing foreground consent and calendar paths,
     # but never transmit device coordinates or fetch data from the live service.
     mutate(kotlin / "NoraThemeRuntime.kt", lambda s: replace_once(s,

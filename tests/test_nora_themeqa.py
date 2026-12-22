@@ -60,14 +60,18 @@ class ThemeQaTest(unittest.TestCase):
             (app / "build.gradle.kts").write_text('android {\n applicationId = "app.noraproxy"\n}')
             (main / "AndroidManifest.xml").write_text(
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>')
+            # Reproduce the actual installed overlay name, not the source filename.
+            overlay = (root / "scripts/prepare_native_vpn.py").read_text()
+            self.assertRegex(overlay, r'"native-vpn/NoraMainScreen.kt",\s*"java/com/v2ray/ang/ui/main/MainScreen.kt"')
             for name in ("NoraUpdater.kt", "NoraMainScreen.kt", "NoraThemeRuntime.kt"):
-                shutil.copyfile(root / "native-vpn" / name, kotlin / name)
+                target = "MainScreen.kt" if name == "NoraMainScreen.kt" else name
+                shutil.copyfile(root / "native-vpn" / name, kotlin / target)
             apply(checkout)
             updater = (kotlin / "NoraUpdater.kt").read_text()
             for entry in ("fun check() {", "fun download() {", "fun install() {",
                           "fun continueInstallation(activity: Activity?) {", "fun setBetaEnabled(enabled: Boolean) {"):
                 self.assertIn(entry + '\n        if (context.packageName == "' + QA_ID + '") return', updater)
-            ui = (kotlin / "NoraMainScreen.kt").read_text()
+            ui = (kotlin / "MainScreen.kt").read_text()
             self.assertNotIn("NoraUpdateCard(updateState", ui)
             self.assertNotIn("LaunchedEffect(updater) { updater.check() }", ui)
             runtime = (kotlin / "NoraThemeRuntime.kt").read_text()
