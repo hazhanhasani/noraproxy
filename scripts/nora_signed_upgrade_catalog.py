@@ -1,0 +1,48 @@
+"""Public Android predecessor identities for the no-reinstall stable release gate."""
+from dataclasses import dataclass
+import re
+
+
+_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}")
+FULL_ABIS = frozenset({"arm64-v8a", "armeabi-v7a", "x86", "x86_64"})
+LITE_ABIS = frozenset({"x86_64"})
+
+
+@dataclass(frozen=True)
+class Lane:
+    version: str
+    version_code: int
+    sha256: str
+    full: bool
+
+    @property
+    def filename(self):
+        return self.candidate_name(self.version)
+
+    @property
+    def abis(self):
+        return FULL_ABIS if self.full else LITE_ABIS
+
+    def candidate_name(self, version):
+        return (f"NoraProxy-{version}.apk" if self.full else
+                f"NoraLite-{version}-x86_64.apk")
+
+    def proof_identity(self):
+        return {"tag": f"v{self.version}", "version_code": self.version_code,
+                "apk": self.filename, "sha256": self.sha256}
+
+
+def predecessor_lanes(version: str) -> tuple[Lane, ...]:
+    if not _VERSION.fullmatch(version) or tuple(map(int, version.split("."))) <= (0, 3, 3):
+        raise ValueError("This gate requires a canonical stable version above 0.3.3")
+    if version == "0.3.4":
+        return (
+            Lane("0.3.3", 4000253, "07fd0848944f71d0c2d7b1d8a73bc7170757c95ec5238119e397ccb6a89ba06b", True),
+            Lane("0.3.3", 4000253, "94f1e754a902603b9f96fba7dbfef05f6b341c25cf6de2d795e1015670528f8b", False),
+        )
+    return (
+        Lane("0.3.4", 4000254, "d0b9c14d9aa8ac19f36cba155f682cce248080eff6ed72f966d1cce4ff49a82b", True),
+        Lane("0.3.4", 4000254, "a2cc39c1d1edf364fe4545e088eeccfddc75d41e2bf017b13b4ee9e734839430", False),
+        Lane("0.3.5-beta.1", 4000255, "7ac570c5518847d4c15943e181bcb278706dca0fe931ceaff7357d05042ecdfd", True),
+        Lane("0.3.5-beta.1", 4000255, "ea66ee3968897d8015d6d76df16445cc0936a476cc003798acf11c2ff9783f12", False),
+    )

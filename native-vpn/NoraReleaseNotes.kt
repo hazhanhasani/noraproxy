@@ -133,7 +133,10 @@ internal fun NoraUpdateState.announcement(): String? = if (!available) null else
         persianNumber(version)
 
 @Composable
-internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> Unit, onAction: () -> Unit) {
+internal fun NoraUpdateCard(
+    state: NoraUpdateState, onBetaChange: (Boolean) -> Unit, onAction: () -> Unit,
+    onCancelInstall: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     NoraSettingsPanel("وضعیت نسخه") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,7 +144,7 @@ internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> U
                 "نسخهٔ فعلی " + persianNumber(BuildConfig.VERSION_NAME))
             val betaLabel = "دریافت نسخه‌های آزمایشی (بتا)"
             Row(Modifier.fillMaxWidth()
-                .toggleable(value = state.betaEnabled, enabled = !state.installing,
+                .toggleable(value = state.betaEnabled, enabled = !state.installing && !state.installPresented,
                     role = Role.Switch, onValueChange = onBetaChange)
                 .semantics { contentDescription = betaLabel },
                 verticalAlignment = Alignment.CenterVertically,
@@ -152,7 +155,7 @@ internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> U
                     Text("پیش‌فرض خاموش است. نصب بتا به تأیید شما نیاز دارد.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = state.betaEnabled, onCheckedChange = null, enabled = !state.installing)
+                Switch(checked = state.betaEnabled, onCheckedChange = null, enabled = !state.installing && !state.installPresented)
             }
             if (state.available) {
                 Text(state.announcement().orEmpty(), color = colors.primary,
@@ -169,12 +172,21 @@ internal fun NoraUpdateCard(state: NoraUpdateState, onBetaChange: (Boolean) -> U
                     modifier = Modifier.fillMaxWidth())
                 Text(persianNumber(state.progress.toString()) + "٪", style = MaterialTheme.typography.labelLarge)
             }
-            Button(onClick = onAction, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+            Button(onClick = onAction, enabled = !state.busy && !state.installPresented, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
                 Text(when {
+                    state.confirmationReady -> "ادامهٔ نصب در اندروید"
+                    state.installPending -> "لغو درخواست نصب"
+                    state.installPresented -> "در انتظار تأیید اندروید"
                     state.downloaded -> "نصب به‌روزرسانی"
                     state.available -> "دانلود نسخهٔ جدید"
                     else -> "بررسی نسخهٔ جدید"
                 })
+            }
+            if (state.confirmationReady) {
+                TextButton(onClick = onCancelInstall, enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("لغو درخواست نصب")
+                }
             }
         }
     }

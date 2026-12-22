@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -16,8 +17,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,6 +36,9 @@ import java.util.zip.ZipFile
 data class NoraUpdateState(
     val busy: Boolean = false,
     val installing: Boolean = false,
+    val confirmationReady: Boolean = false,
+    val installPending: Boolean = false,
+    val installPresented: Boolean = false,
     val betaEnabled: Boolean = false,
     val betaCandidate: Boolean = false,
     val progress: Int = 0,
@@ -63,6 +69,50 @@ class NoraUpdater(private val context: Context) {
     private var operation: Job? = null
     private var generation = 0
 
+    init {
+        NoraInstallBridge.reconcile(context)
+        scope.launch {
+            NoraInstallBridge.state.collectLatest { status ->
+                if (status == NoraInstallSignal.Idle) return@collectLatest
+                val message = when (status) {
+                    NoraInstallSignal.Awaiting -> "منتظر آماده‌شدن تأیید نصب از طرف اندروید…"
+                    NoraInstallSignal.Ready -> "فایل بررسی شد. ادامهٔ نصب را بزنید و در اندروید آن را تأیید کنید."
+                    NoraInstallSignal.Presented, NoraInstallSignal.ExistingConfirmation ->
+                        "درخواست نصب در اندروید باز است. همان‌جا تأیید یا لغوش کنید."
+                    NoraInstallSignal.Restage -> "درخواست قبلی آمادهٔ تأیید نیست. برای تلاش دوباره نصب را بزنید."
+                    NoraInstallSignal.Cancelled -> "نصب لغو شد. می‌توانید دوباره تلاش کنید."
+                    NoraInstallSignal.Failed -> "اندروید نتوانست درخواست نصب را کامل کند. دوباره تلاش کنید."
+                    NoraInstallSignal.Finished -> "اندروید فرایند نصب را پایان داد. نسخهٔ فعلی را در برنامه ببینید."
+                    NoraInstallSignal.Idle -> error("already handled")
+                }
+                data.value = data.value.copy(
+                    confirmationReady = status == NoraInstallSignal.Ready,
+                    installPending = status == NoraInstallSignal.Awaiting,
+                    installPresented = status == NoraInstallSignal.Presented ||
+                        status == NoraInstallSignal.ExistingConfirmation,
+                    message = message
+                )
+                if (status == NoraInstallSignal.Awaiting) {
+                    delay(30_000)
+                    if (NoraInstallBridge.state.value == NoraInstallSignal.Awaiting)
+                        NoraInstallBridge.abandonUnpresented(context)
+                }
+            }
+        }
+    }
+
+    fun continueInstallation(activity: Activity?) {
+        if (activity == null || !NoraInstallBridge.continueFrom(activity)) {
+            if (data.value.confirmationReady) data.value = data.value.copy(
+                message = "برای ادامهٔ نصب، برنامه را باز نگه دارید و دوباره دکمه را بزنید."
+            )
+        }
+    }
+
+    fun cancelPendingInstallation() = NoraInstallBridge.abandonUnpresented(context)
+
+    fun resumeInstallationState() = NoraInstallBridge.reconcile(context)
+
     fun dispose() {
         scope.cancel()
         clearCandidate()
@@ -75,11 +125,12 @@ class NoraUpdater(private val context: Context) {
     }
 
     fun setBetaEnabled(enabled: Boolean) {
-        if (data.value.installing || data.value.betaEnabled == enabled) return
+        if (data.value.installing || data.value.installPresented || data.value.betaEnabled == enabled) return
         if (!preferences.edit().putBoolean(NoraBetaInstall.OPT_IN, enabled).commit()) {
             data.value = data.value.copy(message = "ذخیرهٔ انتخاب کانال به‌روزرسانی انجام نشد.")
             return
         }
+        NoraInstallBridge.abandonUnpresented(context)
         if (!enabled) NoraBetaInstall.revoke(context)
         generation++
         operation?.cancel()
@@ -96,7 +147,9 @@ class NoraUpdater(private val context: Context) {
         NoraReleasePolicy.updateTags(listOf(release.tag), installedVersion(), betaEnabled).isNotEmpty()
 
     fun check() {
-        if (data.value.busy) return
+        NoraInstallBridge.reconcile(context)
+        if (data.value.busy || data.value.installPending || data.value.confirmationReady ||
+            data.value.installPresented) return
         clearCandidate()
         val selected = data.value.betaEnabled
         val attempt = ++generation
@@ -125,7 +178,8 @@ class NoraUpdater(private val context: Context) {
 
     fun download() {
         val release = candidate ?: return
-        if (data.value.busy || !allowed(release, data.value.betaEnabled)) return
+        if (data.value.busy || data.value.installPending || data.value.confirmationReady ||
+            data.value.installPresented || !allowed(release, data.value.betaEnabled)) return
         val attempt = generation
         data.value = data.value.copy(busy = true, progress = 0, message = "در حال دانلود درون برنامه...")
         operation = scope.launch {
@@ -160,7 +214,8 @@ class NoraUpdater(private val context: Context) {
     fun install() {
         val file = downloaded?.takeIf { it.isFile } ?: return
         val release = candidate ?: return
-        if (data.value.busy || !allowed(release, data.value.betaEnabled)) return
+        if (data.value.busy || data.value.installPending || data.value.confirmationReady ||
+            data.value.installPresented || !allowed(release, data.value.betaEnabled)) return
         try {
             // Require explicit Android installation permission. The final
             // confirmation UI is always displayed by the operating system.
@@ -204,16 +259,14 @@ class NoraUpdater(private val context: Context) {
                     currentCoroutineContext().ensureActive()
                     stageInstall(file, release.tag.prerelease)
                 }
-                data.value = data.value.copy(
-                    busy = false, installing = false,
-                    message = "فایل به نصب‌کننده اندروید منتقل شد؛ نصب را تأیید کنید."
-                )
+                // The receiver/UI state owns the next message and may already have arrived.
+                data.value = data.value.copy(busy = false, installing = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 data.value = data.value.copy(
                     busy = false, installing = false, downloaded = file.isFile,
-                    message = "خطای آماده‌سازی نصب: " + (e.message ?: "خطا").take(110)
+                    message = "آماده‌سازی درخواست نصب انجام نشد. دوباره تلاش کنید."
                 )
             }
         }
@@ -251,27 +304,21 @@ class NoraUpdater(private val context: Context) {
                         session.fsync(target)
                     }
                 }
-                val callback = Intent(context, NoraInstallResultActivity::class.java)
-                    .putExtra(NoraBetaInstall.EXTRA_BETA, beta)
-                    .putExtra(NoraBetaInstall.EXTRA_SESSION, sessionId)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                // Must be mutable so Android can attach install status and
-                // its user-confirmation Intent (Android 12+ requirement).
+                currentCoroutineContext().ensureActive()
+                val callback = NoraInstallBridge.begin(context, sessionId, beta)
+                // Android fills in status and its confirmation Intent. A broadcast
+                // delivers the result without requesting a background Activity launch.
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                         PendingIntent.FLAG_MUTABLE else 0
-                val sender = PendingIntent.getActivity(
-                    context, sessionId, callback, flags
-                ).intentSender
-                currentCoroutineContext().ensureActive()
-                if (beta) NoraBetaInstall.track(context, sessionId)
+                val sender = PendingIntent.getBroadcast(context, sessionId, callback, flags).intentSender
                 currentCoroutineContext().ensureActive()
                 session.commit(sender)
                 committed = true
             }
         } finally {
             if (!committed) {
-                if (beta) NoraBetaInstall.clear(context, sessionId)
+                NoraInstallBridge.abortedBeforeCommit(context, sessionId)
                 runCatching { installer.abandonSession(sessionId) }
             }
         }

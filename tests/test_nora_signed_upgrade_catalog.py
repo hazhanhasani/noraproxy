@@ -1,0 +1,39 @@
+"""Public signed predecessor scope for a new stable APK."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts import nora_signed_upgrade_catalog as catalog
+from scripts import nora_paused_release as gate
+
+
+class SignedUpgradeCatalogTest(unittest.TestCase):
+    def test_next_stable_requires_exact_previous_stable_and_beta(self):
+        lanes = catalog.predecessor_lanes("0.3.5")
+        self.assertEqual([(x.version, x.version_code) for x in lanes], [
+            ("0.3.4", 4000254), ("0.3.4", 4000254),
+            ("0.3.5-beta.1", 4000255), ("0.3.5-beta.1", 4000255),
+        ])
+        self.assertEqual([x.filename for x in lanes], [
+            "NoraProxy-0.3.4.apk", "NoraLite-0.3.4-x86_64.apk",
+            "NoraProxy-0.3.5-beta.1.apk", "NoraLite-0.3.5-beta.1-x86_64.apk",
+        ])
+        self.assertTrue(all(x.candidate_name("0.3.5").endswith(".apk") for x in lanes))
+
+    def test_legacy_replay_keeps_old_baseline_and_rejects_noncanonical_target(self):
+        self.assertEqual({x.version for x in catalog.predecessor_lanes("0.3.4")}, {"0.3.3"})
+        for value in ("0.3.3", "0.3.5-beta.1", "0.03.5", "v0.3.5"):
+            with self.assertRaises(ValueError):
+                catalog.predecessor_lanes(value)
+
+    def test_publication_proof_binds_predecessors_not_just_output_assets(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for name in gate.apk_names("0.3.5"):
+                (folder / name).write_bytes(name.encode())
+            document = gate.create_proof("a" * 40, "1234", "0.3.5", folder)
+            self.assertEqual(len(document["signed_predecessors"]), 4)
+            self.assertEqual(document["signed_predecessors"][-1]["version_code"], 4000255)
+            changed = {**document, "signed_predecessors": document["signed_predecessors"][:-2]}
+            with self.assertRaises(ValueError):
+                gate.verify_proof(changed, "a" * 40, "1234", "0.3.5", folder)
