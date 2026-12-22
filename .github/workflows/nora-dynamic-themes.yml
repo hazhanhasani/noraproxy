@@ -6,6 +6,9 @@ on:
       - 'design/nora-dynamic-themes/**'
       - 'services/theme-worker/**'
       - 'services/theme-weather/**'
+      - 'scripts/nora_themeqa*.py'
+      - 'tests/test_nora_themeqa.py'
+      - 'tests/test_nora_theme_motion_lifecycle.py'
       - '.github/workflows/nora-dynamic-themes.yml'
 
 permissions:
@@ -26,3 +29,5 @@ jobs:
         run: |
           node --test design/nora-dynamic-themes/*.test.mjs design/nora-dynamic-themes/calendar/*.test.mjs services/theme-worker/*.test.mjs services/theme-weather/*.test.mjs
           python3 -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'
+          python3 -m unittest discover -s tests -p 'test_nora_themeqa.py'
+          python3 -m unittest discover -s tests -p 'test_nora_theme_motion_lifecycle.py'

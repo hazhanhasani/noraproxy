@@ -23,3 +23,25 @@ Importing the module does nothing. Explicit configuration requires a Workers-com
 The required coordinator interface is `acquire(cellId, nowMs) -> null | lease` and `lease.finish({notBeforeMs, globalNotBeforeMs}) -> true` when changes are durably confirmed. It must atomically gate every request across all deployed instances, serialize provider requests for the same cell, and persist only temporary scheduling metadata (latest coarse-cell embargo/lease and aggregate counters, never weather history, raw payloads, or client information). Enforce a conservative rolling-window global start cap across egress (e.g. ≤8 in any one-second interval, not one bucket per colo) and provider-wide embargo. Treat unresolved settlements as denied; never allow the same admission to be reused or automatically retry an unproven hold. Only a positive completed settlement allows a fresh representation to be returned. The application provides no permit by default.
 
 Before wiring a concrete service, verify the actual no-cost plan and hard ceilings, run cross-colo concurrency/partition/cold-cache and settlement-failure tests against that coordinator in isolation, set TTL/egress and no-user-data log policy, confirm accepted MET commercial attribution/aggregate traffic, and get maintainer deployment approval. That verification is not part of these synthetic tests and no production provider call was made.
+
+### Production composition and activation
+
+The separate theme Worker composition (`services/theme-worker/entry.mjs`) keeps
+`/v1/weather` disabled, with a non-cacheable empty 503 and no provider egress,
+until the owner sets the exact string `WEATHER_ENABLED=true` **and** configures
+the singleton SQLite Durable Object namespace as `WEATHER_AUTHORITY`.
+Missing or misconfigured dependencies are not an invitation to dispatch directly
+to MET. Use the existing calendar/season/clock fallback. The setting is an
+operator deployment control, not a user-facing toggle.
+
+MET documents no-charge access for advertising-supported apps under its
+[usage terms and attribution requirements](https://docs.api.met.no/doc/FAQ).
+The account owner must independently accept applicable service terms before
+enabling production fetches. Credit MET Norway and identify the effects as a
+derived display, not a MET service or severe-weather warning. Keep the approved
+singleton, and review the current
+[Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+and [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
+for the actual Free account. A binding is not evidence that the resource or
+deployment is validated. The node entry tests do not contact MET or establish
+production activation, cross-location behavior, or live performance.

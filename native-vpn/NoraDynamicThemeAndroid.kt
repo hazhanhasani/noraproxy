@@ -7,6 +7,9 @@ import android.content.IntentFilter
 import android.icu.util.Calendar as IcuCalendar
 import android.icu.util.TimeZone as IcuTimeZone
 import android.icu.util.ULocale
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
@@ -112,7 +115,30 @@ internal fun rememberNoraHomeAmbient(
         mutableStateOf(resolveThemeAt(System.currentTimeMillis(), includePersian = false))
     }
     val lowRam = remember { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false }
-    var allowMotion by remember { mutableStateOf(false) }
+    var allowMotion by remember(visible, lowRam) { mutableStateOf(false) }
+    DisposableEffect(context, visible, lowRam) {
+        if (!visible || lowRam) {
+            onDispose { }
+        } else {
+            val resolver = context.contentResolver
+            fun syncMotionPreference() {
+                allowMotion = runCatching {
+                    val scale = Settings.Global.getFloat(resolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                    scale.isFinite() && scale > 0f
+                }.getOrDefault(false)
+            }
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = syncMotionPreference()
+            }
+            val observing = runCatching {
+                resolver.registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+            }.isSuccess
+            if (observing) syncMotionPreference()
+            onDispose { if (observing) resolver.unregisterContentObserver(observer) }
+        }
+    }
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
         manifest = withContext(Dispatchers.IO) { runCatching { remote.cached() }.getOrNull() }
@@ -179,8 +205,6 @@ internal fun rememberNoraHomeAmbient(
         if (visible) {
             while (true) {
                 val now = System.currentTimeMillis()
-                allowMotion = !lowRam && Settings.Global.getFloat(context.contentResolver,
-                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
                 if (effectiveFix != null && !service.available()) effectiveFix = null
                 val fix = effectiveFix
                 presentation = withContext(Dispatchers.Default) {
