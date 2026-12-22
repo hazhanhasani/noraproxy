@@ -1,6 +1,6 @@
 # Windows-only test fixture capture. Never run on a developer or user PC.
 [CmdletBinding()]
-param()
+param([ValidateSet("0.2.4", "0.2.5")][string]$BaselineVersion = "0.2.4")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
@@ -18,12 +18,16 @@ $root = Join-Path $programFiles 'NoraProxy'
 $keyPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
 $appId = '{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}'
 $leaf = $appId + '_is1'
-$url = 'https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.4/NoraProxy-Xray-Setup-0.2.4-win-x64.exe'
-$size = 105715715
-$hash = '4a69a70534a6ff39d4d48d1fe8e0c37e8efa0a6ade216be4035552fa12d11ff5'
+$pin = switch ($BaselineVersion) {
+    '0.2.4' { @{ size = 105715715; assetId = 911599458; sha256 = '4a69a70534a6ff39d4d48d1fe8e0c37e8efa0a6ade216be4035552fa12d11ff5' } }
+    '0.2.5' { @{ size = 105802001; assetId = 912020830; sha256 = 'f3e1378ccef8ac8c522902fcd88f4cb085d4db715210e2a0b936a6f66b0fff4d' } }
+}
+$url = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v$BaselineVersion/NoraProxy-Xray-Setup-$BaselineVersion-win-x64.exe"
+$size = $pin.size
+$hash = $pin.sha256
 $temp = Join-Path $env:RUNNER_TEMP ('nora-capture-' + [Guid]::NewGuid().ToString('N'))
 $installer = Join-Path $temp 'baseline.exe'
-$output = Join-Path $env:RUNNER_TEMP 'nora-public-combined-0.2.4.json'
+$output = Join-Path $env:RUNNER_TEMP "nora-public-combined-$BaselineVersion.json"
 
 function Assert-Absent([string] $path) {
     try { $null = [IO.File]::GetAttributes($path) } catch {
@@ -171,7 +175,7 @@ try {
             $fields[$field] = [string] $key.GetValue($field)
             if ([string]::IsNullOrWhiteSpace($fields[$field])) { throw "Empty value for $field." }
         }
-        if ($fields.DisplayVersion -cne '0.2.4' -or
+        if ($fields.DisplayVersion -cne $BaselineVersion -or
             $fields.InstallLocation.TrimEnd('\') -ine (Join-Path $root 'TunnelRuntime')) { throw 'Unexpected install version or path.' }
     } finally { $key.Dispose() }
     $parent = [NoraCaptureFile]::Open($programFiles, $true)
@@ -179,7 +183,7 @@ try {
     if (-not $inventory.ContainsKey('Desktop/NoraProxy.exe') -or -not $inventory.ContainsKey('TunnelRuntime/unins000.exe')) {
         throw 'This capture is not the combined installation.'
     }
-    $capture = [ordered] @{ schema = 1; release = [ordered] @{ tag = 'windows-preview-v0.2.4'; assetId = 911599458
+    $capture = [ordered] @{ schema = 1; release = [ordered] @{ tag = "windows-preview-v$BaselineVersion"; assetId = $pin.assetId
             url = $url; size = $size; sha256 = $hash }
         registration = [ordered] @{ hive = 'HKLM'; view = 64; appId = $appId; key = $registryPath; values = $fields }
         inventory = @($inventory.Values | ForEach-Object { $_ }) }

@@ -1,5 +1,5 @@
-function Stage-UnsignedPreviewCandidate([string] $setup, [string] $beforeHash, [string] $stage, [string] $name) {
-    if ($name -cnotin @('NoraProxy-Setup-0.2.5-win-x64.exe', 'NoraProxy-Xray-Setup-0.2.5-win-x64.exe') -or
+function Stage-UnsignedPreviewCandidate([string] $setup, [string] $beforeHash, [string] $stage, [string] $name, [ValidateSet("0.2.5", "0.2.6")][string] $candidateVersion = "0.2.5") {
+    if ($name -cnotin @("NoraProxy-Setup-$candidateVersion-win-x64.exe", "NoraProxy-Xray-Setup-$candidateVersion-win-x64.exe") -or
         [IO.Path]::GetFileName($setup) -cne $name -or $beforeHash -cnotmatch '^[A-F0-9]{64}$') {
         throw 'Unexpected release candidate name or original digest.'
     }

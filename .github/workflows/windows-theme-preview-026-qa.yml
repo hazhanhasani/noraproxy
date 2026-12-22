@@ -1,0 +1,144 @@
+name: Windows Dynamic Themes 0.2.6 upgrade QA
+
+on:
+  pull_request:
+    branches: [main, integration/nora-dynamic-themes-035]
+    paths:
+      - ".github/workflows/windows-theme-preview-026-qa.yml"
+      - ".github/workflows/windows-xray-helper.yml"
+      - "desktop/windows/NoraProxy.Windows/**"
+      - "desktop/windows/NoraProxy.Windows.Tests/**"
+      - "desktop/windows/installer/**"
+      - "tests/windows_*upgrade*.ps1"
+      - "tests/windows_capture_public_combined_024.ps1"
+      - "tests/stage_windows_unsigned_preview.ps1"
+      - "tests/test_windows_theme_preview_026.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-theme-preview-026-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  combined-baseline-capture:
+    if: github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-windows-026') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))
+    strategy:
+      fail-fast: false
+      matrix:
+        capture: [first, second]
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture the exact public 0.2.5 combined predecessor on a clean runner
+        shell: pwsh
+        run: ./tests/windows_capture_public_combined_024.ps1 -BaselineVersion 0.2.5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-025-capture-${{ matrix.capture }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nora-public-combined-0.2.5.json
+          if-no-files-found: error
+          retention-days: 7
+
+  corroborate-baseline:
+    needs: combined-baseline-capture
+    runs-on: ubuntu-latest
+    outputs:
+      pin-ready: ${{ steps.compare.outputs.pin_ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-025-capture-first-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-025-capture-second-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/second
+      - name: Require independent captures to agree; never self-authorize a guard
+        id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s desktop/windows/installer/combined-upgrade -p "test_*.py"
+          a=evidence/first/nora-public-combined-0.2.5.json
+          b=evidence/second/nora-public-combined-0.2.5.json
+          cmp "$a" "$b"
+          python desktop/windows/installer/combined-upgrade/emit_combined_public_manifest.py "$a" "$b" 0.2.6 comparison.hpp --baseline 0.2.5
+          python - "$a" <<'PYCODE'
+          import hashlib, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "desktop/windows/installer/combined-upgrade")
+          from emit_combined_public_manifest import PINNED_CAPTURE_SHA256_BY_VERSION
+          digest = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
+          pinned = PINNED_CAPTURE_SHA256_BY_VERSION["0.2.5"]
+          if pinned is not None and digest != pinned:
+              raise SystemExit("Reviewed canonical capture digest changed")
+          ready = pinned == digest
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("pin_ready=" + str(ready).lower(), file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("Independent predecessor inventories agree. SHA-256: " + digest, file=out)
+              print("Reviewed guard pin available: " + str(ready), file=out)
+          PYCODE
+
+  per-user-acceptance:
+    if: github.repository == 'hazhanhasani/noraproxy' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/nora-dynamic-themes-windows-026') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test release and updater boundary
+        run: python -m unittest tests.test_windows_release tests.test_windows_update_presentation
+      - name: Build unpublished successor fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build desktop/windows/NoraProxy.Windows.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compile failed.' }
+          dotnet publish desktop/windows/NoraProxy.Windows -c Release -r win-x64 --self-contained true `
+            -p:Version=0.2.6 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:PublishTrimmed=false -o out/windows/win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed.' }
+          $programFilesX86 = ${env:ProgramFiles(x86)}
+          $possible = @(
+            (Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $programFilesX86 'Inno Setup 7\ISCC.exe')
+          )
+          $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed.' }
+            $iscc = $possible | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler missing.' }
+          $output = Join-Path (Get-Location) 'out\windows\upgrade-proof'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          & $iscc /Q '/DMyAppVersion=0.2.6' "/O$output" 'desktop/windows/installer/NoraProxy.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned test installer build failed.' }
+      - name: Accept exact 0.2.5 to 0.2.6 desktop candidate
+        shell: pwsh
+        run: |
+          $setup = 'out/windows/upgrade-proof/NoraProxy-Setup-0.2.6-win-x64.exe'
+          $before = (Get-FileHash -LiteralPath $setup).Hash
+          & './tests/windows_public_upgrade.ps1' -Candidate $setup -DesktopPayload 'out/windows/win-x64/NoraProxy.exe' -BaselineVersion 0.2.5 -CandidateVersion 0.2.6
+          . './tests/stage_windows_unsigned_preview.ps1'
+          Stage-UnsignedPreviewCandidate $setup $before (Join-Path $env:RUNNER_TEMP 'per-user-preview-candidate') 'NoraProxy-Setup-0.2.6-win-x64.exe' '0.2.6'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-026-per-user-qa-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/per-user-preview-candidate/
+          if-no-files-found: error
+          retention-days: 7

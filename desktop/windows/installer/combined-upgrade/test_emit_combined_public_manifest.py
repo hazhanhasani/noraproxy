@@ -2,6 +2,7 @@ import copy
 import hashlib
 from io import BytesIO
 import unittest
+from unittest.mock import patch
 
 import emit_combined_public_manifest as adapter
 
@@ -75,6 +76,24 @@ class CombinedManifestTest(unittest.TestCase):
             adapter.read(snapshot, adapter.PINNED_CAPTURE_SHA256)
         self.assertIn("kCorroboratedPublicCombined = true", adapter.header(sample(), sample(), "0.2.5", pinned=True))
         self.assertIn("kCorroboratedPublicCombined = false", adapter.header(sample(), sample(), "0.2.5"))
+
+    def test_next_public_predecessor_requires_distinct_evidence_and_pin(self):
+        left = sample()
+        left["release"] = adapter.RELEASE_025.copy()
+        left["registration"]["values"]["DisplayVersion"] = "0.2.5"
+        output = adapter.header(left, copy.deepcopy(left), "0.2.6")
+        self.assertIn('kPreviousReviewVersion = L"0.2.5"', output)
+        self.assertIn('kCorroboratedPublicCombined = false', output)
+        with patch.dict(adapter.PINNED_CAPTURE_SHA256_BY_VERSION, {"0.2.5": None}), self.assertRaises(ValueError):
+            adapter.header(left, copy.deepcopy(left), "0.2.6", pinned=True)
+        with self.assertRaises(ValueError):
+            adapter.header(left, copy.deepcopy(left), "0.2.5")
+        with self.assertRaises(ValueError):
+            adapter.header(left, sample(), "0.2.6")
+        swapped = copy.deepcopy(left)
+        swapped["registration"]["values"]["DisplayVersion"] = "0.2.4"
+        with self.assertRaises(ValueError):
+            adapter.header(swapped, copy.deepcopy(swapped), "0.2.6")
 
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaises(ValueError):
