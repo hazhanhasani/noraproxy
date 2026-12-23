@@ -89,13 +89,23 @@ class WebsiteTests(unittest.TestCase):
             self.assertTrue(path.is_file(), str(path))
 
     def test_safe_release_download_fallback(self):
-        release = "https://github.com/hazhanhasani/noraproxy/releases/latest"
-        self.assertIn(release, self.html)
+        release = "https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.8/NoraProxy-0.3.8.apk"
+        self.assertIn(release, self.parser.links)
+        self.assertIn(release + ".sha256", self.parser.links)
         self.assertIn("api.github.com/repos/", self.js)
-        self.assertIn('"hazhanhasani/noraproxy"', self.js)
-        self.assertIn("releases/download/", self.js)
-        self.assertIn("safeGithubAsset", self.js)
-        self.assertNotIn("eval(", self.js)
+        catalog = (SITE / "release-catalog.mjs").read_text("utf-8")
+        self.assertIn('"hazhanhasani/noraproxy"', catalog)
+        self.assertIn("safeGithubAsset", catalog)
+        self.assertNotIn("releases/latest", self.html)
+        self.assertNotIn("eval(", self.js + catalog)
+
+    def test_home_preview_matches_approved_layout(self):
+        preview_home = self.html.split('id="preview-home"',1)[1].split('id="preview-locations"',1)[0]
+        self.assertNotIn("کیفیت مسیر فعال", preview_home)
+        self.assertIn("preview-banner", preview_home)
+        self.assertIn("preview-usage", preview_home)
+        for element in ("hero-windows","release-catalog-status","windows-steps"):
+            self.assertIn(element, self.parser.ids)
 
     def test_separate_public_windows_installer(self):
         installer = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Xray-Setup-0.2.6-win-x64.exe"
@@ -134,7 +144,7 @@ class WebsiteTests(unittest.TestCase):
 
     def test_never_embed_customer_subscription_links(self):
         for p in SITE.glob("*"):
-            if p.suffix not in (".html", ".css", ".js", ".xml", ".txt", ".md", ".webmanifest"):
+            if p.suffix not in (".html", ".css", ".js", ".mjs", ".xml", ".txt", ".md", ".webmanifest"):
                 continue
             content = p.read_text("utf-8")
             self.assertNotRegex(content, r"https?://[^\s'\"]+[?&](?:token|password|uuid)=")

@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pages.yml"
       - "tests/test_site.py"
       - "tests/site_browser.py"
+      - "tests/site_release_catalog.test.mjs"
       - "native-vpn/assets/nora_icon.jpg"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - ".github/workflows/pages.yml"
       - "tests/test_site.py"
       - "tests/site_browser.py"
+      - "tests/site_release_catalog.test.mjs"
   workflow_dispatch:
 
 permissions:
@@ -32,7 +34,9 @@ jobs:
       - name: Checkout site and tests
         uses: actions/checkout@v4
       - name: Run website safety and accessibility checks
-        run: python3 -m unittest discover -s tests -p 'test_site.py' -v
+        run: |
+          python3 -m unittest discover -s tests -p 'test_site.py' -v
+          node --test tests/site_release_catalog.test.mjs
 
       - name: Exercise mobile and desktop downloads in Chrome
         run: |
