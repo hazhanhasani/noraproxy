@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="174" height="48" viewBox="0 0 174 48" role="img" aria-label="Windows x64"><rect x=".5" y=".5" width="173" height="47" rx="12" fill="#232345" stroke="#cac5ff"/><path d="M15 17l18-3v20l-18-3z M15 24h18m-10-8.5v17" fill="none" stroke="#cac5ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><g font-family="system-ui, -apple-system, Segoe UI, sans-serif"><text x="44" y="17" font-size="9" font-weight="700" letter-spacing="1.2" fill="#cac5ff">PREVIEW</text><text x="44" y="35" font-size="16" font-weight="700" fill="#f6f7ff">Windows x64</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="52" viewBox="0 0 204 52" role="img" aria-labelledby="title description">
+  <title id="title">Windows x64 — PREVIEW · v0.2.6</title>
+  <desc id="description">پیش‌نمایش ۰٫۲٫۶</desc>
+  <rect x=".5" y=".5" width="203" height="51" rx="13" fill="#232345" stroke="#cac5ff"/>
+  <rect x="7" y="7" width="33" height="38" rx="8" fill="#cac5ff" opacity=".07"/>
+  <path d="M15 17l18-3v20l-18-3z M15 24h18m-10-8.5v17" fill="none" stroke="#cac5ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="49" y="19" font-size="10" font-weight="700" letter-spacing=".35" fill="#cac5ff">PREVIEW · v0.2.6</text>
+    <text x="49" y="37" font-size="16" font-weight="700" fill="#f6f7ff">Windows x64</text>
+  </g>
+</svg>

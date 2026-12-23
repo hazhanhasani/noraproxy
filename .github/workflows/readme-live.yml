@@ -1,0 +1,94 @@
+name: NoraProxy Live README
+
+on:
+  pull_request:
+    paths:
+      - README.md
+      - assets/readme/**
+      - scripts/sync_readme_badges.mjs
+      - site/release-catalog.mjs
+      - tests/readme_badges.test.mjs
+      - .github/workflows/readme-live.yml
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - assets/readme/**
+      - scripts/sync_readme_badges.mjs
+      - site/release-catalog.mjs
+      - tests/readme_badges.test.mjs
+      - .github/workflows/readme-live.yml
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_run:
+    workflows:
+      - Build NoraProxy Native VPN
+      - NoraProxy Windows Desktop & Installer
+      - Public Windows 0.2.5 unsigned Preview
+      - Public Windows 0.2.6 unsigned Preview
+      - Public Windows 0.2.7 unsigned Preview
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/readme_badges.test.mjs tests/site_release_catalog.test.mjs
+
+  refresh:
+    if: >-
+      github.repository == 'hazhanhasani/noraproxy' &&
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: noraproxy-live-readme
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh verified public release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git checkout -B main origin/main
+            node --test tests/readme_badges.test.mjs tests/site_release_catalog.test.mjs
+            gh api --paginate --slurp 'repos/hazhanhasani/noraproxy/releases?per_page=100' > "$RUNNER_TEMP/nora-releases.json"
+            node scripts/sync_readme_badges.mjs "$RUNNER_TEMP/nora-releases.json" assets/readme README.md
+            if git diff --quiet -- README.md assets/readme/download-android.svg assets/readme/download-windows.svg; then
+              echo 'README already matches the verified release feed.'
+              exit 0
+            fi
+            git add -- README.md assets/readme/download-android.svg assets/readme/download-windows.svg
+            git commit -m 'docs: refresh live README release badges'
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          echo 'README refresh not pushed; will retry on next scheduled run.' >&2
+          exit 1
