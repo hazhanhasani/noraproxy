@@ -4,6 +4,13 @@
   "rotationSeconds": 8,
   "banners": [
     {
+      "id": "github-dekapost-baneh",
+      "file": "dekapost-baneh.webp",
+      "sha": "fad746365b91e1665cc6f0b2c8229adc8d6ca93c",
+      "title": "دکاپست، شعبه بانه",
+      "enabled": true
+    },
+    {
       "id": "noraproxy-universal-v2ray",
       "file": "noraproxy-universal-v2ray.webp",
       "sha": "0db7d14f7634353b48e995a32571a102c3c0e1bb",
