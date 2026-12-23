@@ -1,6 +1,6 @@
 # Windows-only test fixture capture. Never run on a developer or user PC.
 [CmdletBinding()]
-param([ValidateSet("0.2.4", "0.2.5")][string]$BaselineVersion = "0.2.4")
+param([ValidateSet("0.2.4", "0.2.5", "0.2.6")][string]$BaselineVersion = "0.2.4")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
@@ -21,6 +21,7 @@ $leaf = $appId + '_is1'
 $pin = switch ($BaselineVersion) {
     '0.2.4' { @{ size = 105715715; assetId = 911599458; sha256 = '4a69a70534a6ff39d4d48d1fe8e0c37e8efa0a6ade216be4035552fa12d11ff5' } }
     '0.2.5' { @{ size = 105802001; assetId = 912020830; sha256 = 'f3e1378ccef8ac8c522902fcd88f4cb085d4db715210e2a0b936a6f66b0fff4d' } }
+    '0.2.6' { @{ size = 111967356; assetId = 920443128; sha256 = 'd32faec5a04655e4e1ed938bd72a37d2c9afdceb3d80b0c8af70913f253f5971' } }
 }
 $url = "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v$BaselineVersion/NoraProxy-Xray-Setup-$BaselineVersion-win-x64.exe"
 $size = $pin.size

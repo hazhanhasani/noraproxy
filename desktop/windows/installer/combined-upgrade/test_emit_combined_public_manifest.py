@@ -95,6 +95,22 @@ class CombinedManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.header(swapped, copy.deepcopy(swapped), "0.2.6")
 
+    def test_026_predecessor_requires_reviewed_capture_before_upgrade(self):
+        left = sample()
+        left["release"] = adapter.RELEASE_026.copy()
+        left["registration"]["values"]["DisplayVersion"] = "0.2.6"
+        output = adapter.header(left, copy.deepcopy(left), "0.2.7")
+        self.assertIn('kPreviousReviewVersion = L"0.2.6"', output)
+        self.assertIn('kCorroboratedPublicCombined = false', output)
+        with patch.dict(adapter.PINNED_CAPTURE_SHA256_BY_VERSION, {"0.2.6": None}), self.assertRaises(ValueError):
+            adapter.header(left, copy.deepcopy(left), "0.2.7", pinned=True)
+        changed = copy.deepcopy(left)
+        changed["release"]["sha256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            adapter.header(changed, copy.deepcopy(changed), "0.2.7")
+        with self.assertRaises(ValueError):
+            adapter.header(left, sample(), "0.2.7")
+
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaises(ValueError):
             adapter.strict_dict([("sha256", "a"), ("sha256", "b")])
