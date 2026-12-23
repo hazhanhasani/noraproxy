@@ -1,0 +1,84 @@
+name: Corroborate public Windows 0.2.6 predecessor for 0.2.7
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-preview-027-capture.yml"
+      - "tests/windows_capture_public_combined_024.ps1"
+      - "desktop/windows/installer/combined-upgrade/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-preview-027-capture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  combined-baseline-capture:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/windows-preview-027' && github.base_ref == 'main'
+    strategy:
+      fail-fast: false
+      matrix:
+        capture: [first, second]
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture the exact public 0.2.6 combined predecessor on a clean runner
+        shell: pwsh
+        run: ./tests/windows_capture_public_combined_024.ps1 -BaselineVersion 0.2.6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-026-capture-${{ matrix.capture }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nora-public-combined-0.2.6.json
+          if-no-files-found: error
+          retention-days: 7
+
+  corroborate-baseline:
+    needs: combined-baseline-capture
+    runs-on: ubuntu-latest
+    outputs:
+      pin-ready: ${{ steps.compare.outputs.pin_ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-026-capture-first-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/first
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-026-capture-second-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/second
+      - name: Require independent captures to agree; never self-authorize a guard
+        id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s desktop/windows/installer/combined-upgrade -p "test_*.py"
+          a=evidence/first/nora-public-combined-0.2.6.json
+          b=evidence/second/nora-public-combined-0.2.6.json
+          cmp "$a" "$b"
+          python desktop/windows/installer/combined-upgrade/emit_combined_public_manifest.py "$a" "$b" 0.2.7 comparison.hpp --baseline 0.2.6
+          python - "$a" <<'PYCODE'
+          import hashlib, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "desktop/windows/installer/combined-upgrade")
+          from emit_combined_public_manifest import PINNED_CAPTURE_SHA256_BY_VERSION
+          digest = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
+          pinned = PINNED_CAPTURE_SHA256_BY_VERSION["0.2.6"]
+          if pinned is not None and digest != pinned:
+              raise SystemExit("Reviewed canonical capture digest changed")
+          ready = pinned == digest
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("pin_ready=" + str(ready).lower(), file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("Independent predecessor inventories agree. SHA-256: " + digest, file=out)
+              print("Reviewed guard pin available: " + str(ready), file=out)
+          PYCODE
+

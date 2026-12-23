@@ -15,7 +15,7 @@
   #define NoraCombinedPreviousVersion "0.2.4"
 #endif
 #ifdef NoraCombinedUpgradeGuard
-  #if (NoraCombinedPreviousVersion != "0.2.4") && (NoraCombinedPreviousVersion != "0.2.5")
+  #if (NoraCombinedPreviousVersion != "0.2.4") && (NoraCombinedPreviousVersion != "0.2.5") && (NoraCombinedPreviousVersion != "0.2.6")
     #error Unknown protected public predecessor
   #endif
   #ifndef DesktopSource

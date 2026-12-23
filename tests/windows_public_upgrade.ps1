@@ -1,8 +1,8 @@
 param(
   [Parameter(Mandatory)][string]$Candidate,
   [Parameter(Mandatory)][string]$DesktopPayload,
-  [ValidateSet('0.2.4', '0.2.5')][string]$BaselineVersion = '0.2.4',
-  [ValidateSet('0.2.5', '0.2.6')][string]$CandidateVersion = '0.2.5'
+  [ValidateSet('0.2.4', '0.2.5', '0.2.6')][string]$BaselineVersion = '0.2.4',
+  [ValidateSet('0.2.5', '0.2.6', '0.2.7')][string]$CandidateVersion = '0.2.5'
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or !$IsWindows) {
@@ -17,12 +17,14 @@ foreach ($path in @($root, $vault, $theme, $runtime, $registration)) {
     if (Test-Path -LiteralPath $path) { throw 'The installer test requires a clean runner.' }
 }
 if (($BaselineVersion -ceq '0.2.4' -and $CandidateVersion -cne '0.2.5') -or
-    ($BaselineVersion -ceq '0.2.5' -and $CandidateVersion -cne '0.2.6')) {
+    ($BaselineVersion -ceq '0.2.5' -and $CandidateVersion -cne '0.2.6') -or
+    ($BaselineVersion -ceq '0.2.6' -and $CandidateVersion -cne '0.2.7')) {
     throw 'Only the reviewed consecutive Preview migration lanes are allowed.'
 }
 $pin = switch ($BaselineVersion) {
     '0.2.4' { @{ sha256 = 'c220b8b50e769c2812bdca768154452ab57d25f8a8dcbd6b02de821733770f4e' } }
     '0.2.5' { @{ sha256 = 'ef992384c164088185a178dba6ec27e1599ebed4a9d5de6c1fd89655b49d1000'; size = 62640024 } }
+    '0.2.6' { @{ sha256 = '021d99525ddcc3092f0a2d0c2ef80f994bae9400207470fb2dc735381f5d7b57'; size = 68809978 } }
 }
 $name = "NoraProxy-Setup-$BaselineVersion-win-x64.exe"
 $previous = Join-Path $env:RUNNER_TEMP $name

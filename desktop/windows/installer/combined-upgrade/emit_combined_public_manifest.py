@@ -27,8 +27,15 @@ RELEASE_025 = {
 }
 # Reviewed byte-identical independent hosted captures 17522945615 and 17521579247
 # from run 51000843043; exact public 0.2.5 installer digest and inventory verified.
-RELEASES = {"0.2.4": RELEASE, "0.2.5": RELEASE_025}
-PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783"}
+RELEASE_026 = {
+    "tag": "windows-preview-v0.2.6", "assetId": 920443128,
+    "url": "https://github.com/hazhanhasani/noraproxy/releases/download/windows-preview-v0.2.6/NoraProxy-Xray-Setup-0.2.6-win-x64.exe",
+    "size": 111967356,
+    "sha256": "d32faec5a04655e4e1ed938bd72a37d2c9afdceb3d80b0c8af70913f253f5971",
+}
+RELEASES = {"0.2.4": RELEASE, "0.2.5": RELEASE_025, "0.2.6": RELEASE_026}
+# 0.2.6 reviewed identical hosted captures 17644087625 and 17644830370 from run 51289687119.
+PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783", "0.2.6": "a613b24aff35753652fa825a21067a9722d9ecf3c8f4ae9ee24f0b237be86968"}
 APP_ID = "{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}"
 REG_KEY = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + APP_ID + "_is1"
 GENERATED = {"tunnelruntime/unins000.dat", "tunnelruntime/unins000.exe"}

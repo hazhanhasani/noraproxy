@@ -1,12 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('0.2.4', '0.2.5')][string]$BaselineVersion = '0.2.4',
-    [ValidateSet('0.2.5', '0.2.6')][string]$CandidateVersion = '0.2.5',
+    [ValidateSet('0.2.4', '0.2.5', '0.2.6')][string]$BaselineVersion = '0.2.4',
+    [ValidateSet('0.2.5', '0.2.6', '0.2.7')][string]$CandidateVersion = '0.2.5',
     [switch]$StageQa
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $newLane = $BaselineVersion -ceq '0.2.5' -and $CandidateVersion -ceq '0.2.6'
+$nextLane = $BaselineVersion -ceq '0.2.6' -and $CandidateVersion -ceq '0.2.7'
 $oldLane = $BaselineVersion -ceq '0.2.4' -and $CandidateVersion -ceq '0.2.5'
 $themePr = $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
     $env:GITHUB_HEAD_REF -ceq 'integration/nora-dynamic-themes-windows-026' -and
@@ -15,13 +16,15 @@ if ($themePr) {
     $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
     $themePr = $event.pull_request.head.repo.full_name -ceq 'hazhanhasani/noraproxy'
 }
-if (-not ($newLane -or $oldLane) -or ($StageQa -and -not ($newLane -and $themePr))) {
+$mainDispatch = $env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REF -ceq 'refs/heads/main'
+if (-not ($nextLane -or $newLane -or $oldLane) -or ($StageQa -and -not ($newLane -and $themePr)) -or
+    ($nextLane -and -not $mainDispatch)) {
     throw 'Only the reviewed consecutive Preview migration lanes are allowed.'
 }
 if (-not $IsWindows -or $env:GITHUB_REPOSITORY -cne 'hazhanhasani/noraproxy' -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or
-    -not (($newLane -and $themePr) -or ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch' -and $env:GITHUB_REF -ceq 'refs/heads/main') -or
+    -not (($newLane -and $themePr) -or $mainDispatch -or
           ($env:GITHUB_EVENT_NAME -cin @('workflow_dispatch', 'push') -and $env:GITHUB_REF -ceq 'refs/heads/integration/windows-upgrade-prereqs'))) {
     throw 'Only run this fixture from the restricted canonical disposable Windows workflow.'
 }
