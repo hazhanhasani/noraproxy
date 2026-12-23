@@ -1,6 +1,7 @@
 <div align="center">
 
-<img src="assets/readme/noraproxy-public.svg" alt="NoraProxy — نوراپروکسی" width="100%">
+<img src="assets/readme/noraproxy-motion.gif" alt="NoraProxy — نوراپروکسی" width="100%">
+<sub>[نمای ثابت بنر](assets/readme/noraproxy-public.svg)</sub>
 
 <h1>نوراپروکسی</h1>
 <p>اشتراک خودت، انتخاب سرور و اتصال؛ همه در یک برنامه با رابط فارسی.</p>
