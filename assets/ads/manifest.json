@@ -22,14 +22,14 @@
       "file": "noraproxy-location-choice.webp",
       "sha": "b6bc5eeabb4da51539031e530e6d191c3aa5fc20",
       "title": "لوکیشن با انتخاب تو",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "noraproxy-qr-scan",
       "file": "noraproxy-qr-scan.webp",
       "sha": "dc1872aa07ea76908d8a3a47998e6a4b7e736e62",
       "title": "اسکن کن، اضافه کن",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "noraproxy-subscriptions",
@@ -43,21 +43,21 @@
       "file": "noraproxy-latency.webp",
       "sha": "43feb1ef022a9c0c14249f459833f89608eab1a6",
       "title": "پینگ مسیرت رو بسنج",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "noraproxy-connection",
       "file": "noraproxy-connection.webp",
       "sha": "cf8bec92461a9ed3872a399786ed30e7f6e817bc",
       "title": "اتصال، با یک لمس",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "noraproxy-favorites",
       "file": "noraproxy-favorites.webp",
       "sha": "2bdefbde0e0299cfc22ffad00ec60837e4ddc702",
       "title": "لوکیشن‌های محبوبت",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "noraproxy-in-app-updates",
@@ -71,7 +71,7 @@
       "file": "noraproxy-subscription-identity.webp",
       "sha": "3a113189860f38910e2186b6b3b1ccd4a15d6c47",
       "title": "شناسه جداگانه اشتراک",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "github-noraproxy-smart-routing",
@@ -85,14 +85,14 @@
       "file": "noraproxy-quick-settings.webp",
       "sha": "5c28c8b7be77bf7fbc0fd2a25b09b29b12178ef2",
       "title": "اتصال از تنظیمات سریع",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "github-noraproxy-connection-widget",
       "file": "noraproxy-connection-widget.webp",
       "sha": "9280d75400122ddb7abcb664506169583e38024e",
       "title": "ویجت وضعیت اتصال",
-      "enabled": true
+      "enabled": false
     }
   ]
 }
