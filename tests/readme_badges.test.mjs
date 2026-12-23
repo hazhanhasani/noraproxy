@@ -104,3 +104,31 @@ test('workflow isolates untrusted PRs from main branch refresh and allows retrie
   assert.match(workflow,/git push origin HEAD:main/);
   assert.doesNotMatch(workflow,/git push .*--force|pull_request_target/);
 });
+
+test('README uses a real animated GIF supported by GitHub image rendering',()=>{
+  const readme=readFileSync('README.md','utf8');
+  assert.match(readme,/<img src="assets\/readme\/noraproxy-motion.gif"/);
+  assert.match(readme,/<a href="assets\/readme\/noraproxy-public.svg">/);
+  const gif=readFileSync('assets/readme/noraproxy-motion.gif');
+  assert.equal(gif.subarray(0,6).toString(),'GIF89a');
+  assert.ok(gif.length < 1_500_000,'banner download must remain lightweight');
+  let i=13;
+  if(gif[10]&128) i+=3*(2**((gif[10]&7)+1));
+  let frames=0, loops=false;
+  while(i<gif.length){
+    const tag=gif[i++];
+    if(tag===0x3b) break;
+    if(tag===0x21){
+      const label=gif[i++];
+      if(label===0xff && gif.subarray(i+1,i+12).toString()==='NETSCAPE2.0') loops=true;
+    } else if(tag===0x2c){
+      frames++;
+      const flags=gif[i+8]; i+=9;
+      if(flags&128) i+=3*(2**((flags&7)+1));
+      i++;
+    } else assert.fail('invalid GIF block');
+    while(i<gif.length){const size=gif[i++];if(!size)break;i+=size;}
+  }
+  assert.ok(frames>=24,'expected many actual animation frames');
+  assert.ok(loops,'GIF should include a looping animation');
+});
