@@ -34,7 +34,8 @@ RELEASE_026 = {
     "sha256": "d32faec5a04655e4e1ed938bd72a37d2c9afdceb3d80b0c8af70913f253f5971",
 }
 RELEASES = {"0.2.4": RELEASE, "0.2.5": RELEASE_025, "0.2.6": RELEASE_026}
-PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783", "0.2.6": None}
+# 0.2.6 reviewed identical hosted captures 17644087625 and 17644830370 from run 51289687119.
+PINNED_CAPTURE_SHA256_BY_VERSION = {"0.2.4": PINNED_CAPTURE_SHA256, "0.2.5": "60dab255b4ea70fccb35ec67e3df82da40df9c19fd6db4f896f5f13860f94783", "0.2.6": "a613b24aff35753652fa825a21067a9722d9ecf3c8f4ae9ee24f0b237be86968"}
 APP_ID = "{269AF8CC-65D4-48A4-9D22-6C873A7ABCCB}"
 REG_KEY = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + APP_ID + "_is1"
 GENERATED = {"tunnelruntime/unins000.dat", "tunnelruntime/unins000.exe"}
