@@ -64,6 +64,49 @@ internal static class WindowsXrayProfileTests
         Assert((bool?)stream["grpcSettings"]!["multiMode"] == true);
         Assert(SubscriptionImport.Parse(grpc).Single().CanTunnel);
         Assert((bool?)JsonNode.Parse(WindowsXrayProfile.BuildTun(grpc.Replace("mode=multi", "mode=gun")))!["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["multiMode"] == false);
+        // A real-world exporter offers h3 alongside TCP ALPN alternatives.
+        // Preserve the advertised list and keep the raw TCP transport and TLS intact.
+        var mixedAlpn = $"vless://{id}@{host}:443?type=tcp&security=tls&alpn=h3%2Ch2%2Chttp%2F1.1";
+        foreach (var link in new[] { mixedAlpn, mixedAlpn.Replace("type=tcp", "type=raw") })
+        {
+            var mixed = JsonNode.Parse(WindowsXrayProfile.BuildTun(link))!["outbounds"]![0]!["streamSettings"]!;
+            Assert((string?)mixed["network"] == "raw" && (string?)mixed["security"] == "tls");
+            Assert((string?)mixed["tlsSettings"]!["serverName"] == host);
+            Assert(mixed["tlsSettings"]!["alpn"]!.AsArray().Select(p => (string?)p).SequenceEqual(new[] { "h3", "h2", "http/1.1" }));
+            Assert(mixed["tlsSettings"]!["allowInsecure"] is null);
+            Assert(SubscriptionImport.Parse(link).Single().CanTunnel);
+        }
+        foreach (var badAlpn in new[] {
+            mixedAlpn.Replace("h3%2Ch2%2Chttp%2F1.1", "h3"),
+            mixedAlpn.Replace("h3", "unknown"),
+            mixedAlpn + "&allowInsecure=1",
+            sample.Replace("#Private", "&alpn=h3%2Ch2%2Chttp%2F1.1"),
+            grpc.Replace("alpn=h2", "alpn=h3%2Ch2")
+        })
+        {
+            try { WindowsXrayProfile.BuildTun(badAlpn); throw new Exception("Invalid ALPN or TLS override accepted"); }
+            catch (XrayCompatibilityException) { }
+        }
+        // A bounded fragment mask is data only: never forward arbitrary finalmask JSON.
+        const string fragmentMask = """{"tcp":[{"type":"fragment","settings":{"packets":"tlshello","length":"100-200","delay":"1-1"}}]}""";
+        var fragmentLink = mixedAlpn + "&fm=" + Uri.EscapeDataString(fragmentMask);
+        var fragmentStream = JsonNode.Parse(WindowsXrayProfile.BuildTun(fragmentLink))!["outbounds"]![0]!["streamSettings"]!;
+        Assert(JsonNode.DeepEquals(fragmentStream["finalmask"], JsonNode.Parse(fragmentMask)));
+        Assert((string?)fragmentStream["security"] == "tls" && fragmentStream["tlsSettings"]!["allowInsecure"] is null);
+        Assert(SubscriptionImport.Parse(fragmentLink).Single().CanTunnel);
+        foreach (var badMask in new[] {
+            fragmentMask.Replace("100-200", "0-200"), fragmentMask.Replace("100-200", "200-100"),
+            fragmentMask.Replace("1-1", "1-1000"), fragmentMask.Replace("fragment", "header-custom"),
+            fragmentMask.Replace("tlshello", "1-20"), fragmentMask.Replace("\"tcp\"", "\"udp\""),
+            fragmentMask.Replace("\"delay\":\"1-1\"", "\"delay\":\"1-1\",\"delay\":\"2-2\""),
+            fragmentMask.Replace("\"packets\":", "\"extra\":true,\"packets\":")
+        })
+        {
+            try { WindowsXrayProfile.BuildTun(mixedAlpn + "&fm=" + Uri.EscapeDataString(badMask)); throw new Exception("Invalid mask accepted"); }
+            catch (XrayCompatibilityException) { }
+        }
+        try { WindowsXrayProfile.BuildTun(sample.Replace("#Private", "&fm=" + Uri.EscapeDataString(fragmentMask))); throw new Exception("Unsupported transport mask accepted"); }
+        catch (XrayCompatibilityException) { }
         var reality = $"vless://{id}@{host}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni={host}&fp=chrome&pbk="+new string('A', 42)+"E&sid=1234";
         Assert((string?)JsonNode.Parse(WindowsXrayProfile.BuildTun(reality))!["outbounds"]![0]!["streamSettings"]!["realitySettings"]!["shortId"] == "1234");
         // Xray 26.11.9 treats an explicitly empty spiderX as "/" and
