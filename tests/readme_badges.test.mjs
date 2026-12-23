@@ -108,7 +108,7 @@ test('workflow isolates untrusted PRs from main branch refresh and allows retrie
 test('README uses a real animated GIF supported by GitHub image rendering',()=>{
   const readme=readFileSync('README.md','utf8');
   assert.match(readme,/<img src="assets\/readme\/noraproxy-motion.gif"/);
-  assert.match(readme,/<a href="assets\/readme\/noraproxy-public.svg">/);
+  assert.match(readme,/<a href="assets\/readme\/noraproxy-static.png">/);
   const gif=readFileSync('assets/readme/noraproxy-motion.gif');
   assert.equal(gif.subarray(0,6).toString(),'GIF89a');
   assert.ok(gif.length < 1_500_000,'banner download must remain lightweight');
@@ -133,13 +133,15 @@ test('README uses a real animated GIF supported by GitHub image rendering',()=>{
   assert.ok(loops,'GIF should include a looping animation');
 });
 
-test('official section typography is animated while accessible text and release controls remain',()=>{
+test('cohesive README uses a compact visual hierarchy, with two animated brand panels',()=>{
   const readme=readFileSync('README.md','utf8');
+  assert.match(readme,/<img src="assets\/readme\/noraproxy-motion.gif"/);
+  assert.match(readme,/<img src="assets\/readme\/nora-product-motion.gif"/);
+  assert.doesNotMatch(readme,/section-(intro|features|download|community)\.gif/);
+  const files=['noraproxy-motion.gif','nora-product-motion.gif'];
   let total=0;
-  for(const name of ['intro','features','download','community']){
-    const file='assets/readme/section-'+name+'.gif';
-    assert.ok(readme.includes('src="'+file+'" alt='),'missing visual section '+name);
-    const gif=readFileSync(file);
+  for(const name of files){
+    const gif=readFileSync('assets/readme/'+name);
     assert.equal(gif.subarray(0,6).toString(),'GIF89a');
     total+=gif.length;
     let i=13, frames=0, loop=false;
@@ -158,9 +160,9 @@ test('official section typography is animated while accessible text and release 
       } else assert.fail('invalid GIF block');
       while(i<gif.length){const size=gif[i++];if(!size)break;i+=size;}
     }
-    assert.ok(frames>=20 && loop,'not actually animated: '+name);
+    assert.ok(frames>=24 && loop,'not actually animated: '+name);
   }
-  assert.ok(total<1_500_000,'section artwork must stay lightweight');
+  assert.ok(total<1_500_000,'artwork must stay lightweight');
   assert.match(readme,/## قابلیت‌های اصلی/);
   assert.match(readme,/## دریافت و نصب برنامه/);
   assert.match(readme,/## حریم خصوصی و گزارش مشکلات/);
