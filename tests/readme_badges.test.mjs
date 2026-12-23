@@ -96,6 +96,7 @@ test('workflow isolates untrusted PRs from main branch refresh and allows retrie
   assert.match(workflow,/workflow_run:/);
   assert.match(workflow,/schedule:/);
   assert.match(workflow,/github\.event_name != 'pull_request'/);
+  assert.match(workflow,/github\.event_name != 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow,/head_repository\.full_name == github\.repository/);
   assert.match(workflow,/head_branch == 'main'/);
   assert.match(workflow,/ref: main/);
