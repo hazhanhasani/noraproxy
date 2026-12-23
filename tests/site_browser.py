@@ -4,11 +4,11 @@ import shutil
 base = 'http://127.0.0.1:8216/noraproxy/'
 
 def release():
-    data = {'tag_name': 'v0.2.44', 'body': '• گزارش جدید\n• تغییرات جدید \n<script>xss()</script>', 'published_at': '2026-12-16T08:30:00Z', 'assets': []}
+    data = {'tag_name': 'v0.3.9', 'draft': False, 'prerelease': False, 'body': '• گزارش جدید\n• تغییرات جدید \n<script>xss()</script>', 'published_at': '2026-12-16T08:30:00Z', 'assets': []}
     for abi in ('', 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'):
-        name = ('NoraLite-0.2.44-' + abi if abi else 'NoraProxy-0.2.44') + '.apk'
+        name = ('NoraLite-0.3.9-' + abi if abi else 'NoraProxy-0.3.9') + '.apk'
         for suffix in ('', '.sha256'):
-            data['assets'].append(dict(name=name + suffix, size=84 if suffix else 50200474 if abi else 95161134, state='uploaded', browser_download_url='https://github.com/hazhanhasani/noraproxy/releases/download/v0.2.44/' + name + suffix))
+            data['assets'].append(dict(name=name + suffix, size=84 if suffix else 50200474 if abi else 95161134, state='uploaded', browser_download_url='https://github.com/hazhanhasani/noraproxy/releases/download/v0.3.9/' + name + suffix))
     return data
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
@@ -16,10 +16,12 @@ with sync_playwright() as pw:
         page = browser.new_page(viewport={'width': w, 'height': h}, reduced_motion='reduce')
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
-        page.route('https://api.github.com/**', lambda r: r.fulfill(json=release()))
+        page.route('https://api.github.com/**', lambda r: r.fulfill(json=[release()]))
         page.goto(base, wait_until='networkidle')
         page.evaluate('document.fonts.ready')
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert not page.locator('#preview-home').get_by_text('کیفیت مسیر فعال').count()
+        assert page.locator('.preview-banner').is_visible() and page.locator('.preview-usage').is_visible()
         assert page.evaluate('document.fonts.check("700 24px Vazir")')
         if w in (1440, 390, 320):
             page.screenshot(path=f'previews/site{w}.png')
@@ -41,7 +43,7 @@ with sync_playwright() as pw:
         assert windows.get_attribute('href').endswith('/NoraProxy-Xray-Setup-0.2.6-win-x64.exe')
         assert page.locator('#windows-checksum').get_attribute('href') == windows.get_attribute('href') + '.sha256'
         detail = page.locator('#windows-release-detail').inner_text()
-        assert 'امضای ناشر ندارد' in detail
+        assert 'امضای ناشر ندارد' in page.locator('#windows-warning').inner_text()
         assert 'بدون حذف نسخهٔ قبلی' in detail
         assert 'اگر ۰٫۲٫۵ دارید' in detail
         assert page.locator('#windows-release-notes').get_attribute('href').endswith('/windows-preview-v0.2.6')
@@ -50,7 +52,7 @@ with sync_playwright() as pw:
         assert upgrade.is_visible()
         assert upgrade.get_attribute('href').endswith('/NoraProxy-Setup-0.2.6-win-x64.exe')
         assert page.locator('#windows-upgrade-checksum').get_attribute('href') == upgrade.get_attribute('href') + '.sha256'
-        page.locator('a[href="#windows-download"]').click()
+        page.locator('.hero-actions a[href="#windows-download"]').click()
         assert page.url.endswith('#windows-download')
         page.locator('#hero-download').click()
         assert page.url.endswith('#download')
@@ -76,7 +78,7 @@ with sync_playwright() as pw:
             data['assets'][3]['browser_download_url'] = 'https://example.org/fake.apk.sha256'
         if mode == 'draft':
             data['draft'] = True
-        page.route('https://api.github.com/**', lambda r: r.fulfill(json=data) if mode != 'offline' else r.abort())
+        page.route('https://api.github.com/**', lambda r: r.fulfill(json=[data]) if mode != 'offline' else r.abort())
         page.goto(base, wait_until='networkidle')
         assert not page.locator('[href^="https://example.org"]').count()
         assert page.locator('#windows-installer').get_attribute('href').endswith('/NoraProxy-Xray-Setup-0.2.6-win-x64.exe')
@@ -87,9 +89,9 @@ with sync_playwright() as pw:
         elif mode == 'current':
             assert not page.locator('#package-field').is_visible()
             assert not page.locator('#release-changes').is_visible()
-            assert page.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.2.44.apk')
+            assert page.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.3.9.apk')
         else:
-            assert page.locator('#release-download').get_attribute('href').endswith('/releases/latest')
+            assert page.locator('#release-download').get_attribute('href').endswith('/NoraProxy-0.3.8.apk')
         page.unroute('https://api.github.com/**')
     print('fallback suite ok')
 
@@ -114,7 +116,7 @@ with sync_playwright() as pw:
         windows_release('windows-v2.9.9'),
         release(),
     ]
-    page.route('https://api.github.com/**', lambda r: r.fulfill(json=release() if r.request.url.endswith('/latest') else feed))
+    page.route('https://api.github.com/**', lambda r: r.fulfill(json=feed))
     page.goto(base, wait_until='networkidle')
     assert page.locator('#windows-installer').get_attribute('href').endswith('/NoraProxy-Setup-2.10.0-win-x64.msi')
     assert page.locator('#windows-checksum').get_attribute('href').endswith('/NoraProxy-Setup-2.10.0-win-x64.msi.sha256')
@@ -122,9 +124,39 @@ with sync_playwright() as pw:
     assert 'پایدار' in page.locator('#windows-kicker').inner_text()
     assert page.locator('#windows-desktop-upgrade').is_hidden()
     assert 'یکپارچه' not in page.locator('#windows-checksum').inner_text()
-    assert page.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.2.44.apk')
+    assert page.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.3.9.apk')
     page.unroute('https://api.github.com/**')
     print('separate stable channels and Windows download verification passed')
+
+    # A newer preview is used only when both installer/checksum pairs are present.
+    def preview_release(version):
+        tag = 'windows-preview-v' + version
+        names = [f'NoraProxy-Xray-Setup-{version}-win-x64.exe',f'NoraProxy-Setup-{version}-win-x64.exe']
+        return dict(tag_name=tag, prerelease=True, draft=False, assets=[
+            dict(name=n+s, size=94 if s else 50200474, state='uploaded',
+                 browser_download_url=f'https://github.com/hazhanhasani/noraproxy/releases/download/{tag}/{n}{s}')
+            for n in names for s in ('','.sha256')])
+    preview = preview_release('0.2.7')
+    broken = preview_release('0.2.8')
+    broken['assets'].pop()
+    page.route('https://api.github.com/**', lambda r: r.fulfill(json=[broken, preview, release()]))
+    page.goto(base, wait_until='networkidle')
+    assert page.locator('#windows-installer').get_attribute('href').endswith('NoraProxy-Xray-Setup-0.2.7-win-x64.exe')
+    assert page.locator('#windows-upgrade').get_attribute('href').endswith('NoraProxy-Setup-0.2.7-win-x64.exe')
+    assert 'پیش‌نمایش' in page.locator('#hero-windows').inner_text()
+    assert page.locator('#windows-warning').is_visible()
+    assert page.locator('#android-release-notes').get_attribute('href').endswith('/v0.3.9')
+    assert 'بررسی شدند' in page.locator('#release-catalog-status').inner_text()
+    page.unroute('https://api.github.com/**')
+    print('dynamic preview and platform-specific release notes passed')
+    offline = browser.new_page(viewport={'width':320,'height':725}, java_script_enabled=False)
+    offline.goto(base)
+    assert offline.locator('#release-download').get_attribute('href').endswith('NoraProxy-0.3.8.apk')
+    assert offline.locator('#android-release-notes').get_attribute('href').endswith('/v0.3.8')
+    assert offline.locator('#release-note a').get_attribute('href').endswith('NoraProxy-0.3.8.apk.sha256')
+    assert offline.locator('#windows-installer').get_attribute('href').endswith('NoraProxy-Xray-Setup-0.2.6-win-x64.exe')
+    offline.close()
+    print('no-JavaScript platform fallbacks passed')
 
 
     # Panel fixtures are generated from a disposable SQLite database outside the Pages tree.

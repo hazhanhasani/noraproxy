@@ -230,3 +230,39 @@ footer nav{margin-right:auto;gap:21px}
 @media(prefers-reduced-motion:reduce){
   :root{scroll-behavior:auto}*,*::after,*::before{animation:none!important;transition:none!important}
 }
+
+/* Platform-specific download choices and refreshed sample home layout. */
+.hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:510px}
+.platform-cta{justify-content:flex-start;text-align:right;padding:14px 16px;min-height:77px;gap:12px}
+.platform-cta>span{display:flex;flex-direction:column;min-width:0;gap:3px}
+.platform-cta strong{font-size:15px;line-height:1.55}
+.platform-cta small{font-size:11px;font-weight:400;line-height:1.5;overflow-wrap:anywhere}
+.platform-cta .cta-arrow{margin-inline-start:auto;width:17px}
+.compat{flex-wrap:wrap}.compat a{color:var(--sky);display:inline-flex;align-items:center;gap:3px}
+.preview-banner{background:linear-gradient(112deg,#123b64,#101d39 70%);border-color:#31648b;padding-block:.56em}
+.preview-banner .icon{margin-inline-start:auto;color:#6aecff}
+.preview-usage{display:grid;grid-template-columns:1fr 1fr;gap:.45em;padding-block:.65em}
+.preview-usage>div{display:block}.preview-usage>div+div{border-inline-start:1px solid #39556e;padding-inline-start:.6em}
+.usage-track{grid-column:1/-1;display:block;height:.23em;background:#1f3a55;border-radius:20px;overflow:hidden}
+.usage-track i{height:100%;width:26%;display:block;background:linear-gradient(90deg,#4bf1d6,#42baff)}
+.theme-spotlight{margin-top:22px;border:1px solid #2e5672;border-radius:24px;padding:24px;display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:18px;align-items:center;background:radial-gradient(ellipse at 10% 110%,#12577255,transparent 70%),#0c1a2c;overflow:hidden}
+.theme-spotlight .kicker{margin-bottom:6px;color:#76e5de}
+.theme-spotlight p{max-width:65ch}
+.theme-orbit{position:relative;width:110px;aspect-ratio:1;display:grid;place-items:center;isolation:isolate;border-radius:50%;background:radial-gradient(circle,#39c7c34d,transparent 66%)}
+.theme-orbit i{position:absolute;inset:10%;border-radius:50%;border:1px solid #5ec4f45e;transform:rotate(25deg) scaleY(.65)}
+.theme-orbit i:nth-child(2){transform:rotate(-30deg) scaleY(.7);border-color:#73f5df75}
+.theme-orbit i:nth-child(3){inset:25%;transform:rotate(70deg);background:linear-gradient(145deg,#2c7fba,#0b2551);z-index:-1}
+.theme-orbit span{color:#b4ffed;font-size:26px;text-shadow:0 0 14px #61e9fd}
+.release-intro{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-top:8px;margin-bottom:24px}
+.release-intro p{max-width:36ch;color:var(--sub);font-size:13px;margin:0}
+.download+#windows-download{margin-top:18px}
+.release-warning{background:#ffbf5410;border:1px solid #d59b5250;color:#ffddaa!important;border-radius:12px;padding:10px 12px}
+.asset-size{font-size:12px;font-weight:400}
+.windows-guide{border-top:1px solid var(--line)}
+@media(max-width:900px){.hero-actions{width:100%;max-width:510px}.platform-cta{min-height:72px}}
+@media(max-width:640px){.platform-cta{padding:10px 12px;gap:7px;min-height:65px}.platform-cta strong{font-size:13px}.platform-cta small{font-size:10px}.platform-cta .cta-arrow{display:none}.theme-spotlight{padding:18px;grid-template-columns:minmax(0,1fr) 70px;gap:10px}.theme-orbit{width:70px}.release-intro{display:block;margin-bottom:18px}.release-intro p{margin-top:8px}.download+#windows-download{margin-top:12px}}
+@media(max-width:370px){.platform-cta{padding:9px 8px;gap:4px}.platform-cta>.icon{width:15px}.theme-spotlight{grid-template-columns:minmax(0,1fr)}.theme-orbit{display:none}}
+/* Keep the sample home controls fully visible inside the phone frame. */
+#preview-home .mini{margin-top:.62em}
+#preview-home .preview-banner{min-height:3.85em}
+#preview-home .preview-usage{min-height:4.2em;padding-block:.42em}

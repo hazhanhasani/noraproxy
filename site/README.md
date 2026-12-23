@@ -1,7 +1,7 @@
 # NoraProxy Official Website
 
 A modern, Persian-first, RTL-responsive landing page for the
-[NoraProxy Android VPN](https://github.com/hazhanhasani/noraproxy).
+[NoraProxy Android and Windows VPN](https://github.com/hazhanhasani/noraproxy).
 Built with plain HTML, CSS and JavaScript. No npm, CDN, cookies or analytics.
 
 ## Live address
@@ -23,18 +23,22 @@ Subsequent edits under `site/` on `main` redeploy the site automatically via
 `.github/workflows/pages.yml`. The website workflow is separate from the
 Android APK/signing workflow and does not publish APK releases.
 
-## Latest APK
+## Platform-specific releases
 
-`app.js` fetches the latest non-prerelease GitHub Release, showing its
-version, date and size. Official APK URLs are accepted only from the
-repository's GitHub Releases prefix. If the API is unavailable,
-download links continue pointing to the official latest-release page.
+The site reads one public GitHub release feed and selects Android stable
+and Windows stable/preview independently. It requires exact repository
+asset URLs and matching SHA-256 sidecars. Android fallback points to the
+verified 0.3.8 release; Windows fallback is the explicitly labeled 0.2.6
+preview. Fresh Windows previews need both installers and sidecars. Do not
+advance the static fallback until the corresponding release is verified.
+The site cannot verify Authenticode in the browser.
 
 The logo is copied from `native-vpn/assets/nora_icon.jpg` at deploy time.
 
 ## Local checks
 
     python3 -m unittest discover -s tests -p 'test_site.py' -v
+    node --test tests/site_release_catalog.test.mjs
 
 ## Scope
 
