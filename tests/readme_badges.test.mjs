@@ -108,6 +108,7 @@ test('workflow isolates untrusted PRs from main branch refresh and allows retrie
 test('README uses a real animated GIF supported by GitHub image rendering',()=>{
   const readme=readFileSync('README.md','utf8');
   assert.match(readme,/<img src="assets\/readme\/noraproxy-motion.gif"/);
+  assert.match(readme,/<a href="assets\/readme\/noraproxy-public.svg">/);
   const gif=readFileSync('assets/readme/noraproxy-motion.gif');
   assert.equal(gif.subarray(0,6).toString(),'GIF89a');
   assert.ok(gif.length < 1_500_000,'banner download must remain lightweight');
