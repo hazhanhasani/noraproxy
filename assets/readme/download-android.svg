@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="174" height="48" viewBox="0 0 174 48" role="img" aria-label="Android"><rect x=".5" y=".5" width="173" height="47" rx="12" fill="#102a28" stroke="#abebd5"/><path d="M15 24h18v9H15z M16 24a8 8 0 0 1 16 0M18 16l2 3m10-3-2 3m-8 3h.1m7.9 0h.1" fill="none" stroke="#abebd5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><g font-family="system-ui, -apple-system, Segoe UI, sans-serif"><text x="44" y="17" font-size="9" font-weight="700" letter-spacing="1.2" fill="#abebd5">DOWNLOAD</text><text x="44" y="35" font-size="16" font-weight="700" fill="#f6f7ff">Android</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="52" viewBox="0 0 204 52" role="img" aria-labelledby="title description">
+  <title id="title">Android — STABLE · v0.3.8</title>
+  <desc id="description">نسخهٔ پایدار ۰٫۳٫۸</desc>
+  <rect x=".5" y=".5" width="203" height="51" rx="13" fill="#102a28" stroke="#abebd5"/>
+  <rect x="7" y="7" width="33" height="38" rx="8" fill="#abebd5" opacity=".07"/>
+  <path d="M15 24h18v9H15z M16 24a8 8 0 0 1 16 0M18 16l2 3m10-3-2 3m-8 3h.1m7.9 0h.1" fill="none" stroke="#abebd5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="49" y="19" font-size="10" font-weight="700" letter-spacing=".35" fill="#abebd5">STABLE · v0.3.8</text>
+    <text x="49" y="37" font-size="16" font-weight="700" fill="#f6f7ff">Android</text>
+  </g>
+</svg>

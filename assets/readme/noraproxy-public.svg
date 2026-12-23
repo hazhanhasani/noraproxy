@@ -1,6 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="400" viewBox="0 0 1320 400" role="img" aria-labelledby="title desc">
   <title id="title">NoraProxy</title>
   <desc id="desc">نشان نوراپروکسی با مدارهای آبی و بنفش روی زمینهٔ سرمه‌ای.</desc>
+  <style>
+    @keyframes nora-orbit {
+      from { transform: rotate(-28deg); }
+      to { transform: rotate(0deg); }
+    }
+    @keyframes nora-signal {
+      0%, 100% { opacity: .45; }
+      50% { opacity: .85; }
+    }
+    @keyframes nora-halo {
+      0%, 100% { opacity: .8; }
+      50% { opacity: 1; }
+    }
+    .orbit-motion { transform-origin: 993px 200px; animation: nora-orbit 4.6s ease-out 1 both; }
+    .signal-motion { animation: nora-signal 4.6s ease-in-out 1 both; }
+    .halo-motion { animation: nora-halo 4.6s ease-in-out 1 both; }
+    @media (prefers-reduced-motion: reduce) {
+      .orbit-motion, .signal-motion, .halo-motion { animation: none !important; }
+    }
+  </style>
   <defs>
     <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#161e36"/><stop offset="1" stop-color="#070b15"/></linearGradient>
     <radialGradient id="halo"><stop stop-color="#6261c9" stop-opacity=".5"/><stop offset="1" stop-color="#4e4faf" stop-opacity="0"/></radialGradient>
@@ -10,16 +30,23 @@
   </defs>
   <g clip-path="url(#frame)">
     <path d="M0 0h1320v400H0z" fill="url(#bg)"/>
-    <ellipse cx="985" cy="199" rx="480" ry="346" fill="url(#halo)"/>
+    <ellipse class="halo-motion" cx="985" cy="199" rx="480" ry="346" fill="url(#halo)"/>
     <path d="M650 0h670v400H650z" fill="url(#grid)"/>
     <g fill="none" stroke="#849cef" stroke-width="2" opacity=".38">
       <circle cx="993" cy="200" r="152"/><circle cx="993" cy="200" r="173" stroke-dasharray="3 9"/>
       <path d="M711 82h110l61 61M738 317h91l55-55M1100 119l38-39h153M1114 257l61 60h145M1136 207h184"/>
       <circle cx="711" cy="82" r="5"/><circle cx="738" cy="317" r="5"/><circle cx="1291" cy="80" r="5"/>
     </g>
+    <g class="orbit-motion" fill="#aec8ff">
+      <circle cx="993" cy="27" r="4" opacity=".8"/>
+      <circle cx="993" cy="373" r="3" opacity=".65"/>
+    </g>
+    <g class="signal-motion" stroke="#a8e8ff" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".45">
+      <path d="M711 82h42M738 317h27M1265 80h26M1292 207h28"/>
+    </g>
     <g transform="translate(878 85)">
       <rect x="0" y="0" width="230" height="230" rx="56" fill="#141e36" stroke="url(#signal)" stroke-opacity=".6" stroke-width="2"/>
-      <path d="M51 166V73a11 11 0 0 1 19-7l90 104a11 11 0 0 0 19-7V64" fill="none" stroke="#8f9cf5" stroke-opacity=".2" stroke-width="34" stroke-linecap="round"/>
+      <path class="halo-motion" d="M51 166V73a11 11 0 0 1 19-7l90 104a11 11 0 0 0 19-7V64" fill="none" stroke="#8f9cf5" stroke-opacity=".2" stroke-width="34" stroke-linecap="round"/>
       <path d="M51 166V73a11 11 0 0 1 19-7l90 104a11 11 0 0 0 19-7V64" fill="none" stroke="url(#signal)" stroke-width="16" stroke-linecap="round"/>
       <g fill="#e1edff"><circle cx="51" cy="166" r="5"/><circle cx="179" cy="64" r="5"/></g>
     </g>
