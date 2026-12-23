@@ -132,3 +132,37 @@ test('README uses a real animated GIF supported by GitHub image rendering',()=>{
   assert.ok(frames>=24,'expected many actual animation frames');
   assert.ok(loops,'GIF should include a looping animation');
 });
+
+test('official section typography is animated while accessible text and release controls remain',()=>{
+  const readme=readFileSync('README.md','utf8');
+  let total=0;
+  for(const name of ['intro','features','download','community']){
+    const file='assets/readme/section-'+name+'.gif';
+    assert.ok(readme.includes('src="'+file+'" alt='),'missing visual section '+name);
+    const gif=readFileSync(file);
+    assert.equal(gif.subarray(0,6).toString(),'GIF89a');
+    total+=gif.length;
+    let i=13, frames=0, loop=false;
+    if(gif[10]&128) i+=3*(2**((gif[10]&7)+1));
+    while(i<gif.length){
+      const tag=gif[i++];
+      if(tag===0x3b) break;
+      if(tag===0x21){
+        const label=gif[i++];
+        if(label===0xff && gif.subarray(i+1,i+12).toString()==='NETSCAPE2.0') loop=true;
+      } else if(tag===0x2c){
+        frames++;
+        const flags=gif[i+8]; i+=9;
+        if(flags&128) i+=3*(2**((flags&7)+1));
+        i++;
+      } else assert.fail('invalid GIF block');
+      while(i<gif.length){const size=gif[i++];if(!size)break;i+=size;}
+    }
+    assert.ok(frames>=20 && loop,'not actually animated: '+name);
+  }
+  assert.ok(total<1_500_000,'section artwork must stay lightweight');
+  assert.match(readme,/## قابلیت‌های اصلی/);
+  assert.match(readme,/## دریافت و نصب برنامه/);
+  assert.match(readme,/## حریم خصوصی و گزارش مشکلات/);
+  assert.match(readme,/<!-- nora-release-badges:start -->/);
+});
