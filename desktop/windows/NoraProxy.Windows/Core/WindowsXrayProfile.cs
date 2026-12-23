@@ -260,7 +260,14 @@ internal static partial class WindowsXrayProfile
             if (alpn.Length != 0)
             {
                 var values = alpn.Split(',');
-                if (values.Any(x => x is not ("h2" or "http/1.1")) || (grpc && !values.Contains("h2")))
+                // Xray's raw TLS transport passes the ALPN list to the TLS stack.
+                // Some VLESS exporters advertise h3 alongside TCP ALPN choices.
+                // Preserve that list without switching transport to QUIC or relaxing TLS.
+                bool mixedRawVlessAlpn = !trojan && (transport is "tcp" or "raw") &&
+                    values.Contains("h3") && values.Any(x => x is "h2" or "http/1.1") &&
+                    values.All(x => x is "h3" or "h2" or "http/1.1");
+                if ((!mixedRawVlessAlpn && values.Any(x => x is not ("h2" or "http/1.1"))) ||
+                    (grpc && !values.Contains("h2")))
                     throw Invalid(XrayCompatibilityIssue.SecurityAlpn);
                 securityConfig["alpn"] = JsonSerializer.SerializeToNode(values);
             }
@@ -270,6 +277,14 @@ internal static partial class WindowsXrayProfile
             ["network"] = transport == "tcp" ? "raw" : transport, ["security"] = security,
             [security + "Settings"] = securityConfig
         };
+        if (query.Remove("fm", out var mask))
+        {
+            // Only the supported data-only TCP TLS ClientHello fragmentation shape
+            // may cross the privileged broker. Other FinalMask types stay unsupported.
+            if (trojan || security != "tls" || transport is not ("tcp" or "raw"))
+                throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            stream["finalmask"] = ReadBoundedTlsFragmentMask(mask);
+        }
         if (hasPath)
         {
             var path = Option("path", "/");
@@ -317,6 +332,53 @@ internal static partial class WindowsXrayProfile
                 ["address"] = uri.IdnHost.Trim('[', ']'), ["port"] = uri.Port, ["users"] = new JsonArray(user)
             }) }
         };
+    }
+
+    private static JsonObject ReadBoundedTlsFragmentMask(string mask)
+    {
+        if (mask.Length is < 1 or > 512) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+        static bool Exact(JsonElement element, params string[] names) =>
+            element.ValueKind == JsonValueKind.Object &&
+            element.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)
+                .SequenceEqual(names.Order(StringComparer.Ordinal));
+        static bool BoundedRange(string? text, int min, int max)
+        {
+            if (text is null || text.Length is < 1 or > 9) return false;
+            var parts = text.Split('-');
+            if (parts.Length is < 1 or > 2 || parts.Any(p => p.Length is < 1 or > 4 || !p.All(char.IsAsciiDigit)))
+                return false;
+            int first = int.Parse(parts[0]), last = int.Parse(parts[^1]);
+            return first >= min && last <= max && first <= last;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(mask, new JsonDocumentOptions { MaxDepth = 8 });
+            var root = doc.RootElement;
+            if (!Exact(root, "tcp")) throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            var tcp = root.GetProperty("tcp");
+            if (tcp.ValueKind != JsonValueKind.Array || tcp.GetArrayLength() != 1)
+                throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            var entry = tcp[0];
+            if (!Exact(entry, "type", "settings") || entry.GetProperty("type").ValueKind != JsonValueKind.String ||
+                entry.GetProperty("type").GetString() != "fragment")
+                throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            var settings = entry.GetProperty("settings");
+            if (!Exact(settings, "packets", "length", "delay") ||
+                settings.EnumerateObject().Any(p => p.Value.ValueKind != JsonValueKind.String) ||
+                settings.GetProperty("packets").GetString() != "tlshello")
+                throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            // Bound record sizes and per-fragment delay to avoid pathological work.
+            var length = settings.GetProperty("length").GetString();
+            var delay = settings.GetProperty("delay").GetString();
+            if (!BoundedRange(length, 64, 4096) || !BoundedRange(delay, 0, 5))
+                throw Invalid(XrayCompatibilityIssue.UnsupportedOption);
+            return new JsonObject { ["tcp"] = new JsonArray(new JsonObject {
+                ["type"] = "fragment", ["settings"] = new JsonObject {
+                    ["packets"] = "tlshello", ["length"] = length, ["delay"] = delay
+                }
+            }) };
+        }
+        catch (JsonException) { throw Invalid(XrayCompatibilityIssue.UnsupportedOption); }
     }
 
     private static string BuildConfig(JsonObject outbound)
