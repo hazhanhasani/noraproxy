@@ -71,7 +71,7 @@ def prepare_nora_theme_geography(src):
         raise ValueError("Missing or oversized Nora globe")
     shutil.copyfile(globe, atmosphere_drawable / "nora_globe.png")
     spin = DESIGN / "globe" / "nora_globe_spin.jpg"
-    if not spin.is_file() or spin.stat().st_size > 1280 * 1024:
+    if not spin.is_file() or spin.stat().st_size > 1900 * 1024:
         raise ValueError("Missing or oversized Nora globe rotation atlas")
     shutil.copyfile(spin, atmosphere_drawable / "nora_globe_spin.jpg")
     for key in atmosphere_ids:

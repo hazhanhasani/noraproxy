@@ -81,10 +81,10 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         if (enabled == _rotating) return;
         BeginAnimation(RotationFrameProperty, null);
         SetValue(RotationFrameProperty,0d);
-        _rotating = enabled && GlobeSpin.Value is { PixelWidth: 1600, PixelHeight: 1920 };
+        _rotating = enabled && GlobeSpin.Value is { PixelWidth: 2016, PixelHeight: 1872 };
         if (!_rotating) return;
-        var spin = new DoubleAnimation(0,120,TimeSpan.FromSeconds(12)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(spin,10);
+        var spin = new DoubleAnimation(0,180,TimeSpan.FromSeconds(12)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(spin,15);
         BeginAnimation(RotationFrameProperty,spin);
     }
 
@@ -114,18 +114,18 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .85), LowerArc);
         if (_rotating && GlobeSpin.Value is { } atlas)
         {
-            int frame = Math.Clamp((int)(double)GetValue(RotationFrameProperty),0,119);
-            // Fixed on-screen crop from the shared 10 × 12 projection atlas, no per-frame decoding.
+            int frame = Math.Clamp((int)(double)GetValue(RotationFrameProperty),0,179);
+            // Fixed on-screen crop from the shared 14 × 13 projection atlas, no per-frame decoding.
             dc.PushClip(SphereClip);
-            dc.DrawImage(atlas,new Rect(-49-(frame%10)*98,-49-(frame/10)*98,980,1176));
+            dc.DrawImage(atlas,new Rect(-49-(frame%14)*98,-49-(frame/14)*98,1372,1274));
             dc.Pop();
         }
         else if (Globe.Value is { } image)
             dc.DrawImage(image, new Rect(-49,-49,98,98));
         else
             dc.DrawEllipse(new RadialGradientBrush(Sea,Color.FromRgb(11,32,77)),null,Origin,49,49);
-        dc.DrawEllipse(Tint(Sea,.10),null,Origin,49,49);
-        dc.DrawEllipse(null, new Pen(Tint(Accent, .58), .72), Origin, 49, 49);
+        dc.DrawEllipse(Tint(Sea,.04),null,Origin,49,49);
+        dc.DrawEllipse(null, new Pen(Tint(Accent, .28), .55), Origin, 49, 49);
         foreach (var angle in new[] {-83d, 110d})
         {
             var pt = OnOrbit(angle);

@@ -109,7 +109,7 @@ internal fun NoraOrbit(
                 runCatching {
                     BitmapFactory.decodeResource(context.resources, R.drawable.nora_globe_spin,
                         BitmapFactory.Options().apply { inScaled = false })
-                        ?.takeIf { it.width == 1600 && it.height == 1920 }?.asImageBitmap()
+                        ?.takeIf { it.width == 2016 && it.height == 1872 }?.asImageBitmap()
                 }.getOrNull()
             }
         }
@@ -120,8 +120,8 @@ internal fun NoraOrbit(
         if (rotationEnabled && atlas != null) {
             val start = SystemClock.elapsedRealtime()
             while (true) {
-                frame.intValue = (((SystemClock.elapsedRealtime() - start) / 100L) % 120L).toInt()
-                delay(100L)
+                frame.intValue = (((SystemClock.elapsedRealtime() - start) * 15L / 1000L) % 180L).toInt()
+                delay(67L)
             }
         }
     }
@@ -176,15 +176,15 @@ internal fun NoraOrbit(
                 style = Stroke(.85f * unit))
             val rotating = atlas
             if (rotationEnabled && rotating != null) {
-                val i = frame.intValue.coerceIn(0,119)
+                val i = frame.intValue.coerceIn(0,179)
                 // Sequential projections rotate the real map around its polar axis, never the flat UI.
                 clipPath(globeClip) {
-                    drawImage(rotating, srcOffset = IntOffset((i % 10)*160,(i / 10)*160),
-                        srcSize = IntSize(160,160), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
+                    drawImage(rotating, srcOffset = IntOffset((i % 14)*144,(i / 14)*144),
+                        srcSize = IntSize(144,144), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
                 }
             } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
-            drawCircle(palette.globe.copy(alpha = .10f), radius, center)
-            drawCircle(accent.copy(alpha = .58f), radius, center, style = Stroke(.72f * unit))
+            drawCircle(palette.globe.copy(alpha = .04f), radius, center)
+            drawCircle(accent.copy(alpha = .28f), radius, center, style = Stroke(.55f * unit))
             // Decorative orbit markers are positioned on the ring, not on cities or IP paths.
             listOf(-83f, 110f).forEach { angle ->
                 val pt = onOrbit(angle)
