@@ -29,7 +29,17 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
         self.assertEqual(lanes[0].sha256, "d91f80c913728ade4394c740266cc03c178dc2484d289c68385f6edb1ae775df")
         self.assertEqual(lanes[1].sha256, "5b648cadd955139d1babc3b054de20974b1776c1a8fc9aa93d1e2056321cc0cd")
         with self.assertRaises(ValueError):
-            catalog.predecessor_lanes("0.3.9")
+            catalog.predecessor_lanes("0.4.0")
+
+    def test_visit_release_upgrades_full_and_lite_on_both_public_tracks(self):
+        lanes = catalog.predecessor_lanes("0.3.9")
+        self.assertEqual([(x.version, x.version_code, x.full) for x in lanes], [
+            ("0.3.8", 4000259, True), ("0.3.8", 4000259, False),
+            ("0.3.5-beta.1", 4000255, True), ("0.3.5-beta.1", 4000255, False),
+        ])
+        self.assertEqual(lanes[0].sha256, "f3a91e71b7539d367f39870d69ecf357022fd45bc27f6dda77b0544c5f1985c2")
+        self.assertEqual(lanes[1].sha256, "5f41bda9b3ba56353cd20b56e8eab0aab2590fb97bfd51fc27a00f373cf9fe57")
+        self.assertEqual(lanes[2:], catalog.predecessor_lanes("0.3.8")[2:])
 
     def test_promoted_home_release_keeps_signed_stable_and_beta_upgrade_paths(self):
         lanes = catalog.predecessor_lanes("0.3.7")
