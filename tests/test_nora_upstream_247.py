@@ -47,6 +47,14 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('onAction(MainAction.ImportBatchConfig(payload))', gallery)
 
     @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_route_enable_action_is_present_once_in_pashto(self):
+        from xml.etree import ElementTree
+        res = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main/res'
+        catalog = ElementTree.parse(res / 'values-ps/strings.xml')
+        entries = catalog.findall("./string[@name='routing_settings_enable_rule']")
+        self.assertEqual([entry.text for entry in entries], ['قاعده فعالول'])
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
     def test_prepared_sources_preserve_new_upstream_fixes_and_nora_paths(self):
         import subprocess
         checkout = Path(os.environ['NORA_PREPARED_UPSTREAM'])
@@ -55,6 +63,23 @@ class Upstream247Test(unittest.TestCase):
         for path in ('core/CoreConfigManager.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
+            if path == 'core/CoreServiceManager.kt':
+                # Only allow cancellation of the matching foreground probe in the daemon.
+                # Compare the rest of the service byte-for-byte, including VPN start/stop.
+                original = original.replace(b'    private val connectionTestScope =',
+                    b'    private var activeProbeId: String? = null\n    private val connectionTestScope =', 1)
+                original = original.replace(b'        connectionTestScope.launch {',
+                    b'        activeProbeId = requestId\n        connectionTestScope.launch {', 1)
+                original = original.replace(b'            if (time >= 0) {',
+                    b'            ensureActive()\n            if (time > 0 && isRunning()) {', 1)
+                original = original.replace(b'                AppConfig.MSG_MEASURE_DELAY -> {', b'''                AppConfig.MSG_MEASURE_DELAY_CANCEL -> {
+                    if (activeProbeId != null && activeProbeId == intent.getStringExtra("content")) {
+                        activeProbeId = null
+                        connectionTestScope.coroutineContext.cancelChildren()
+                    }
+                }
+
+                AppConfig.MSG_MEASURE_DELAY -> {''', 1)
             self.assertEqual(actual, original, path)
         core = (base / 'core/CoreConfigManager.kt').read_text()
         self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
@@ -71,3 +96,43 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('add(indexOf(MainDestination.About), MainDestination.CheckUpdate)', (base / 'ui/tv/main/TvMainDrawer.kt').read_text())
         self.assertEqual((base / 'ui/tv/updates/TvCheckUpdateActivity.kt').read_text(), (ROOT / 'native-vpn/NoraTvUpdateActivity.kt').read_text())
         self.assertEqual((base / 'ui/main/MainScreen.kt').read_text(), (ROOT / 'native-vpn/NoraMainScreen.kt').read_text())
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_foreground_policy_reaches_android_entrypoints_and_workers(self):
+        src = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main'
+        base = src / 'java/com/v2ray/ang'
+        updater = (base / 'handler/SubscriptionUpdater.kt').read_text()
+        self.assertIn('cancelAllWorkByTag(AppConfig.SUBSCRIPTION_UPDATE_TASK_NAME)', updater)
+        self.assertIn('class UpdateTask', updater)
+        for action in ('enqueue', 'PeriodicWorkRequest', 'updateConfigViaSub', 'sendMsg2SubscriptionService'):
+            self.assertNotIn(action, updater)
+        self.assertNotIn('SubscriptionUpdateService', (src / 'AndroidManifest.xml').read_text())
+        self.assertFalse((base / 'service/SubscriptionUpdateService.kt').exists())
+        self.assertNotIn('sendMsg2SubscriptionService', (base / 'helper/MessageHelper.kt').read_text())
+        self.assertNotIn('updateConfigViaSubAll(', (base / 'handler/AngConfigManager.kt').read_text())
+        self.assertIn('registerActivityLifecycleCallbacks(com.v2ray.ang.ui.main.NoraVisits)',
+                      (base / 'AngApplication.kt').read_text())
+        self.assertIn('NoraVisits.manual(viewModelScope)', (base / 'vm/SubscriptionUpdateViewModel.kt').read_text())
+        for path in ('ui/mobile/compose/SubscriptionUpdateDialog.kt', 'ui/tv/subscription/TvSubscriptionUpdateDialog.kt'):
+            self.assertNotIn('PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION', (base / path).read_text())
+        for path in ('ui/mobile/SubEditActivity.kt', 'ui/tv/subscription/TvSubscriptionEditor.kt'):
+            self.assertNotIn('R.string.sub_auto_update', (base / path).read_text())
+        http = (base / 'util/HttpUtil.kt').read_text()
+        self.assertLess(http.index('NoraVisits.register(visit, call)'), http.index('call.execute()'))
+        self.assertIn('NoraVisits.unregister(call)', http)
+        self.assertIn('NoraHttp.readBounded(response.body)', http)
+        manager = (base / 'handler/AngConfigManager.kt').read_text()
+        self.assertIn('NoraHttp.subscription(request)', manager)
+        self.assertEqual(1, manager.count('HttpUtil.getUrlContentWithUserAgent('))
+        self.assertIn('NoraHttp.exitBody(call)', (base / 'handler/SpeedtestManager.kt').read_text())
+        core = (base / 'core/CoreServiceManager.kt').read_text()
+        self.assertIn('activeProbeId == intent.getStringExtra("content")', core)
+        self.assertIn('if (time > 0 && isRunning())', core)
+        worker = (base / 'service/RealPingWorkerService.kt').read_text()
+        self.assertIn('val endpoint = survey.measure(profile)', worker)
+        self.assertIn('RealPingEvent.Result(guid, result, endpoint)', worker)
+        self.assertIn('job.invokeOnCompletion { close() }', worker)
+        vm = (base / 'vm/MainViewModel.kt').read_text()
+        self.assertIn('sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)', vm)
+        self.assertIn('if (!cancelled) com.v2ray.ang.ui.main.NoraMeasurements.commit', vm)
+        self.assertIn('noraProbe.acceptExit(event.requestId, route', vm)

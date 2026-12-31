@@ -129,14 +129,110 @@ class NoraForegroundRefreshTest {
         assertEquals("next writer", gate.mutate { "next writer" })
     }
 
-    @Test fun foregroundRefreshHasDebounceAndNoOverlappingRuns() {
-        val gate = NoraForegroundRefreshGate(30_000L)
-        assertTrue(gate.tryStart(100L))
-        assertFalse(gate.tryStart(60_000L)) // an existing run is still active
-        gate.finish()
-        assertFalse(gate.tryStart(20_000L))
-        assertTrue(gate.tryStart(30_100L))
-        gate.finish()
-        assertTrue(gate.tryStart(60_100L))
+    @Test fun entryFollowsAppVisibilityInsteadOfAClockOrAScreen() {
+        val gate = NoraVisitGate()
+        assertTrue(gate.start(main = true))
+        assertFalse(gate.start(main = false)) // settings
+        assertFalse(gate.stop(recreating = false, awaitingResult = true))
+        assertFalse(gate.start(main = true))
+        assertFalse(gate.stop(recreating = false, awaitingResult = false))
+        assertFalse(gate.stop(recreating = true, awaitingResult = false))
+        assertFalse(gate.start(main = true))
+        assertTrue(gate.stop(recreating = false, awaitingResult = true)) // document picker
+        assertFalse(gate.start(main = true))
+        assertTrue(gate.stop(recreating = false, awaitingResult = false))
+        assertTrue(gate.start(main = true)) // genuine return even inside 30 seconds
+        assertFalse(gate.start(main = true)) // second multi-window activity
+    }
+
+    @Test fun startingInAChildScreenDoesNotConsumeTheMainVisit() {
+        val gate = NoraVisitGate()
+        assertFalse(gate.start(main = false))
+        assertTrue(gate.start(main = true))
+        assertFalse(gate.stop(false, false))
+        assertTrue(gate.stop(false, false))
+        assertFalse(gate.stop(false, false))
+        assertTrue(gate.start(main = true))
+    }
+
+    @Test fun cancelOnBackgroundReleasesAdmissionAndSkipsThePendingPing() = runBlocking {
+        val slot = NoraWorkSlot()
+        val ready = CompletableDeferred<Unit>()
+        val pending = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        assertTrue(slot.start(this) {
+            try {
+                calls += "refresh"
+                ready.complete(Unit)
+                pending.await()
+                calls += "cancelled-ping"
+            } finally { calls += "cleanup" }
+        })
+        ready.await()
+        repeat(50) { assertFalse(slot.start(this) { calls += "duplicate" }) }
+        slot.cancel()
+        val done = CompletableDeferred<Unit>()
+        assertTrue(slot.start(this) { calls += "new-entry"; done.complete(Unit) })
+        done.await()
+        assertEquals(listOf("refresh", "cleanup", "new-entry"), calls)
+        assertFalse(slot.busy.value)
+    }
+
+    @Test fun explicitActionsAreIndependentAndEntryIsTheOnlyCombinedOperation() {
+        assertTrue(NoraRequest.Entry.refresh && NoraRequest.Entry.measure)
+        assertTrue(NoraRequest.Update.refresh && !NoraRequest.Update.measure)
+        assertTrue(!NoraRequest.Ping.refresh && NoraRequest.Ping.measure)
+    }
+
+    @Test fun fullVisitDispatchesOnlyOnceAndManualOperationsStayIndependent() = runBlocking {
+        val gate = NoraVisitGate()
+        val calls = mutableListOf<String>()
+        suspend fun run(kind: NoraRequest) {
+            kind.dispatch(update = { calls.add("update") }, ping = { calls.add("ping") })
+        }
+        if (gate.start(true)) run(NoraRequest.Entry)
+        repeat(5) {
+            gate.start(false)
+            gate.stop(false, false)
+            gate.stop(true, false)
+            if (gate.start(true)) run(NoraRequest.Entry)
+        }
+        gate.stop(false, true)
+        if (gate.start(true)) run(NoraRequest.Entry)
+        assertEquals(listOf("update", "ping"), calls)
+        run(NoraRequest.Update)
+        assertEquals(listOf("update", "ping", "update"), calls)
+        run(NoraRequest.Ping)
+        gate.stop(false, false)
+        if (gate.start(true)) run(NoraRequest.Entry)
+        assertEquals(listOf("update", "ping", "update", "ping", "update", "ping"), calls)
+    }
+
+    @Test fun cancellationDuringUpdatePreventsChainedMeasurement() = runBlocking {
+        var pings = 0
+        val request = launch(start = CoroutineStart.UNDISPATCHED) {
+            NoraRequest.Entry.dispatch(update = { CompletableDeferred<Unit>().await() }, ping = { pings++ })
+        }
+        request.cancelAndJoin()
+        assertTrue(request.isCancelled)
+        assertEquals(0, pings)
+    }
+
+    @Test fun replacementPreservesGroupAndAggregateHistoryOnceAcrossTransports() {
+        val history = NoraRouteHealthHistory.empty()
+        for (group in listOf("plan", "")) {
+            history.recordBatch(group, "wifi", mapOf("old" to 10L), 1000)
+            history.recordBatch(group, "cellular", mapOf("old" to 100L), 2000)
+        }
+        val mapping = mapOf("plan" to mapOf("old" to "new"))
+        val before = history.quality("plan", "wifi", "old", 3000)
+        assertTrue(history.rekey(mapping))
+        assertFalse(history.rekey(mapping))
+        assertNull(history.quality("plan", "wifi", "old", 3000))
+        assertEquals(before, history.quality("plan", "wifi", "new", 3000))
+        assertEquals(before, history.quality("", "wifi", "new", 3000))
+        assertNotNull(history.quality("", "all", "new", 3000))
+        assertNotNull(history.quality("plan", "cellular", "new", 3000))
+        assertNull(history.quality("unrelated", "wifi", "new", 3000))
     }
 }

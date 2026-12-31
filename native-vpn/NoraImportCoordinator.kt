@@ -71,7 +71,7 @@ internal object NoraImportCoordinator {
                 }
             }
             is NoraImportPayload.Subscriptions -> {
-                activity.lifecycleScope.launch {
+                val admitted = NoraVisits.manual(activity.lifecycleScope) {
                     val report = withContext(Dispatchers.IO) {
                         var created = 0
                         var updated = 0
@@ -121,6 +121,7 @@ internal object NoraImportCoordinator {
                             else ""
                     )
                 }
+                if (!admitted) message("پس از پایان سنجش یا به‌روزرسانی دوباره تلاش کنید")
             }
         }
     }

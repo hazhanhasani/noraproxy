@@ -17,7 +17,8 @@ internal data class NoraNode(
     val displayName: String = "",
     val protocol: String = "",
     val launchable: Boolean = true,
-    val subscriptionId: String = ""
+    val subscriptionId: String = "",
+    val endpoint: NoraEndpoint? = null
 )
 
 internal enum class NoraQualityFilter(val label: String) {
@@ -154,10 +155,13 @@ internal object NoraRouteSelector {
         }
     }.distinctBy { it.country.code to it.key }.sortedByDescending { it.key.length }
 
-    /**
-     * Flags are most reliable. In ambiguous cases we do not guess country/IP:
-     * an unrecognized location is preserved as its own entry, not "Other".
-     */
+    fun country(code: String?): NoraCountry? = countries[code]
+
+    /** Profile labels are searchable, but cannot supply location evidence. */
+    fun endpointCountry(endpoint: NoraEndpoint?, guid: String): NoraCountry =
+        country(endpoint?.country) ?: NoraCountry("UNKNOWN:$guid", "کشور نامشخص", "🌐")
+
+    /** For typed search aliases and flags only. */
     internal fun identify(label: String, unknownKey: String = ""): NoraCountry {
         var index = 0
         while (index < label.length) {
@@ -231,7 +235,8 @@ internal object NoraRouteSelector {
             val launchable = profile.configType.isComplexType() ||
                 Utils.isValidUrl(profile.server) || Utils.isPureIpAddress(profile.server.orEmpty())
             if (launchableOnly && !launchable) return@mapNotNull null
-            val country = identify(profile.remarks, guid)
+            val endpoint = NoraMeasurements.read(guid, profile)
+            val country = endpointCountry(endpoint, guid)
             NoraNode(
                 guid, country.code, country.name, country.flag,
                 MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L,
@@ -239,7 +244,8 @@ internal object NoraRouteSelector {
                     .trim().takeUnless { "://" in it }.orEmpty(),
                 protocol = profile.configType.name,
                 launchable = launchable,
-                subscriptionId = profile.subscriptionId
+                subscriptionId = profile.subscriptionId,
+                endpoint = endpoint
             )
         }
 

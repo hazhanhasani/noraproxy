@@ -8,6 +8,7 @@ import subprocess
 
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
+    from .nora_visit_overlay import apply_visit_overlay
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
     from .nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -15,6 +16,7 @@ if __package__:
     from .nora_advanced_overlay import apply_advanced_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
+    from nora_visit_overlay import apply_visit_overlay
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
     from nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -101,6 +103,8 @@ def preserve_nora_ping_results(view_model):
             "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
             "    internal val noraProbe = NoraActiveProbe(viewModelScope, onAbandoned = {\n"
             "        if (testRequests.bulk == null) resetTestStatus()\n"
+            "    }, stopRequest = { requestId ->\n"
+            "        MessageHelper.sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)\n"
             "    })\n"
             "    private var noraGlobalPingRequestId: String? = null\n"
             "    private val _noraGlobalPingTimedOut = MutableStateFlow(false)\n"
@@ -326,7 +330,7 @@ def prepare():
             """                ?: return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unsupported")
             // Validate every share row before upstream can replace the existing list.
             // Verify unfiltered rows; an intentional user filter is not corruption.
-            val shareText = Utils.decode(compatible)?.takeIf { "://" in it } ?: compatible
+            val shareText = Utils.decode(compatible).takeIf { "://" in it } ?: compatible
             val rows = shareText.lineSequence().filter { it.isNotBlank() }.distinct().toList()
             val first = shareText.trimStart()
             if (!first.startsWith("{") && !first.startsWith("[") && rows.any { "://" in it }) {
@@ -402,6 +406,11 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSubscriptionImport.kt"),
         ("native-vpn/NoraImportCoordinator.kt",
          "java/com/v2ray/ang/ui/main/NoraImportCoordinator.kt"),
+        ("native-vpn/NoraGeoIp.kt", "java/com/v2ray/ang/ui/main/NoraGeoIp.kt"),
+        ("native-vpn/NoraHttp.kt", "java/com/v2ray/ang/ui/main/NoraHttp.kt"),
+        ("native-vpn/NoraEndpoint.kt", "java/com/v2ray/ang/ui/main/NoraEndpoint.kt"),
+        ("native-vpn/NoraVisits.kt", "java/com/v2ray/ang/ui/main/NoraVisits.kt"),
+        ("native-vpn/NoraSubscriptionUpdater.kt", "java/com/v2ray/ang/handler/SubscriptionUpdater.kt"),
         ("native-vpn/NoraForegroundRefresh.kt",
          "java/com/v2ray/ang/ui/main/NoraForegroundRefresh.kt"),
         ("native-vpn/NoraSmartEngine.kt",
@@ -460,7 +469,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -521,8 +530,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 767', 'versionCode = 258')
-    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.3.8"')
+    replace(gradle, 'versionCode = 767', 'versionCode = 259')
+    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.3.9"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -557,6 +566,10 @@ dependencies {
     found_app_names = 0
     for strings in sorted((SRC / "res").glob("values*/strings.xml")):
         current = strings.read_text(encoding="utf-8")
+        # The pinned 2.4.7 Pashto catalog lacks the route enable action.
+        if strings.parent.name == "values-ps" and 'name="routing_settings_enable_rule"' not in current:
+            current = current.replace("</resources>",
+                '    <string name="routing_settings_enable_rule">قاعده فعالول</string>\n</resources>')
         old_name = '<string name="app_name" translatable="false">v2rayNG</string>'
         if old_name in current:
             current = current.replace(old_name,
@@ -1002,8 +1015,23 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
+    # Use the existing Mockito artifact as a startup agent on Java 21. Dynamic
+    # self-attachment is unavailable in some CI sandboxes.
+    with gradle.open("a", encoding="utf-8") as build:
+        build.write("""
+val noraMockitoAgent by configurations.creating
+dependencies {
+    noraMockitoAgent(libs.mockito.core) { isTransitive = false }
+}
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(org.gradle.process.CommandLineArgumentProvider {
+        listOf("-javaagent:${noraMockitoAgent.singleFile.absolutePath}")
+    })
+}
+""")
+    apply_visit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.3.8 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
+    print("Prepared NoraProxy v0.3.9 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

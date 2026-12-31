@@ -2,7 +2,6 @@ package com.v2ray.ang.ui.main
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.SystemClock
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.SubscriptionUpdateResult
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -10,6 +9,8 @@ import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,28 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/**
- * Guard repeated foreground callbacks (including ad and permission activities).
- * Elapsed realtime is monotonic; in-flight calls never overlap.
- */
-internal class NoraForegroundRefreshGate(private val intervalMs: Long = 30_000L) {
-    private var inFlight = false
-    private var lastStart: Long? = null
-
-    @Synchronized
-    fun tryStart(nowMs: Long): Boolean {
-        if (inFlight) return false
-        val previous = lastStart
-        if (previous != null && nowMs >= previous && nowMs - previous < intervalMs) return false
-        inFlight = true
-        lastStart = nowMs
-        return true
-    }
-
-    @Synchronized
-    fun finish() { inFlight = false }
-}
 
 internal enum class NoraGroupRefreshPhase { Idle, Refreshing, Succeeded, Failed }
 internal enum class NoraGroupRefreshSource { Foreground, Manual }
@@ -78,7 +57,6 @@ internal class NoraSubscriptionMutationGate {
 /** Sync enabled URL-backed groups on cold launch and on return to the foreground. */
 internal object NoraForegroundSubscriptions {
     private const val REFRESH_HISTORY = "nora_subscription_refresh_history"
-    private val gate = NoraForegroundRefreshGate()
     private val refreshes = Mutex()
     private val profileMutations = NoraSubscriptionMutationGate()
 
@@ -144,6 +122,7 @@ internal object NoraForegroundSubscriptions {
             }.toMap()
             val changes = exactRouteReplacements(before, after)
             NoraRoutePreferences.rekey(routes, id, changes)
+            NoraMeasurements.rekey(before.keys - after.keys, changes)
             _routeReplacements.update { all -> all + (id to changes) }
             after.forEach { (guid, key) ->
                 val previousDelay = oldDelays[key] ?: return@forEach
@@ -176,7 +155,7 @@ internal object NoraForegroundSubscriptions {
     }
 
     private fun tryRefresh(id: String, source: NoraGroupRefreshSource, preferences: SharedPreferences,
-                           routes: SharedPreferences): Boolean {
+                           routes: SharedPreferences): SubscriptionUpdateResult {
         val before = _groupStatuses.value[id] ?: NoraGroupRefreshStatus()
         val running = before.started(source)
         val current = try {
@@ -186,9 +165,9 @@ internal object NoraForegroundSubscriptions {
         } catch (_: Exception) {
             val failed = running.finished(false, System.currentTimeMillis())
             _groupStatuses.update { it + (id to failed) }
-            return true
-        } ?: return false
-        if (!current.enabled || current.url.isBlank()) return false
+            return SubscriptionUpdateResult(failureCount = 1)
+        } ?: return SubscriptionUpdateResult(skipCount = 1)
+        if (!current.enabled || current.url.isBlank()) return SubscriptionUpdateResult(skipCount = 1)
         _groupStatuses.update { it + (id to running) }
         val result = try {
             updateKeepingMeasuredDelays(SubscriptionCache(id, current), routes)
@@ -204,63 +183,52 @@ internal object NoraForegroundSubscriptions {
         if (succeeded) finished.lastSuccessAtMillis?.let { stamp ->
             runCatching { preferences.edit().putLong(id, stamp).apply() }
         }
-        return true
+        return result
     }
 
-    /** True when a full refresh was attempted (including when there were no remote groups). */
-    suspend fun refresh(context: Context, onFinished: suspend () -> Unit): Boolean {
-        if (!refreshes.tryLock()) return false
-        if (!gate.tryStart(SystemClock.elapsedRealtime())) {
-            refreshes.unlock()
-            return false
-        }
+    /** Null denotes an overlapping request. Manual refresh never starts measurement. */
+    suspend fun refresh(
+        context: Context,
+        source: NoraGroupRefreshSource,
+        selected: Set<String>? = null
+    ): SubscriptionUpdateResult? {
+        if (!refreshes.tryLock()) return null
         _running.value = true
         try {
-            val attempted = withContext(Dispatchers.IO) {
+            return withContext(Dispatchers.IO) {
                 val preferences = history(context)
                 val routes = context.getSharedPreferences(NoraRoutePreferences.FILE, Context.MODE_PRIVATE)
+                val groups = MmkvManager.decodeSubscriptions()
+                val live = groups.map { it.guid }.toSet()
+                val obsolete = preferences.all.keys - live
+                if (obsolete.isNotEmpty()) preferences.edit().apply { obsolete.forEach { remove(it) } }.apply()
                 restoreRefreshHistory(preferences)
-                val ids = eligibleGroupIds(MmkvManager.decodeSubscriptions())
-                ids.forEach { id ->
-                    // Keep going if a group has been deleted, changed, or is no longer reachable.
-                    try {
-                        // Release between groups so edits do not wait for an entire multi-group refresh.
-                        mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Foreground, preferences, routes) }
+                _groupStatuses.update { it.filterKeys(live::contains) }
+                _routeReplacements.update { it.filterKeys(live::contains) }
+                var totals = SubscriptionUpdateResult()
+                val visit = NoraVisits.token()
+                for (id in eligibleGroupIds(groups)) {
+                    if (selected != null && id !in selected) continue
+                    currentCoroutineContext().ensureActive()
+                    totals += try {
+                        mutateProfiles {
+                            NoraVisits.checkToken(visit)
+                            tryRefresh(id, source, preferences, routes)
+                        }
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        // A storage error for one group must not block other groups.
+                        SubscriptionUpdateResult(failureCount = 1)
                     }
                 }
-                ids.isNotEmpty()
+                totals
             }
-            if (attempted) onFinished()
-            return true
         } finally {
             _running.value = false
-            gate.finish()
             refreshes.unlock()
         }
     }
 
-    /** Same refresh path as foreground; does not initiate a global ping. */
-    suspend fun refreshGroup(context: Context, id: String, onFinished: suspend () -> Unit): Boolean {
-        if (id.isBlank() || !refreshes.tryLock()) return false
-        _running.value = true
-        try {
-            val attempted = withContext(Dispatchers.IO) {
-                val preferences = history(context)
-                val routes = context.getSharedPreferences(NoraRoutePreferences.FILE, Context.MODE_PRIVATE)
-                restoreRefreshHistory(preferences)
-                mutateProfiles { tryRefresh(id, NoraGroupRefreshSource.Manual, preferences, routes) }
-            }
-            if (attempted) onFinished()
-            return attempted
-        } finally {
-            _running.value = false
-            refreshes.unlock()
-        }
-    }
 }
 
 /** An explicitly pinned route can follow a storage re-key only if its replacement is unique and unchanged. */

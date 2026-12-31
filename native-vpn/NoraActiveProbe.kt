@@ -60,7 +60,8 @@ internal data class NoraProbeResult(
 internal data class NoraProbeState(
     val status: NoraProbeStatus = NoraProbeStatus.Idle,
     val latest: NoraProbeResult? = null,
-    val samples: List<NoraRouteSample> = emptyList()
+    val samples: List<NoraRouteSample> = emptyList(),
+    val exitCountry: String? = null
 ) {
     val measuring get() = status == NoraProbeStatus.Measuring
     val quality get() = NoraRouteQualityScorer.summarize(samples)
@@ -74,6 +75,7 @@ internal data class NoraProbeState(
 internal class NoraActiveProbe(
     private val scope: CoroutineScope,
     private val onAbandoned: () -> Unit,
+    private val stopRequest: (String) -> Unit = {},
     private val pause: suspend (Long) -> Unit = { delay(it) }
 ) {
     private data class Pending(val id: String, val route: NoraProbeRoute, val manual: Boolean)
@@ -86,7 +88,7 @@ internal class NoraActiveProbe(
         if (pending != null || id.isBlank() || route.guid.isBlank()) return false
         if (state.value.latest?.route != route) reset()
         pending = Pending(id, route, manual)
-        mutable.value = state.value.copy(status = NoraProbeStatus.Measuring)
+        mutable.value = state.value.copy(status = NoraProbeStatus.Measuring, exitCountry = null)
         watchdog = scope.launch {
             pause(20_000L)
             abandon(id, NoraProbeStatus.TimedOut)
@@ -115,6 +117,27 @@ internal class NoraActiveProbe(
         return true
     }
 
+    /** Xray sends the proxied IP response after the latency reply. Never count that second reply as a sample. */
+    fun acceptExit(id: String, route: NoraProbeRoute?, rawIp: String?, country: String?): Boolean {
+        val current = state.value
+        val latest = current.latest ?: return false
+        if (current.status != NoraProbeStatus.Completed || current.exitCountry != null ||
+            latest.requestId != id || latest.route != route || latest.latencyMs <= 0L) return false
+        val code = NoraGeoIp.iso(country) ?: return false
+        val text = rawIp?.trim()?.takeIf { it.length in 2..45 } ?: return false
+        // Reject non-literals before getByName, so no hostname can trigger DNS here.
+        if (':' in text) {
+            if (!text.matches(Regex("[a-fA-F0-9:.]+"))) return false
+        } else if (text.split('.').let { parts ->
+                parts.size != 4 || parts.any { it.length !in 1..3 || it.any { c -> c !in '0'..'9' } ||
+                    it.toInt() !in 0..255 }
+            }) return false
+        val ip = runCatching { java.net.InetAddress.getByName(text) }.getOrNull() ?: return false
+        if (!NoraGeoIp.isPublic(ip)) return false
+        mutable.value = current.copy(exitCountry = code)
+        return true
+    }
+
     fun cancel(id: String) = abandon(id, NoraProbeStatus.Incomplete)
 
     private fun abandon(id: String, status: NoraProbeStatus) {
@@ -122,14 +145,20 @@ internal class NoraActiveProbe(
         watchdog?.cancel()
         pending = null
         mutable.value = state.value.copy(status = status)
+        stopRequest(id)
         onAbandoned()
     }
 
     fun reset() {
         watchdog?.cancel()
         val wasMeasuring = pending != null
+        val last = state.value
+        val outstanding = pending?.id ?: last.latest?.takeIf {
+            last.status == NoraProbeStatus.Completed && last.exitCountry == null && it.latencyMs > 0
+        }?.requestId
         pending = null
         mutable.value = NoraProbeState()
+        outstanding?.let(stopRequest)
         if (wasMeasuring) onAbandoned()
     }
 }

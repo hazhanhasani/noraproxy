@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import android.content.Context
+import com.v2ray.ang.dto.entities.SubscriptionCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -62,7 +63,7 @@ internal enum class NoraListOrder(val label: String) {
         val entries = groups.entries.filter { it.value.isNotEmpty() }
         return when (this) {
             Smart -> groups
-            Ping -> NoraRouteSelector.rank(entries.flatMap { it.value }).groupBy { it.countryCode }
+            Ping -> NoraRouteSelector.rank(entries.flatMap { it.value }).groupBy { it.locationGroup }
             Name -> entries.sortedBy { it.value.first().countryName }.associate { it.toPair() }
             Count -> entries.sortedByDescending { it.value.size }.associate { it.toPair() }
         }
@@ -82,15 +83,45 @@ internal enum class NoraGroupFilter(val label: String) {
         })
 }
 
-internal enum class NoraMonitorRate(val title: String, val minutes: Long) {
-    Quick("۱ دقیقه", 1), Standard("۳ دقیقه", 3), Saver("۱۰ دقیقه", 10);
+internal enum class NoraGroupOrder(val label: String) {
+    Selected("انتخاب‌شده در ابتدا"), Name("نام گروه"), Count("بیشترین کانفیگ"),
+    Expiry("نزدیک‌ترین انقضا"), Updated("آخرین دریافت");
 
-    fun interval(transport: String, conserveMobile: Boolean): Long =
-        60_000L * if (conserveMobile && transport == "cellular") Saver.minutes else minutes
-
-    companion object {
-        fun restore(name: String?) = entries.firstOrNull { it.name == name } ?: Standard
+    fun comparator(
+        selected: String,
+        counts: Map<String, Int>,
+        usage: Map<String, NoraSubscriptionUsage>,
+        status: Map<String, NoraGroupRefreshStatus>,
+        title: (SubscriptionCache) -> String
+    ): Comparator<SubscriptionCache> {
+        val concrete = compareBy<SubscriptionCache> { it.guid.isEmpty() }
+        return when (this) {
+            Selected -> compareByDescending { it.guid == selected }
+            Name -> concrete.thenBy(title)
+            Count -> concrete.thenByDescending { counts[it.guid] ?: 0 }
+            Expiry -> concrete.thenBy { usage[it.guid]?.expiresAtSeconds?.takeIf { end -> end > 0 } ?: Long.MAX_VALUE }
+            Updated -> concrete.thenByDescending { status[it.guid]?.lastSuccessAtMillis ?: it.subscription.lastUpdated }
+        }
     }
+}
+
+internal enum class NoraEvidenceFilter(val label: String) {
+    All("همه"), Estimated("دارای برآورد IP"), Unknown("نامشخص");
+    fun matches(node: NoraNode) = when (this) {
+        All -> true
+        Estimated -> node.endpoint?.country != null
+        Unknown -> node.endpoint?.country == null
+    }
+}
+
+internal val NoraNode.locationGroup: String
+    get() = if (countryCode.startsWith("UNKNOWN:")) "UNKNOWN" else countryCode
+
+internal fun NoraNode.geoLabel() = when {
+    endpoint?.country != null -> if (endpoint.dnsMs == null) "برآورد GeoIP" else "برآورد DNS و GeoIP"
+    endpoint?.ambiguous == true -> "پاسخ‌های متفاوت DNS"
+    endpoint?.dnsMs == -1L -> "بدون پاسخ DNS"
+    else -> "موقعیت تأیید نشده"
 }
 
 @Composable
@@ -154,8 +185,8 @@ internal fun NoraServiceChecks(guid: String, enabled: Boolean) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(target.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton(enabled = enabled && checking == null, onClick = {
-                    checking = target
-                    scope.launch {
+                    NoraVisits.manual(scope) {
+                        checking = target
                         try {
                             results = results + (target to NoraServiceProbe.measure(context, guid, target))
                         } finally {

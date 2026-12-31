@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.dto.entities.SubscriptionCache
+import com.v2ray.ang.dto.entities.SubscriptionItem
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -24,11 +26,18 @@ class NoraConnectionToolsTest {
         assertTrue(NoraGroupFilter.Disabled.accepts(false, true, false, false))
     }
 
-    @Test fun monitoringHonorsBudgetAndRestoresSafely() {
-        assertEquals(180_000L, NoraMonitorRate.restore("unknown").interval("wifi", true))
-        assertEquals(600_000L, NoraMonitorRate.Quick.interval("cellular", true))
-        assertEquals(60_000L, NoraMonitorRate.Quick.interval("cellular", false))
-        assertEquals(60_000L, NoraMonitorRate.Quick.interval("wifi", true))
+    @Test fun groupSortKeepsAggregateSeparateAndMissingExpiryLast() {
+        val input = listOf("", "b", "c", "a").map { SubscriptionCache(it, SubscriptionItem(remarks = it)) }
+        val usage = mapOf("a" to NoraSubscriptionUsage(null, null, null, 0),
+            "b" to NoraSubscriptionUsage(null, null, null, 30))
+        fun ids(order: NoraGroupOrder) = input.sortedWith(order.comparator("c",
+            mapOf("" to 10, "a" to 4, "b" to 6), usage,
+            mapOf("a" to NoraGroupRefreshStatus(lastSuccessAtMillis = 600L))) { it.guid }).map { it.guid }
+        assertEquals("c", ids(NoraGroupOrder.Selected).first())
+        assertEquals(listOf("a", "b", "c", ""), ids(NoraGroupOrder.Name))
+        assertEquals(listOf("b", "a", "c", ""), ids(NoraGroupOrder.Count))
+        assertEquals("b", ids(NoraGroupOrder.Expiry).first())
+        assertEquals("a", ids(NoraGroupOrder.Updated).first())
     }
 
     @Test fun checksUseFixedHttpsDestinationsOnly() {
@@ -39,5 +48,13 @@ class NoraConnectionToolsTest {
             assertNull(uri.query)
             assertNotNull(uri.host)
         }
+    }
+
+    @Test fun pingOrderKeepsUnknownAlternativesTogetherWithoutCollapsingPins() {
+        val a = NoraNode("a", "UNKNOWN:a", "?", "", 100)
+        val b = a.copy(guid = "b", countryCode = "UNKNOWN:b", latencyMs = 7)
+        val grouped = NoraListOrder.Ping.arrange(listOf(a, b).groupBy { it.locationGroup })
+        assertEquals(listOf("UNKNOWN"), grouped.keys.toList())
+        assertEquals(listOf("UNKNOWN:b", "UNKNOWN:a"), grouped.getValue("UNKNOWN").map { it.countryCode })
     }
 }

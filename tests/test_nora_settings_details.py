@@ -16,9 +16,11 @@ class SettingsDetailsTest(unittest.TestCase):
         smart = self.details("Smart", "History")
         for panel in ("رفتار اتصال", "هدف انتخاب خودکار", "پایش شبکه", "بازیابی مسیر"):
             self.assertIn(f'NoraSettingsPanel("{panel}")', smart)
-        for key in ("smart_mode", "auto_recovery", "network_aware", "active_monitoring",
-                    "monitor_rate", "mobile_saver", "selection_goal", "failure_threshold", "cooldown_minutes"):
+        for key in ("smart_mode", "auto_recovery", "network_aware", "selection_goal", "failure_threshold", "cooldown_minutes"):
             self.assertIn(f'"{key}"', smart)
+        for key in ("active_monitoring", "monitor_rate", "mobile_saver"):
+            self.assertNotIn(f'"{key}"', smart)
+        self.assertIn("فقط یک بار هنگام ورود", smart)
         self.assertIn("enabled = smartMode && automaticRecovery", smart)
 
     def test_privacy_discloses_external_destination_and_preserves_opt_in(self):

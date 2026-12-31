@@ -349,9 +349,26 @@ def check_home_banner():
     print("Verified a single cached Home banner and its position for the installed channel.")
 
 
+def confirm_import():
+    # Existing profiles may still be in the single entry scan. Wait for an
+    # actionable control. Never retry a tap or log the shared profile.
+    from nora_catalog_ui import import_button
+    deadline = time.monotonic() + 75
+    while time.monotonic() < deadline:
+        bounds = import_button(screen_tree(), APP)
+        if bounds:
+            x, y, u, v = map(int, re.findall(r"\d+", bounds))
+            if x < u and y < v:
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                return
+        time.sleep(.4)
+    raise AssertionError("Import confirmation did not become actionable")
+
+
 def manual_route_check():
     """Two separate shares must append. Picking a specific route must survive a cold start."""
     import uuid
+    from nora_catalog_ui import subscription_controls
     adb("uninstall", APP)
     adb("shell", "wm", "size", "1080x2520")
     adb("shell", "wm", "density", "350")
@@ -368,9 +385,11 @@ def manual_route_check():
             "-a", "android.intent.action.SEND", "-t", "text/plain", "--es",
             "android.intent.extra.TEXT", shlex.quote(sample))
         find("افزودن اشتراک یا کانفیگ")
-        find("وارد کردن", tap=True)
+        confirm_import()
         find("Germany-")
     find("لوکیشن‌ها", tap=True)
+    # Both names are deliberately misleading. A loopback IP has no country.
+    find("کشور نامشخص")
     find("همهٔ سرورها", tap=True)
     find("Germany-Alpha")
     find("Germany-Beta", tap=True)
@@ -397,6 +416,7 @@ def manual_route_check():
     x, y, u, v = map(int, re.findall(r"\d+", tab))
     adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
     find("۲ کانفیگ")
+    subscription_controls(find)
     find("اشتراک آنلاین", tap=True)
     find("گروهی با این شرایط پیدا نشد")
     find("android.widget.EditText", tap=True)
@@ -467,6 +487,9 @@ def run():
         adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
         time.sleep(.8)
         find(title)
+        if tab == "لوکیشن‌ها":
+            from nora_catalog_ui import location_controls
+            location_controls(find)
         capture("0" + str(idx) + "-" + ["locations", "subscription", "settings"][idx - 3])
     find("نورا را تنظیم کن")
     reveal_setting("اتصال و DNS")
