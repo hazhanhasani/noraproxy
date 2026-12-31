@@ -75,7 +75,7 @@ class NoraHttpTest {
             server.accept().use { peer ->
                 peer.soTimeout = 5_000
                 val reader = peer.getInputStream().bufferedReader()
-                while (!reader.readLine().isNullOrEmpty()) Unit
+                while (!reader.readLine().isNullOrEmpty()) { /* drain request headers */ }
                 job.cancelAndJoin()
                 assertTrue(call.isCanceled())
                 assertEquals(-1, reader.read())
@@ -105,7 +105,7 @@ class NoraHttpTest {
                         peer.soTimeout = 5_000
                         val reader = peer.getInputStream().bufferedReader()
                         assertTrue(reader.readLine().startsWith("GET $path "))
-                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        while (!reader.readLine().isNullOrEmpty()) { /* drain request headers */ }
                         if (path == "/start") {
                             peer.getOutputStream().write(
                                 "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n".toByteArray())

@@ -47,6 +47,14 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('onAction(MainAction.ImportBatchConfig(payload))', gallery)
 
     @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_route_enable_action_is_present_once_in_pashto(self):
+        from xml.etree import ElementTree
+        res = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main/res'
+        catalog = ElementTree.parse(res / 'values-ps/strings.xml')
+        entries = catalog.findall("./string[@name='routing_settings_enable_rule']")
+        self.assertEqual([entry.text for entry in entries], ['قاعده فعالول'])
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
     def test_prepared_sources_preserve_new_upstream_fixes_and_nora_paths(self):
         import subprocess
         checkout = Path(os.environ['NORA_PREPARED_UPSTREAM'])

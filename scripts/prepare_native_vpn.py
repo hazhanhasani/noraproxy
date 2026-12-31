@@ -566,6 +566,10 @@ dependencies {
     found_app_names = 0
     for strings in sorted((SRC / "res").glob("values*/strings.xml")):
         current = strings.read_text(encoding="utf-8")
+        # The pinned 2.4.7 Pashto catalog lacks the route enable action.
+        if strings.parent.name == "values-ps" and 'name="routing_settings_enable_rule"' not in current:
+            current = current.replace("</resources>",
+                '    <string name="routing_settings_enable_rule">قاعده فعالول</string>\n</resources>')
         old_name = '<string name="app_name" translatable="false">v2rayNG</string>'
         if old_name in current:
             current = current.replace(old_name,
