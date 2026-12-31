@@ -55,6 +55,23 @@ class Upstream247Test(unittest.TestCase):
         for path in ('core/CoreConfigManager.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
+            if path == 'core/CoreServiceManager.kt':
+                # Only allow cancellation of the matching foreground probe in the daemon.
+                # Compare the rest of the service byte-for-byte, including VPN start/stop.
+                original = original.replace(b'    private val connectionTestScope =',
+                    b'    private var activeProbeId: String? = null\n    private val connectionTestScope =', 1)
+                original = original.replace(b'        connectionTestScope.launch {',
+                    b'        activeProbeId = requestId\n        connectionTestScope.launch {', 1)
+                original = original.replace(b'            if (time >= 0) {',
+                    b'            ensureActive()\n            if (time > 0 && isRunning()) {', 1)
+                original = original.replace(b'                AppConfig.MSG_MEASURE_DELAY -> {', b'''                AppConfig.MSG_MEASURE_DELAY_CANCEL -> {
+                    if (activeProbeId != null && activeProbeId == intent.getStringExtra("content")) {
+                        activeProbeId = null
+                        connectionTestScope.coroutineContext.cancelChildren()
+                    }
+                }
+
+                AppConfig.MSG_MEASURE_DELAY -> {''', 1)
             self.assertEqual(actual, original, path)
         core = (base / 'core/CoreConfigManager.kt').read_text()
         self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
@@ -95,10 +112,19 @@ class Upstream247Test(unittest.TestCase):
         http = (base / 'util/HttpUtil.kt').read_text()
         self.assertLess(http.index('NoraVisits.register(visit, call)'), http.index('call.execute()'))
         self.assertIn('NoraVisits.unregister(call)', http)
+        self.assertIn('NoraHttp.readBounded(response.body)', http)
+        manager = (base / 'handler/AngConfigManager.kt').read_text()
+        self.assertIn('NoraHttp.subscription(request)', manager)
+        self.assertEqual(1, manager.count('HttpUtil.getUrlContentWithUserAgent('))
+        self.assertIn('NoraHttp.exitBody(call)', (base / 'handler/SpeedtestManager.kt').read_text())
+        core = (base / 'core/CoreServiceManager.kt').read_text()
+        self.assertIn('activeProbeId == intent.getStringExtra("content")', core)
+        self.assertIn('if (time > 0 && isRunning())', core)
         worker = (base / 'service/RealPingWorkerService.kt').read_text()
         self.assertIn('val endpoint = survey.measure(profile)', worker)
         self.assertIn('RealPingEvent.Result(guid, result, endpoint)', worker)
         self.assertIn('job.invokeOnCompletion { close() }', worker)
         vm = (base / 'vm/MainViewModel.kt').read_text()
+        self.assertIn('sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)', vm)
         self.assertIn('if (!cancelled) com.v2ray.ang.ui.main.NoraMeasurements.commit', vm)
         self.assertIn('noraProbe.acceptExit(event.requestId, route', vm)

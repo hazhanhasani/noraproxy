@@ -75,6 +75,7 @@ internal data class NoraProbeState(
 internal class NoraActiveProbe(
     private val scope: CoroutineScope,
     private val onAbandoned: () -> Unit,
+    private val stopRequest: (String) -> Unit = {},
     private val pause: suspend (Long) -> Unit = { delay(it) }
 ) {
     private data class Pending(val id: String, val route: NoraProbeRoute, val manual: Boolean)
@@ -144,14 +145,20 @@ internal class NoraActiveProbe(
         watchdog?.cancel()
         pending = null
         mutable.value = state.value.copy(status = status)
+        stopRequest(id)
         onAbandoned()
     }
 
     fun reset() {
         watchdog?.cancel()
         val wasMeasuring = pending != null
+        val last = state.value
+        val outstanding = pending?.id ?: last.latest?.takeIf {
+            last.status == NoraProbeStatus.Completed && last.exitCountry == null && it.latencyMs > 0
+        }?.requestId
         pending = null
         mutable.value = NoraProbeState()
+        outstanding?.let(stopRequest)
         if (wasMeasuring) onAbandoned()
     }
 }

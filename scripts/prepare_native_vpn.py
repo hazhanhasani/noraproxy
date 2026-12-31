@@ -103,6 +103,8 @@ def preserve_nora_ping_results(view_model):
             "    internal val noraCompletedProbe = _noraCompletedProbe.asStateFlow()\n"
             "    internal val noraProbe = NoraActiveProbe(viewModelScope, onAbandoned = {\n"
             "        if (testRequests.bulk == null) resetTestStatus()\n"
+            "    }, stopRequest = { requestId ->\n"
+            "        MessageHelper.sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)\n"
             "    })\n"
             "    private var noraGlobalPingRequestId: String? = null\n"
             "    private val _noraGlobalPingTimedOut = MutableStateFlow(false)\n"
@@ -328,7 +330,7 @@ def prepare():
             """                ?: return SubscriptionUpdateResult(failureCount = 1, refreshFailure = "unsupported")
             // Validate every share row before upstream can replace the existing list.
             // Verify unfiltered rows; an intentional user filter is not corruption.
-            val shareText = Utils.decode(compatible)?.takeIf { "://" in it } ?: compatible
+            val shareText = Utils.decode(compatible).takeIf { "://" in it } ?: compatible
             val rows = shareText.lineSequence().filter { it.isNotBlank() }.distinct().toList()
             val first = shareText.trimStart()
             if (!first.startsWith("{") && !first.startsWith("[") && rows.any { "://" in it }) {
@@ -405,6 +407,7 @@ def prepare():
         ("native-vpn/NoraImportCoordinator.kt",
          "java/com/v2ray/ang/ui/main/NoraImportCoordinator.kt"),
         ("native-vpn/NoraGeoIp.kt", "java/com/v2ray/ang/ui/main/NoraGeoIp.kt"),
+        ("native-vpn/NoraHttp.kt", "java/com/v2ray/ang/ui/main/NoraHttp.kt"),
         ("native-vpn/NoraEndpoint.kt", "java/com/v2ray/ang/ui/main/NoraEndpoint.kt"),
         ("native-vpn/NoraVisits.kt", "java/com/v2ray/ang/ui/main/NoraVisits.kt"),
         ("native-vpn/NoraSubscriptionUpdater.kt", "java/com/v2ray/ang/handler/SubscriptionUpdater.kt"),
@@ -466,7 +469,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)

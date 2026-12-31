@@ -71,20 +71,22 @@ def _foreground_http(root, replace):
     """Cancel actual sockets on stop, including redirects and the proxy-to-direct fallback."""
     manager = root / "handler/AngConfigManager.kt"
     visit = "com.v2ray.ang.ui.main.NoraVisits"
-    replace(manager, "            var configText = try {\n                val httpPort = SettingsManager.getHttpPort()",
-            f"""            val visit = {visit}.token()
-            val httpPort = SettingsManager.getHttpPort()
-            var configText = try {{""")
-    replace(manager, "            if (configText.isEmpty()) {\n                configText = try {",
-            f"""            {visit}.checkToken(visit)
-            if (configText.isEmpty() && httpPort != 0) {{
-                configText = try {{""")
-    for spaces in (20, 24):
-        indent = " " * spaces
-        old = "\n" + indent + "captureUsageInfo\n"
-        replace(manager, old, "\n" + indent + "captureUsageInfo, visit\n")
-    for anchor in ('            if (configText.isEmpty()) {',
-                   '            val compatible = com.v2ray.ang.ui.main.NoraProfileFormats.subscriptionBody',
+    _span(manager, "            var configText = try {\n                val httpPort = SettingsManager.getHttpPort()",
+          "            if (configText.isEmpty()) {\n                return SubscriptionUpdateResult",
+          f"""            val visit = {visit}.token()
+            val request = UrlContentRequest(
+                url = url, userAgent = userAgent, requestHeaders = requestHeaders, timeout = 15000,
+                httpPort = SettingsManager.getHttpPort(), proxyUsername = proxyUsername, proxyPassword = proxyPassword
+            )
+            val configText = try {{
+                com.v2ray.ang.ui.main.NoraHttp.subscription(request) {{ attempt, received ->
+                    {visit}.checkToken(visit)
+                    HttpUtil.getUrlContentWithUserAgent(attempt, captureUsageInfo, visit, received)
+                }}
+            }} catch (_: java.io.IOException) {{ "" }}
+            {visit}.checkToken(visit)
+""")
+    for anchor in ('            val compatible = com.v2ray.ang.ui.main.NoraProfileFormats.subscriptionBody',
                    '            val count = parseConfigViaSub(compatible, it.guid, false)'):
         replace(manager, anchor, f"            {visit}.checkToken(visit)\n" + anchor)
     replace(manager, '        } catch (_: Exception) {\n            LogUtil.e(AppConfig.TAG, "Subscription refresh failed")',
@@ -94,14 +96,18 @@ def _foreground_http(root, replace):
             LogUtil.e(AppConfig.TAG, "Subscription refresh failed")''')
     http = root / "util/HttpUtil.kt"
     replace(http, "        onResponseHeaders: ((Headers) -> Unit)? = null",
-            "        onResponseHeaders: ((Headers) -> Unit)? = null,\n        visit: Long? = null")
+            "        onResponseHeaders: ((Headers) -> Unit)? = null,\n"
+            "        visit: Long? = null,\n        received: () -> Unit = {}")
     replace(http, '                    LogUtil.d(AppConfig.TAG, "Adding custom header: $key")\n', '')
     old = "            client.newCall(requestBuilder.build()).execute().use { response ->\n                when {"
     replace(http, old, f"""            val call = client.newCall(requestBuilder.build())
             if (visit != null) {visit}.register(visit, call)
             try {{
                 call.execute().use {{ response ->
+                received()
                 when {{""")
+    replace(http, '                        return response.body?.string() ?: ""',
+            '                        return com.v2ray.ang.ui.main.NoraHttp.readBounded(response.body)')
     replace(http, '            }\n        }\n        throw IOException("Too many redirects")',
             f'''                }}
             }} finally {{
@@ -109,6 +115,45 @@ def _foreground_http(root, replace):
             }}
         }}
         throw IOException("Too many redirects")''')
+    _active_probe_http(root, http, replace)
+
+
+def _active_probe_http(root, http, replace):
+    """Cancel only the daemon probe belonging to the departing visit, never its VPN session."""
+    replace(http, "    fun getUrlContent(request: UrlContentRequest): String? {",
+            "    internal fun newUrlCall(request: UrlContentRequest): okhttp3.Call? {")
+    replace(http, "        try {\n            client.newCall(requestBuilder.build()).execute().use { response ->",
+            """        return client.newCall(requestBuilder.build())
+    }
+
+    fun getUrlContent(request: UrlContentRequest): String? {
+        try {
+            newUrlCall(request)?.execute()?.use { response ->""")
+    replace(http, "                return response.body?.string()", "                return response.body.string()")
+    speed = root / "handler/SpeedtestManager.kt"
+    replace(speed, "    fun getRemoteIPInfo()", "    suspend fun getRemoteIPInfo()")
+    replace(speed, "val content = HttpUtil.getUrlContent(", "val call = HttpUtil.newUrlCall(")
+    replace(speed, "        val ipInfo = JsonUtil.fromJsonSafe(content,",
+            """        val content = com.v2ray.ang.ui.main.NoraHttp.exitBody(call) ?: return null
+        val ipInfo = JsonUtil.fromJsonSafe(content,""")
+    core = root / "core/CoreServiceManager.kt"
+    replace(core, "    private val connectionTestScope =",
+            "    private var activeProbeId: String? = null\n    private val connectionTestScope =")
+    replace(core, "        connectionTestScope.launch {",
+            "        activeProbeId = requestId\n        connectionTestScope.launch {")
+    replace(core, "            if (time >= 0) {\n                val endpoint = SpeedtestManager.getRemoteIPInfo()",
+            """            ensureActive()
+            if (time > 0 && isRunning()) {
+                val endpoint = SpeedtestManager.getRemoteIPInfo()""")
+    replace(core, "                AppConfig.MSG_MEASURE_DELAY -> {",
+            """                AppConfig.MSG_MEASURE_DELAY_CANCEL -> {
+                    if (activeProbeId != null && activeProbeId == intent.getStringExtra("content")) {
+                        activeProbeId = null
+                        connectionTestScope.coroutineContext.cancelChildren()
+                    }
+                }
+
+                AppConfig.MSG_MEASURE_DELAY -> {""")
 
 
 def _advanced_subscriptions(root, replace):

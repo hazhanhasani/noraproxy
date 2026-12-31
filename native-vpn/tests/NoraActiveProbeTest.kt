@@ -13,12 +13,28 @@ class NoraActiveProbeTest {
     private val ticks = Channel<Unit>(Channel.UNLIMITED)
     private val route = NoraProbeRoute("A", "G")
     private var abandoned = 0
-    private val probe = NoraActiveProbe(scope, { abandoned++ }) {
+    private val cancelled = mutableListOf<String>()
+    private val probe = NoraActiveProbe(scope, { abandoned++ }, { cancelled.add(it) }) {
         assertEquals(20_000L, it)
         ticks.receive()
     }
 
     @AfterEach fun cleanup() { scope.cancel() }
+
+    @Test fun resetAlsoCancelsAnOutstandingExitLookupAfterLatencyArrived() {
+        probe.begin("first", route, true)
+        probe.complete("first", route, 20, 1)
+        probe.reset()
+        probe.reset()
+        probe.begin("second", route, true)
+        probe.cancel("first")
+        probe.reset()
+        probe.begin("finished", route, true)
+        probe.complete("finished", route, 22, 2)
+        probe.acceptExit("finished", route, "8.8.8.8", "US")
+        probe.reset()
+        assertEquals(listOf("first", "second"), cancelled)
+    }
 
     @Test fun onlyAnIdleCurrentBatchTimesOutAndAllowsRetry() {
         var now = 0L

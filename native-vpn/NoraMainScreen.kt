@@ -2828,7 +2828,15 @@ private fun NoraSubscriptionImportDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onImport, enabled = !busy && text.isNotBlank() && error == null) { Text("وارد کردن") } },
+        confirmButton = {
+            Button(onClick = onImport, enabled = !busy && text.isNotBlank() && error == null) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (busy) "در حال آماده‌سازی…" else "وارد کردن")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("بستن") } }
     )
 }

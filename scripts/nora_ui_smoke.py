@@ -349,6 +349,22 @@ def check_home_banner():
     print("Verified a single cached Home banner and its position for the installed channel.")
 
 
+def confirm_import():
+    # Existing profiles may still be in the single entry scan. Wait for an
+    # actionable control. Never retry a tap or log the shared profile.
+    from nora_catalog_ui import import_button
+    deadline = time.monotonic() + 75
+    while time.monotonic() < deadline:
+        bounds = import_button(screen_tree(), APP)
+        if bounds:
+            x, y, u, v = map(int, re.findall(r"\d+", bounds))
+            if x < u and y < v:
+                adb("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+                return
+        time.sleep(.4)
+    raise AssertionError("Import confirmation did not become actionable")
+
+
 def manual_route_check():
     """Two separate shares must append. Picking a specific route must survive a cold start."""
     import uuid
@@ -369,7 +385,7 @@ def manual_route_check():
             "-a", "android.intent.action.SEND", "-t", "text/plain", "--es",
             "android.intent.extra.TEXT", shlex.quote(sample))
         find("افزودن اشتراک یا کانفیگ")
-        find("وارد کردن", tap=True)
+        confirm_import()
         find("Germany-")
     find("لوکیشن‌ها", tap=True)
     # Both names are deliberately misleading. A loopback IP has no country.

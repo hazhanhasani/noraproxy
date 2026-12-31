@@ -1,6 +1,24 @@
 """Offline catalog checks shared by the disposable emulator tests."""
 
 
+def import_button(tree, package):
+    """Compose can expose the text under a separate, disabled button node."""
+    def visit(node, button=None):
+        if node.get("enabled") == "false" or node.get("class") == "android.widget.EditText":
+            return None
+        if node.get("package") == package:
+            if node.get("clickable") == "true":
+                button = node.get("bounds")
+            if button and "وارد کردن" in (node.get("text"), node.get("content-desc")):
+                return button
+        for child in node:
+            bounds = visit(child, button)
+            if bounds:
+                return bounds
+        return None
+    return visit(tree)
+
+
 def location_controls(find):
     """Changing sort or source is local and reset must collapse the filter panel."""
     find("فیلتر پینگ و مرتب‌سازی", tap=True)
