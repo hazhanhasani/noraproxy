@@ -23,6 +23,10 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     public static readonly DependencyProperty SeaProperty = DependencyProperty.Register(
         nameof(Sea), typeof(Color), typeof(NoraOrbitGlyph),
         new FrameworkPropertyMetadata(Color.FromRgb(16,69,141), FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty NightLightingProperty = DependencyProperty.Register(
+        nameof(NightLighting), typeof(bool), typeof(NoraOrbitGlyph),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool NightLighting { get => (bool)GetValue(NightLightingProperty); set => SetValue(NightLightingProperty,value); }
     public Color Sea { get => (Color)GetValue(SeaProperty); set => SetValue(SeaProperty,value); }
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public Color Accent { get => (Color)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
@@ -165,6 +169,7 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         else
             dc.DrawEllipse(new RadialGradientBrush(Sea,Color.FromRgb(11,32,77)),null,Origin,49,49);
         dc.DrawEllipse(Tint(Sea,.04),null,Origin,49,49);
+        if (NightLighting) dc.DrawEllipse(Tint(Color.FromRgb(7,21,46), .18),null,Origin,49,49);
         dc.DrawEllipse(null, new Pen(Tint(Accent, .28), .55), Origin, 49, 49);
         dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .80), FrontOrbit);
         DrawComet(dc, head, true);

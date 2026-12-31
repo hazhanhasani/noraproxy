@@ -77,6 +77,7 @@ public partial class MainWindow
         var theme = CurrentThemePresentation();
         ApplyAtmosphere(theme?.Artwork);
         HomeThemeArtwork.RenderTheme(theme?.Artwork);
+        HomeOrbit.NightLighting = theme?.Artwork.Scene.Daypart is Core.DynamicDaypart.Evening or Core.DynamicDaypart.Midnight;
         HomeOrbit.Sea = theme?.Artwork.Scene.Occasion == Core.DynamicOccasion.Yalda
             ? Color.FromRgb(137,37,72) : Mix(Color.FromRgb(16,69,141),theme?.Tint ?? Color.FromRgb(16,69,141),.4);
         if (!warning && !active && !busy && theme is { } ambience) sky = ambience.Tint;

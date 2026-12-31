@@ -116,6 +116,16 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertIn('DrawComet(dc, head, false)',windows)
         self.assertIn('DrawComet(dc, head, true)',windows)
 
+    def test_static_globe_preserves_daypart_lighting_on_both_clients(self):
+        # A fixed atlas must visibly respond to daypart even when decorative
+        # motion is disabled and the same remote holiday backdrop is retained.
+        android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
+        windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
+        home=(ROOT/'desktop/windows/NoraProxy.Windows/HomeMotion.cs').read_text()
+        self.assertIn('if (palette.isNight) drawCircle(Color(0xFF07152E).copy(alpha = .18f)', android)
+        self.assertIn('if (NightLighting) dc.DrawEllipse(Tint(Color.FromRgb(7,21,46), .18)', windows)
+        self.assertIn('HomeOrbit.NightLighting = theme?.Artwork.Scene.Daypart is', home)
+
     def test_rotation_budget_and_lifecycle_contract(self):
         android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
         self.assertIn('rotationEnabled = animate && onScreen',android)

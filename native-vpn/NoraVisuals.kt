@@ -241,6 +241,9 @@ internal fun NoraOrbit(
                 }
             } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
             drawCircle(palette.globe.copy(alpha = .04f), radius, center)
+            // Night adapts the illuminated sphere even with a fixed holiday image
+            // and system animations disabled. The sea and coastline remain legible.
+            if (palette.isNight) drawCircle(Color(0xFF07152E).copy(alpha = .18f), radius, center)
             drawCircle(accent.copy(alpha = .28f), radius, center, style = Stroke(.55f * unit))
             drawPath(frontOrbit, accent.copy(alpha = .38f), style = Stroke(.80f*unit))
             drawComet(true)
