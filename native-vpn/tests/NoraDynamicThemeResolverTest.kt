@@ -45,4 +45,25 @@ class NoraDynamicThemeResolverTest {
         assertEquals(NoraThemeOccasion.NONE, resolve(month = 3, persianMonth = 1, persianDay = 4).occasion)
         assertEquals(NoraThemeOccasion.GREGORIAN_NEW_YEAR, resolve(month = 1, day = 1).occasion)
     }
+    @Test fun gregorianCelebrationStartsOnNewYearsEveAtLocalSixPm() {
+        assertEquals(NoraThemeOccasion.NONE, resolve(month = 12, day = 31, hour = 17, minute = 59).occasion)
+        assertEquals(NoraThemeOccasion.GREGORIAN_NEW_YEAR, resolve(month = 12, day = 31, hour = 18).occasion)
+        assertEquals(NoraThemeOccasion.GREGORIAN_NEW_YEAR, resolve(month = 1, day = 1, hour = 23, minute = 59).occasion)
+        assertEquals(NoraThemeOccasion.NONE, resolve(month = 1, day = 2, hour = 0).occasion)
+    }
+    @Test fun immersiveArtworkPreservesOccasionsAndQuietRules() {
+        val winter = resolve(month = 12, day = 15, hour = 20)
+        val normal = NoraLayer()
+        assertEquals("snow", noraAtmosphereId(winter, normal, "heavy-snow"))
+        assertEquals("rain", noraAtmosphereId(winter, normal, "heavy-rain"))
+        assertEquals("fog", noraAtmosphereId(winter, normal, "fog"))
+        assertEquals("night", noraAtmosphereId(winter, normal, "sunny"))
+        assertEquals("winter_clear", noraAtmosphereId(winter.copy(daypart = NoraThemeDaypart.NOON), normal, "sunny"))
+        val festive = winter.copy(occasion = NoraThemeOccasion.GREGORIAN_NEW_YEAR)
+        assertEquals("new_year", noraAtmosphereId(festive, normal, "snow"))
+        assertEquals("yalda", noraAtmosphereId(winter.copy(occasion = NoraThemeOccasion.YALDA), normal, null))
+        assertEquals("nowruz", noraAtmosphereId(winter.copy(occasion = NoraThemeOccasion.NOWRUZ), normal, null))
+        assertEquals(null, noraAtmosphereId(festive, normal.copy(effect = "still"), "snow"))
+        assertEquals(null, noraAtmosphereId(festive, normal.copy(intensity = 0), "snow"))
+    }
 }

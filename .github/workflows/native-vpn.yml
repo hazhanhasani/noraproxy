@@ -744,9 +744,22 @@ jobs:
           # Some command-line tools write the AVD index to a different XDG home.
           printf 'avd.ini.encoding=UTF-8\npath=%s/nora.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora.ini"
           emulator -list-avds | grep -Fx nora
-          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          # The long offline navigation suite repeatedly crashed the host
+          # emulator process (SIGSEGV), not the assertions. Exercise the
+          # supported ANGLE backend for that suite; leave live VPN/theme QA
+          # on SwiftShader so the two suites cover independent renderers.
+          gpu=swiftshader
+          if [[ "${{ matrix.check }}" == "offline-upgrade" ]]; then gpu=swangle; fi
+          # Ubuntu-hosted emulator binary requires libpulse even for --version.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0
+          emulator -version
+          echo "Emulator graphics backend: $gpu"
+          emulator -avd nora -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu "$gpu" -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" || true' EXIT
+          # Preserve the original test exit status, and expose the host
+          # emulator's own diagnostics when an unexpected failure occurs.
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -100 "$RUNNER_TEMP/emulator.log" || true; fi; kill "$pid" || true; exit "$rc"' EXIT
           for i in {1..120}; do
             kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi

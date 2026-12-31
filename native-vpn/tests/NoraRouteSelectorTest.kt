@@ -4,6 +4,28 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraRouteSelectorTest {
+    @Test fun tunneledIngressNeverMasqueradesAsTheConnectedExit() {
+        val iranIngress = NoraNode("tunnel", "IR", "ایران", "🇮🇷", 38L)
+        val route = NoraProbeRoute("tunnel", "subscription")
+        val verified = NoraProbeState(NoraProbeStatus.Completed,
+            NoraProbeResult("request", route, 38L, true), exitCountry = "DE")
+        val waiting = NoraRouteSelector.homeCountry(iranIngress, true, route, NoraProbeState())
+        assertEquals("UNKNOWN", waiting.code)
+        assertEquals("🌐", waiting.flag)
+        assertEquals("DE", NoraRouteSelector.homeCountry(iranIngress, true, route, verified).code)
+        assertEquals("IR", NoraRouteSelector.homeCountry(iranIngress, true, route,
+            verified.copy(exitCountry = "IR")).code)
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true,
+            route.copy(groupId = "other"), verified).code)
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true,
+            route, verified.copy(status = NoraProbeStatus.Measuring)).code)
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true,
+            route, verified.copy(latest = verified.latest?.copy(latencyMs = -1L))).code)
+        val disconnected = NoraRouteSelector.homeCountry(iranIngress, false, route, verified)
+        assertEquals("IR", disconnected.code)
+        assertEquals("ورودی: ایران", disconnected.name)
+    }
+
     @Test fun aggregateUsageFollowsOnlyTheDisplayedSubscription() {
         val server = NoraNode("route", "DE", "آلمان", "🇩🇪", 42, subscriptionId = "provider")
         assertEquals("provider", NoraRouteSelector.usageGroup("", server))

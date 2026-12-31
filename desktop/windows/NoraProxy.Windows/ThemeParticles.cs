@@ -31,7 +31,7 @@ public sealed class ThemeParticleField : FrameworkElement
             return;
         }
         var night = a.Scene.Daypart is DynamicDaypart.Evening or DynamicDaypart.Midnight;
-        var effect = a.Weather ?? (layer.Effect != "auto" ? layer.Effect : a.Scene.Season switch
+        var effect = a.Weather ?? (a.Scene.Occasion == DynamicOccasion.NewYear ? "celebration" : layer.Effect != "auto" ? layer.Effect : a.Scene.Season switch
         {
             DynamicSeason.Spring => "petals", DynamicSeason.Autumn => "leaves",
             DynamicSeason.Winter => "snow", _ => night ? "stars" : "sunny"
@@ -56,16 +56,18 @@ public sealed class ThemeParticleField : FrameworkElement
         var t = (double)GetValue(Phase);
         var wind = effect is "wind" or "storm" or "blizzard";
         var drops = effect is "light-rain" or "rain" or "heavy-rain" or "sleet" or "storm" or "thunder";
+        var snowing = effect is "light-snow" or "snow" or "heavy-snow" or "blizzard";
         var count = effect switch {
-            "light-rain" or "light-snow" => 12,
-            "heavy-rain" or "heavy-snow" or "storm" or "thunder" or "blizzard" => 44,
-            "rain" or "sleet" or "snow" or "dust" => 26, _ => 9
+            "light-rain" or "light-snow" => 24,
+            "heavy-rain" or "heavy-snow" or "storm" or "thunder" or "blizzard" => 64,
+            "rain" or "sleet" or "snow" or "dust" => 42, "celebration" => 28, _ => 16
         };
-        count = Math.Clamp((int)(count*(.55+_intensity/90d)),3,56);
+        count = Math.Clamp((int)(count*(.55+_intensity/90d)),3,72);
         dc.PushTransform(new ScaleTransform(ActualWidth/100,ActualHeight/100));
-        dc.PushOpacity(.48);
+        dc.PushOpacity(.78);
         var ink = effect switch {
             "very-hot" or "sparks" or "dust" or "leaves" => Brushes.SandyBrown,
+            "celebration" => Brushes.PaleGoldenrod,
             "petals" => Brushes.MistyRose, "seeds" => Brushes.LightCoral, _ => Brushes.AliceBlue
         };
         if (effect is "very-hot" or "very-cold" or "sunny" or "partly-cloudy")
@@ -85,13 +87,50 @@ public sealed class ThemeParticleField : FrameworkElement
         if (effect is not ("cloudy" or "partly-cloudy" or "sunny" or "fog" or "very-hot" or "very-cold"))
         {
             var pen = new Pen(ink,.55);
+            var soft = new Pen(ink,1.3);
             for (int i=0;i<count;i++)
             {
                 double d=.55+i%4*.15;
                 double x=(i*.38197+1+Math.Sin((t*2+i)*Math.Tau)*.042+(wind?t*3:0))%1*100;
                 double y=(i*.618034+t*((drops?14:wind?5:2)+i%2))%1*100;
-                if (drops || effect=="wind")
-                    dc.DrawLine(pen,new Point(x,y),new Point(x+(wind?6:-1)*d,y+(effect=="wind"?-2:effect=="heavy-rain"?10:6)*d));
+                var pt = new Point(x,y);
+                if (drops || effect == "wind")
+                {
+                    var tail = new Point(x+(wind?8:-2)*d,y+(effect=="wind"?-2:effect=="heavy-rain"?15:9)*d);
+                    dc.PushOpacity(.23);
+                    dc.DrawLine(soft, pt, tail);
+                    dc.Pop();
+                    dc.DrawLine(pen, pt, tail);
+                }
+                else if (snowing)
+                {
+                    var r = d * (i % 7 == 0 ? 2.4 : i % 3 == 0 ? 1.65 : .8);
+                    if (i % 7 == 0)
+                    {
+                        dc.PushOpacity(.18); dc.DrawEllipse(ink,null,pt,r*1.9,r*1.9); dc.Pop();
+                        dc.PushOpacity(.42); dc.DrawEllipse(ink,null,pt,r,r); dc.Pop();
+                    }
+                    else if (i % 3 == 0)
+                    {
+                        for (var arm=0;arm<3;arm++)
+                        {
+                            dc.PushTransform(new RotateTransform(arm*60+t*45,x,y));
+                            dc.DrawLine(pen,new Point(x-r,y),new Point(x+r,y));
+                            dc.Pop();
+                        }
+                    }
+                    else dc.DrawEllipse(ink,null,pt,r,r);
+                }
+                else if (effect == "celebration")
+                {
+                    dc.PushOpacity(.16); dc.DrawEllipse(ink,null,pt,2.1*d,2.1*d); dc.Pop();
+                    dc.DrawEllipse(ink,null,pt,.65*d,.65*d);
+                    if (i % 5 == 0)
+                    {
+                        dc.DrawLine(pen,new Point(x-2*d,y),new Point(x+2*d,y));
+                        dc.DrawLine(pen,new Point(x,y-2*d),new Point(x,y+2*d));
+                    }
+                }
                 else if (effect is "petals" or "seeds" or "leaves")
                 {
                     dc.PushTransform(new RotateTransform(i*62+t*360,x,y));

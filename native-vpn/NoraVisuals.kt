@@ -1,5 +1,9 @@
 package com.v2ray.ang.ui.main
 
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -20,12 +24,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -83,75 +100,85 @@ internal fun NoraOrbit(
             signal.snapTo(1f)
         }
     }
-    Spacer(modifier.drawWithCache {
+    val globe = ImageBitmap.imageResource(R.drawable.nora_globe)
+    val context = LocalContext.current.applicationContext
+    var onScreen by remember { mutableStateOf(false) }
+    var heroPixels by remember { mutableIntStateOf(0) }
+    val manager = remember(context) { context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager }
+    // Leave low-RAM phones on the compact atlas; high-DPI phones get a
+    // 240-pixel projection, not a 4K bitmap decoded into a tiny card.
+    val highDetail = heroPixels >= 180 && !manager.isLowRamDevice && manager.memoryClass >= 256
+    val rotationEnabled = animate && onScreen
+    val atlas by produceState<List<ImageBitmap>?>(null, rotationEnabled, highDetail, context) {
+        value = null
+        if (rotationEnabled) {
+            value = withContext(Dispatchers.IO) {
+                fun load(id: Int, width: Int, height: Int): ImageBitmap? =
+                    runCatching {
+                        BitmapFactory.decodeResource(context.resources, id,
+                            BitmapFactory.Options().apply { inScaled = false })
+                            ?.takeIf { it.width == width && it.height == height }?.asImageBitmap()
+                    }.getOrNull()
+                val hd = if (highDetail) listOfNotNull(
+                    load(R.drawable.nora_globe_hd_0,1920,1920),
+                    load(R.drawable.nora_globe_hd_1,1920,1920),
+                    load(R.drawable.nora_globe_hd_2,1920,1920)
+                ).takeIf { it.size == 3 } else null
+                hd ?: load(R.drawable.nora_globe_spin,2016,1872)?.let { listOf(it) }
+            }
+        }
+    }
+    val frame = remember { mutableIntStateOf(0) }
+    LaunchedEffect(rotationEnabled, atlas) {
+        frame.intValue = 0
+        if (rotationEnabled && atlas != null) {
+            val start = SystemClock.elapsedRealtime()
+            while (true) {
+                frame.intValue = (((SystemClock.elapsedRealtime() - start) * 15L / 1000L) % 360L).toInt()
+                delay(67L)
+            }
+        }
+    }
+    Spacer(modifier.onGloballyPositioned {
+        onScreen = !it.boundsInWindow().isEmpty
+        heroPixels = (minOf(it.size.width,it.size.height)*.7f).roundToInt()
+    }.drawWithCache {
         val unit = size.minDimension / 140f
         val radius = 49f * unit
         val center = Offset(size.width / 2, size.height / 2)
-        val grid = Stroke(width = .75f * unit)
+        val orbitRadius = 62f * unit
+        val orbitTilt = -26.0 * Math.PI / 180
+        val tiltCos = kotlin.math.cos(orbitTilt).toFloat()
+        val tiltSin = kotlin.math.sin(orbitTilt).toFloat()
         fun p(x: Int, y: Int) = center + Offset(x * unit, y * unit)
+        // Inclined circular orbit projected orthographically: the lower half
+        // is closer to the camera. The globe itself occludes the farther half.
+        fun onOrbit(angle: Float): Offset {
+            val radians = angle * Math.PI / 180
+            val x = kotlin.math.cos(radians).toFloat()
+            val y = kotlin.math.sin(radians).toFloat() * .46f
+            return center + Offset(x * tiltCos - y * tiltSin, x * tiltSin + y * tiltCos) * orbitRadius
+        }
+        fun arc(start: Int) = Path().apply {
+            val first = onOrbit(start.toFloat())
+            moveTo(first.x, first.y)
+            for (step in 1..36) {
+                val pt = onOrbit(start + step * 5f)
+                lineTo(pt.x, pt.y)
+            }
+        }
+        val frontOrbit = arc(0)
+        val backOrbit = arc(180)
+        fun isFront(angle: Float) = ((angle % 360f + 360f) % 360f) < 180f
         val atmosphere = Brush.radialGradient(listOf(
-            accent.copy(alpha = .38f), palette.halo.copy(alpha = .16f), Color.Transparent
-        ), center, 74f * unit)
-        val sea = Brush.radialGradient(listOf(
-            accent.copy(alpha = .60f), palette.globe, Color(0xFF0B204D)
-        ), p(-34, -35), 86f * unit)
-        val band = Path().apply {
-            moveTo(p(-48, -9).x, p(-48, -9).y)
-            cubicTo(p(-85, 32).x, p(-85, 32).y, p(-43, 69).x, p(-43, 69).y, center.x, p(0, 29).y)
-            cubicTo(p(46, -3).x, p(46, -3).y, p(85, -66).x, p(85, -66).y, p(34, -35).x, p(34, -35).y)
-        }
-        val nodes = listOf(p(-38, 6), p(-5, -24), p(23, 12), p(-8, 36), p(41, -16))
-        val links = Path().apply {
-            moveTo(nodes[0].x, nodes[0].y)
-            quadraticTo(p(-30, -22).x, p(-30, -22).y, nodes[1].x, nodes[1].y)
-            quadraticTo(p(15, -20).x, p(15, -20).y, nodes[2].x, nodes[2].y)
-            quadraticTo(p(16, 31).x, p(16, 31).y, nodes[3].x, nodes[3].y)
-            moveTo(nodes[0].x, nodes[0].y)
-            quadraticTo(p(-9, 17).x, p(-9, 17).y, nodes[2].x, nodes[2].y)
-            quadraticTo(p(39, 2).x, p(39, 2).y, nodes[4].x, nodes[4].y)
-        }
-        // Scatter a bounded, cached decorative pattern (abstract, not route markers).
-        val motif = Path().apply {
-            if (palette.isNight) {
-                listOf(p(-61, -31), p(-42, -57), p(17, -60), p(61, -24), p(59, 29)).forEach { pt ->
-                    moveTo(pt.x - unit, pt.y)
-                    lineTo(pt.x + unit, pt.y)
-                    moveTo(pt.x, pt.y - unit)
-                    lineTo(pt.x, pt.y + unit)
-                }
-            }
-            listOf(p(-60, -13), p(-54, 37), p(47, -50), p(64, 8)).forEach { pt ->
-                val x = pt.x
-                val y = pt.y
-                when (palette.motif) {
-                    NoraThemeMotif.PETALS, NoraThemeMotif.SEEDS -> {
-                        moveTo(x - 3 * unit, y)
-                        quadraticTo(x, y - 5 * unit, x + 4 * unit, y - 2 * unit)
-                        quadraticTo(x + 2 * unit, y + 3 * unit, x - 3 * unit, y)
-                    }
-                    NoraThemeMotif.LEAVES -> {
-                        moveTo(x - 3 * unit, y + 3 * unit)
-                        quadraticTo(x - 4 * unit, y - 3 * unit, x + 4 * unit, y - 4 * unit)
-                        quadraticTo(x + 3 * unit, y + 3 * unit, x - 3 * unit, y + 3 * unit)
-                    }
-                    NoraThemeMotif.SNOW, NoraThemeMotif.STARS, NoraThemeMotif.SUN -> {
-                        moveTo(x - 3 * unit, y)
-                        lineTo(x + 3 * unit, y)
-                        moveTo(x, y - 3 * unit)
-                        lineTo(x, y + 3 * unit)
-                        if (palette.motif == NoraThemeMotif.SNOW) {
-                            moveTo(x - 2 * unit, y - 2 * unit)
-                            lineTo(x + 2 * unit, y + 2 * unit)
-                            moveTo(x + 2 * unit, y - 2 * unit)
-                            lineTo(x - 2 * unit, y + 2 * unit)
-                        }
-                    }
-                }
-            }
-        }
+            palette.halo.copy(alpha = .14f), accent.copy(alpha = .11f), Color.Transparent
+        ), center, 72f * unit)
+        val diameter = (radius * 2).roundToInt().coerceAtLeast(1)
+        val globeOrigin = IntOffset((center.x-radius).roundToInt(), (center.y-radius).roundToInt())
+        val globeClip = Path().apply { addOval(Rect(center.x-radius,center.y-radius,center.x+radius,center.y+radius)) }
         // An approximate lit disc only; no moonrise/astronomical label. The normalized
         // lunar silhouette is cached with the other shapes and does not start frame loops.
-        val moonCenter = p(-58, -54)
+        val moonCenter = p(-58, -35)
         val moonRadius = 5 * unit
         val moonFace = moon?.takeIf { palette.isNight && it.illuminationStep > 0 }?.let {
             val x = moonCenter.x
@@ -174,42 +201,52 @@ internal fun NoraOrbit(
                 drawCircle(Color(0xFF6983AE).copy(alpha = .46f), moonRadius, moonCenter)
                 moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
             }
-            drawPath(motif, palette.halo.copy(alpha = .56f), style = Stroke(unit * .85f))
-            drawCircle(accent.copy(alpha = .16f), 63f * unit, center, style = grid)
-            drawCircle(sea, radius, center)
-            rotate(-18f, center) {
-                val line = accent.copy(alpha = .36f)
-                for (i in 1..3) {
-                    val half = radius * kotlin.math.sin(i * Math.PI / 8).toFloat()
-                    drawOval(line, center - Offset(half, radius), Size(half * 2, radius * 2), style = grid)
-                }
-                drawLine(line, p(0, -49), p(0, 49), unit * .8f)
-                for (i in -3..3) {
-                    val y = i * 13f * unit
-                    val half = kotlin.math.sqrt(radius * radius - y * y)
-                    drawLine(line, center + Offset(-half, y), center + Offset(half, y), unit * .75f)
-                }
-            }
-            drawCircle(accent.copy(alpha = .85f), radius, center, style = Stroke(unit))
-            drawPath(band, accent.copy(alpha = .70f), style = Stroke(unit * 1.3f))
-            drawPath(links, Color.White.copy(alpha = .82f), style = Stroke(unit * 1.3f))
-            nodes.forEachIndexed { index, pt ->
-                drawCircle(accent.copy(alpha = .26f), unit * 7.5f, pt)
-                drawCircle(accent, unit * 4f, pt)
-                drawCircle(Color.White, unit * if (index == 2) 3.2f else 2f, pt)
-            }
+            // The plane is stable; the light travels *around* it, behind and
+            // in front of the sphere. A single tapered trail avoids a mesh.
+            val head = 32f - if (rotationEnabled && atlas != null) frame.intValue.toFloat() else 0f
             val progress = signal.value
-            if (progress in 0f..0.999f) {
-                val angle = (progress * 300 - 140) * Math.PI / 180
-                val point = center + Offset(kotlin.math.cos(angle).toFloat(),
-                    kotlin.math.sin(angle).toFloat()) * (63 * unit)
-                drawCircle(accent.copy(alpha = .24f), unit * 7f, point)
-                drawCircle(Color.White, unit * 2.4f, point)
-                drawCircle(accent.copy(alpha = .85f * (1f - progress)),
-                    (8f + 36f * progress) * unit, nodes[2], style = Stroke(unit * 1.4f))
+            val boost = if (progress in 0f..0.999f) .16f * (1f - progress) else 0f
+            fun drawComet(front: Boolean) {
+                for (j in 12 downTo 1) {
+                    val a = head + (j - 1) * 4f
+                    val b = head + j * 4f
+                    if (isFront((a+b)/2) == front) {
+                        val t = (13-j)/12f
+                        val opacity = (.07f + .59f*t*t + boost) * (if (front) 1f else .62f)
+                        drawLine(accent.copy(alpha = opacity*.22f), onOrbit(a), onOrbit(b), 4.3f*unit)
+                        drawLine(accent.copy(alpha = opacity), onOrbit(a), onOrbit(b), (0.65f+.95f*t)*unit)
+                    }
+                }
+                if (isFront(head) == front) {
+                    val pt = onOrbit(head)
+                    drawCircle(accent.copy(alpha = .14f + boost), 5f*unit, pt)
+                    drawCircle(accent.copy(alpha = .72f), 2.4f*unit, pt)
+                    drawCircle(Color.White.copy(alpha = .94f), 1.15f*unit, pt)
+                }
             }
-            drawCircle(Color.White, unit * 2f, p(-51, -37))
-            drawCircle(accent, unit * 2f, p(49, 40))
+            drawPath(backOrbit, accent.copy(alpha = .22f), style = Stroke(.72f*unit))
+            drawComet(false)
+            val rotating = atlas
+            if (rotationEnabled && rotating != null) {
+                val i = frame.intValue % 180
+                // Sequential projections rotate the real map around its polar axis, never the flat UI.
+                val hd = rotating.size == 3
+                val page = if (hd) rotating[i / 60] else rotating[0]
+                val local = if (hd) i % 60 else i
+                val cell = if (hd) 240 else 144
+                val cols = if (hd) 8 else 14
+                clipPath(globeClip) {
+                    drawImage(page, srcOffset = IntOffset((local % cols)*cell,(local / cols)*cell),
+                        srcSize = IntSize(cell,cell), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
+                }
+            } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
+            drawCircle(palette.globe.copy(alpha = .04f), radius, center)
+            // Night adapts the illuminated sphere even with a fixed holiday image
+            // and system animations disabled. The sea and coastline remain legible.
+            if (palette.isNight) drawCircle(Color(0xFF07152E).copy(alpha = .18f), radius, center)
+            drawCircle(accent.copy(alpha = .28f), radius, center, style = Stroke(.55f * unit))
+            drawPath(frontOrbit, accent.copy(alpha = .38f), style = Stroke(.80f*unit))
+            drawComet(true)
         }
     })
 }

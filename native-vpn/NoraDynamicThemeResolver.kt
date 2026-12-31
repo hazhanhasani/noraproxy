@@ -53,7 +53,8 @@ internal object NoraDynamicThemeResolver {
         val occasion = when {
             yalda -> NoraThemeOccasion.YALDA
             clock.persianMonth == 1 && clock.persianDay in 1..3 -> NoraThemeOccasion.NOWRUZ
-            clock.month == 1 && clock.day == 1 -> NoraThemeOccasion.GREGORIAN_NEW_YEAR
+            (clock.month == 1 && clock.day == 1) ||
+                (clock.month == 12 && clock.day == 31 && minutes >= 1080) -> NoraThemeOccasion.GREGORIAN_NEW_YEAR
             else -> NoraThemeOccasion.NONE
         }
         return NoraThemeScene(season, daypart, occasion)

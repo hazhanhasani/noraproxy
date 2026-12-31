@@ -161,6 +161,20 @@
           <StackPanel>
             <Grid x:Name="HeroBody" MinHeight="115" Margin="0,0,0,7">
               <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+              <Grid Grid.ColumnSpan="2" ClipToBounds="True" FlowDirection="LeftToRight" IsHitTestVisible="False" Focusable="False">
+                <Border x:Name="HomeAtmosphere" Visibility="Collapsed"/>
+                <Border x:Name="HomeAtmosphereScrim" Visibility="Collapsed">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                      <GradientStop Color="#1007152E" Offset="0"/>
+                      <GradientStop Color="#4007152E" Offset=".33"/>
+                      <GradientStop Color="#CF07152E" Offset=".40"/>
+                      <GradientStop Color="#E007152E" Offset=".68"/>
+                      <GradientStop Color="#ED07152E" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Border.Background>
+                </Border>
+              </Grid>
               <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
                 <Border CornerRadius="20" Background="#25FFFFFF" Padding="12,5" HorizontalAlignment="Left">
                   <TextBlock x:Name="HomeProtocol" Text="شبکهٔ دستگاه" Foreground="#DEF3FF" FontSize="11" FontWeight="Medium"/>

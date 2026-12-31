@@ -4,6 +4,7 @@ import json
 import math
 import re
 import sys
+import shutil
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,11 +63,35 @@ def prepare_nora_theme_geography(src):
                      f'"{_slug(region["sceneId"])}",')
     lines.extend(["    )", "}", ""])
     (package / "NoraAndroidThemeCatalog.kt").write_text("\n".join(lines), encoding="utf-8")
+    atmosphere_ids = "snow rain fog spring autumn new_year sun winter_clear dust yalda night nowruz".split()
+    atmosphere_drawable = src / "res/drawable-nodpi"
+    atmosphere_drawable.mkdir(parents=True, exist_ok=True)
+    globe = DESIGN / "globe" / "nora_globe.png"
+    if not globe.is_file() or globe.stat().st_size > 650 * 1024:
+        raise ValueError("Missing or oversized Nora globe")
+    shutil.copyfile(globe, atmosphere_drawable / "nora_globe.png")
+    spin = DESIGN / "globe" / "nora_globe_spin.jpg"
+    if not spin.is_file() or spin.stat().st_size > 1900 * 1024:
+        raise ValueError("Missing or oversized Nora globe rotation atlas")
+    shutil.copyfile(spin, atmosphere_drawable / "nora_globe_spin.jpg")
+    for i in range(3):
+        hd = DESIGN / "globe" / f"nora_globe_hd_{i}.jpg"
+        if not hd.is_file() or hd.stat().st_size > 1800 * 1024:
+            raise ValueError(f"Missing or oversized Nora high-detail globe atlas: {i}")
+        shutil.copyfile(hd, atmosphere_drawable / hd.name)
+    for key in atmosphere_ids:
+        image = DESIGN / "atmospheres" / f"{key}.jpg"
+        if not image.is_file() or image.stat().st_size > 96 * 1024:
+            raise ValueError(f"Missing or oversized atmosphere: {key}")
+        shutil.copyfile(image, atmosphere_drawable / f"nora_atmosphere_{key}.jpg")
     (package / "NoraAndroidThemeArt.kt").write_text("\n".join([
         "package com.v2ray.ang.ui.main", "", "import com.v2ray.ang.R", "",
         "// Generated static drawable IDs; no file paths or remotely supplied vector code.",
         "internal fun noraRegionalDrawable(sceneId: String): Int? = when (sceneId) {",
         *(f'    "{s}" -> R.drawable.nora_theme_{s.replace("-", "_")}' for s in scene_ids),
+        "    else -> null", "}", "",
+        "internal fun noraAtmosphereDrawable(sceneId: String): Int? = when (sceneId) {",
+        *(f'    "{key}" -> R.drawable.nora_atmosphere_{key}' for key in atmosphere_ids),
         "    else -> null", "}", ""
     ]), encoding="utf-8")
     drawable = src / "res/drawable"

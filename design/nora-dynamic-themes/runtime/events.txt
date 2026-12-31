@@ -12,7 +12,8 @@ eid-al-fitr h 10 1 1 0 1440 IR,IQ,TR,SA,AE,AF,PK,BD,ID,EG,JO,KW,QA,OM,BH,MY,MA,T
 eid-al-adha h 12 10 10 0 1440 IR,IQ,TR,SA,AE,AF,PK,BD,ID,EG,JO,KW,QA,OM,BH,MY,MA,TN,DZ 85 nora 168375 90E4CB stars 45
 eid-al-ghadir h 12 18 18 0 1440 IR,IQ 85 nora 19816D 80E1B7 stars 38
 ashura-remembrance h 1 9 10 0 1440 IR,IQ 100 nora 546278 8EA8AB still 0
-new-year g 1 1 1 0 1440 * 65 new-year A1692A FED492 stars 50
+new-year g 12 31 31 1080 1440 * 65 new-year A1692A FED492 stars 65
+new-year g 1 1 1 0 1440 * 65 new-year A1692A FED492 stars 65
 christmas g 12 25 25 0 1440 * 40 winter 337867 B4E4C6 stars 42
 halloween g 10 31 31 0 1440 * 42 autumn 945036 E9A564 leaves 42
 valentines-day g 2 14 14 0 1440 * 40 nora A75A7E E29CBE petals 38

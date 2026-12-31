@@ -53,8 +53,8 @@ class ReleaseVersionTests(unittest.TestCase):
 
     def test_native_release_workflow_requires_explicit_beta_channel(self):
         root = Path(__file__).resolve().parents[1]
-        workflow = (root / ".github/workflows/native-vpn.yml").read_text()
-        signed = (root / ".github/workflows/android-signed-upgrade.yml").read_text()
+        workflow = (root / ".github/workflows/native-vpn.yml").read_text(encoding="utf-8")
+        signed = (root / ".github/workflows/android-signed-upgrade.yml").read_text(encoding="utf-8")
         self.assertIn("release_channel:", workflow)
         self.assertIn('validate-android "$NORA_TAG" --channel "$RELEASE_CHANNEL"', workflow)
         self.assertIn('release_flags=(--prerelease --latest=false)', workflow)

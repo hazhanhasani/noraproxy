@@ -56,7 +56,8 @@ internal static class WindowsDynamicThemePolicy
             else if (month == 1 && day <= 3)
                 occasion = DynamicOccasion.Nowruz;
         }
-        if (occasion == DynamicOccasion.None && local.Month == 1 && local.Day == 1)
+        if (occasion == DynamicOccasion.None && ((local.Month == 1 && local.Day == 1) ||
+            (local.Month == 12 && local.Day == 31 && local.Hour >= 18)))
             occasion = DynamicOccasion.NewYear;
 
         return new DynamicThemeScene(season, daypart, occasion) { PersianMonth = month, PersianDay = day, EsfandLength = length };
