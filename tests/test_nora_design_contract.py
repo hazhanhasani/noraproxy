@@ -78,7 +78,11 @@ class NoraDesignContractTest(unittest.TestCase):
             "onToggle = startOrStop",
             "onAction(MainAction.ToggleService)",
             "onAction(MainAction.SelectServer(guid))",
-            "selectedCountryName = displayedRoute?.countryName",
+            "val homeCountry = NoraRouteSelector.homeCountry(displayedRoute, appState.isRunning,",
+            "locationFlag = homeCountry.flag",
+            "else homeCountry.name",
+            "NoraRouteSelector.ingressLabel(country)",
+            "سنجش خروجی",
             "NoraVisits.request(mainViewModel, NoraRequest.Update",
             "NoraImportRouter.classify",
         ):
