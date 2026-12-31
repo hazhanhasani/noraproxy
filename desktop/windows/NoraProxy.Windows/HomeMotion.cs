@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.IO;
 
 namespace NoraProxy.Windows;
 
@@ -9,6 +11,58 @@ public partial class MainWindow
     private Color _heroSky = Color.FromRgb(21, 75, 151);
     private string? _animatedStatus;
     private GradientStop? _animatedHeroStop;
+    private string? _atmosphereKey;
+
+    private void ApplyAtmosphere(Core.ThemeHomeArtworkState? artwork)
+    {
+        // Signed wide assets are full hero backgrounds; portrait/square assets remain overlays.
+        var remoteAsset = artwork?.Layer?.Asset;
+        var remote = remoteAsset != null && ThemeImage.Source is BitmapSource bitmapSource
+            && bitmapSource.PixelWidth >= 1.65 * bitmapSource.PixelHeight ? bitmapSource : null;
+        var key = remote != null ? "remote:" + remoteAsset
+            : artwork is { } a && a.Layer is { } layer && layer.Asset == null
+                ? Core.WindowsThemeLayers.Atmosphere(a.Scene, layer, a.Weather) : null;
+        ThemeImage.Visibility = remote != null ? Visibility.Collapsed : Visibility.Visible;
+        if (_atmosphereKey != key)
+        {
+            _atmosphereKey = key;
+            HomeAtmosphere.Background = null;
+            if (remote != null)
+            {
+                var remoteBrush = new ImageBrush(remote) { Stretch = Stretch.UniformToFill, Opacity = .96 };
+                remoteBrush.Freeze();
+                HomeAtmosphere.Background = remoteBrush;
+            }
+            else if (key != null)
+            {
+                try
+                {
+                    using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream($"Nora.Atmosphere.{key}.jpg");
+                    if (stream != null)
+                    {
+                        var bitmap = new BitmapImage();
+                        bitmap.BeginInit();
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.StreamSource = stream;
+                        bitmap.EndInit();
+                        bitmap.Freeze();
+                        var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill, Opacity = .96 };
+                        brush.Freeze();
+                        HomeAtmosphere.Background = brush;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException or FormatException)
+                {
+                    // Bundled illustration failure must not block Home or VPN controls.
+                    HomeAtmosphere.Background = null;
+                }
+            }
+        }
+        var present = HomeAtmosphere.Background != null;
+        HomeAtmosphere.Visibility = HomeAtmosphereScrim.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        HomeAtmosphere.Opacity = artwork?.Scene.Daypart is Core.DynamicDaypart.Evening or Core.DynamicDaypart.Midnight ? .86 : 1;
+        HomeThemeArtwork.Opacity = present ? .36 : 1;
+    }
 
     // The hero intentionally stays dark in both themes, as in the Android source.
     private void AnimateHome(string status, bool force = false, bool themeRefresh = false)
@@ -21,7 +75,9 @@ public partial class MainWindow
         var sky = warning ? Color.FromRgb(114, 65, 44) : active ?
             Color.FromRgb(6, 87, 106) : Color.FromRgb(21, 75, 151);
         var theme = CurrentThemePresentation();
+        ApplyAtmosphere(theme?.Artwork);
         HomeThemeArtwork.RenderTheme(theme?.Artwork);
+        HomeOrbit.NightLighting = theme?.Artwork.Scene.Daypart is Core.DynamicDaypart.Evening or Core.DynamicDaypart.Midnight;
         HomeOrbit.Sea = theme?.Artwork.Scene.Occasion == Core.DynamicOccasion.Yalda
             ? Color.FromRgb(137,37,72) : Mix(Color.FromRgb(16,69,141),theme?.Tint ?? Color.FromRgb(16,69,141),.4);
         if (!warning && !active && !busy && theme is { } ambience) sky = ambience.Tint;
@@ -34,6 +90,7 @@ public partial class MainWindow
             stop, new(Color.FromRgb(11, 32, 72), .5), new(Color.FromRgb(7, 21, 46), 1)
         }, 32);
         var animate = CanAnimateHome;
+        HomeOrbit.SetRotation(animate && IsHomeOrbitInViewport());
         if (animate && sky != _heroSky)
             stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(_heroSky, sky,
                 TimeSpan.FromMilliseconds(490)) { FillBehavior = FillBehavior.Stop });
@@ -54,5 +111,6 @@ public partial class MainWindow
     {
         _animatedHeroStop?.BeginAnimation(GradientStop.ColorProperty, null);
         HomeOrbit.BeginAnimation(NoraOrbitGlyph.ProgressProperty, null);
+        HomeOrbit.SetRotation(false);
     }
 }

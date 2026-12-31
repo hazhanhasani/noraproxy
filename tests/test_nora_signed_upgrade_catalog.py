@@ -67,3 +67,27 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
             changed = {**document, "signed_predecessors": document["signed_predecessors"][:-2]}
             with self.assertRaises(ValueError):
                 gate.verify_proof(changed, "a" * 40, "1234", "0.3.5", folder)
+
+    def test_beta_requires_exact_stable_and_old_beta_lanes(self):
+        lanes = catalog.predecessor_lanes("0.4.0-beta.1")
+        self.assertEqual([(x.version, x.version_code, x.full) for x in lanes], [
+            ("0.3.9", 4000260, True), ("0.3.9", 4000260, False),
+            ("0.3.5-beta.1", 4000255, True), ("0.3.5-beta.1", 4000255, False),
+        ])
+        self.assertEqual(lanes[0].sha256, "7d1ba6aaf2af140f2b1d2538ac2727a1d2d149b9ae1b132557ed6182a099cc16")
+        self.assertEqual(lanes[1].sha256, "40ebdd868d75a143dc789eeb834a564b3e1839c4549faccd222070854ec18f6c")
+        with self.assertRaises(ValueError):
+            catalog.predecessor_lanes("0.4.0-beta.2")
+
+    def test_beta_same_run_proof_requires_every_exact_signed_artifact(self):
+        version = "0.4.0-beta.1"
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for name in gate.apk_names(version):
+                (folder / name).write_bytes(name.encode())
+            document = gate.create_proof("a" * 40, "1234", version, folder)
+            self.assertEqual(document["tag"], "v" + version)
+            self.assertEqual(len(document["signed_predecessors"]), 4)
+            gate.verify_proof(document, "a" * 40, "1234", version, folder)
+            with self.assertRaises(ValueError):
+                gate.verify_proof(document, "a" * 40, "1234", "0.4.0", folder)

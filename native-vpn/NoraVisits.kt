@@ -98,14 +98,24 @@ internal object NoraVisits : Application.ActivityLifecycleCallbacks {
     override fun onActivityStopped(activity: Activity) {
         if (!gate.stop(activity.isChangingConfigurations, picker.get() === activity)) return
         visible = false
-        generation++
-        slot.cancel()
-        synchronized(calls) { calls.toList() }.forEach { it.cancel() }
+        cancelVisitWork()
         pingTransport = "unknown"
         owner.get()?.let { vm ->
             if (vm.uiState.value.isTesting) vm.cancelAllPing()
             vm.noraProbe.reset()
         }
+    }
+
+    private fun cancelVisitWork() {
+        generation++
+        slot.cancel()
+        synchronized(calls) { calls.toList() }.forEach { it.cancel() }
+    }
+
+    /** Cancel this update and its pending entry ping, not the VPN. A new manual
+     * request may start after the transaction has released its mutation lock. */
+    fun cancelRefresh() {
+        if (visible && NoraForegroundSubscriptions.running.value) cancelVisitWork()
     }
 
     override fun onActivityResumed(activity: Activity) {

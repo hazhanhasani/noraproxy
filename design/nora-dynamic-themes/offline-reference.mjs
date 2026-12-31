@@ -27,6 +27,7 @@ export function resolveOffline(wall, latitude = null) {
   if ((parts.month === 9 && parts.day === 30 && hour >= 18) ||
       (parts.month === 10 && parts.day === 1 && hour < 6)) occasion = 'yalda';
   else if (parts.month === 1 && parts.day <= 3) occasion = 'nowruz';
-  else if (month === 1 && instant.getUTCDate() === 1) occasion = 'new-year';
+  else if ((month === 1 && instant.getUTCDate() === 1) ||
+    (month === 12 && instant.getUTCDate() === 31 && hour >= 18)) occasion = 'new-year';
   return {season, daypart, occasion};
 }

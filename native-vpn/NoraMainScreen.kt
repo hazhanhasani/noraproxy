@@ -487,7 +487,9 @@ fun MainScreen(
     LaunchedEffect(appState.groups, appState.isTesting, loading) { refreshTick++ }
     // MMKV profile parsing and quality sorting can touch hundreds of nodes:
     // keep both strictly off the Compose UI thread during scrolling.
-    var routeSnapshot by remember(appState.selectedGroupId, refreshedRoutes) {
+    // Keep the last readable list through a refresh/re-key; load the saved index
+    // even on cold entry while the network request is in progress.
+    var routeSnapshot by remember(appState.selectedGroupId) {
         mutableStateOf<List<NoraNode>?>(null)
     }
     LaunchedEffect(
@@ -496,7 +498,7 @@ fun MainScreen(
     ) {
         val groupId = appState.selectedGroupId
         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
-        if (syncingGroups) return@LaunchedEffect
+        if (syncingGroups && routeSnapshot != null) return@LaunchedEffect
         routeSnapshot = withContext(Dispatchers.IO) {
             val base = NoraRouteSelector.load(groupId)
             val sorted = if (smartMode) routeHealthHistory.rank(
@@ -875,6 +877,8 @@ fun MainScreen(
     val activeRoute = ranked.firstOrNull { it.guid == appState.selectedGuid }
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
+    val homeCountry = NoraRouteSelector.homeCountry(displayedRoute, appState.isRunning,
+        appState.selectedGuid?.let { NoraProbeRoute(it, appState.selectedGroupId) }, activeProbe)
     val homeUsage = if (nativeRow != null) null else
         NoraRouteSelector.usageGroup(appState.selectedGroupId, displayedRoute)?.let { usageByGroup[it] }
     val reportIssue = if (nativeRow == null) diagnosticCause
@@ -1216,7 +1220,7 @@ fun MainScreen(
                         hasUsableRoutes = tunnelRows.isNotEmpty() || launchableRoutes.isNotEmpty(),
                         routeMode = nativeRow?.kind?.label ?: when {
                             manualRoutePinned -> "انتخاب دستی"
-                            selectedCountry != null -> "انتخاب کشور"
+                            selectedCountry != null -> "انتخاب ورودی"
                             smartMode -> selectionGoal.title
                             else -> "انتخاب خودکار"
                         },
@@ -1231,13 +1235,9 @@ fun MainScreen(
                         },
                         canImport = canImport,
                         onAdd = { if (canImport) subscriptionImportVisible = true },
-                        selectedCountryName = displayedRoute?.countryName ?:
-                            (when {
-                                appState.isRunning -> "مسیر فعلی نامشخص"
-                                pinnedRouteGuid != null -> "سرور را دوباره انتخاب کنید"
-                                else -> "بدون لوکیشن"
-                            }),
-                        locationFlag = displayedRoute?.flag?.takeIf { nativeRow == null } ?: "🌐",
+                        selectedCountryName = if (!appState.isRunning && displayedRoute == null && pinnedRouteGuid != null)
+                            "سرور را دوباره انتخاب کنید" else homeCountry.name,
+                        locationFlag = homeCountry.flag.takeIf { nativeRow == null } ?: "🌐",
                         locationServerName = listOfNotNull(displayedRoute?.protocol, displayedRoute?.displayName)
                             .filter { it.isNotBlank() }.joinToString(" · "),
                         locationPing = if (nativeRow != null) null else if (appState.isRunning) widgetPing else displayedRoute?.latencyMs,
@@ -1294,6 +1294,9 @@ fun MainScreen(
                             item {
                                 routeBlock?.let { Text(it, color = amber, fontSize = 13.sp,
                                     modifier = Modifier.padding(vertical = 8.dp)) }
+                                if (syncingGroups) TextButton(onClick = { NoraVisits.cancelRefresh() }) {
+                                    Text("لغو به‌روزرسانی", color = amber, fontSize = 12.sp)
+                                }
                                 NoraSearch(locationQuery, "کشور، کد کشور، پروتکل یا نام سرور") { locationQuery = it }
                                 Spacer(Modifier.height(10.dp))
                                 NoraSegments(NoraLocationTab.entries, locationTab, { it.label }) {
@@ -1375,9 +1378,15 @@ fun MainScreen(
                                         Text("آخرین سنجش: " + noraLocalDateTime(completedAt),
                                             color = muted, fontSize = 11.sp)
                                     }
-                                    if (appState.isRunning) {
-                                        NoraRouteSelector.country(activeProbe.exitCountry)?.let { exit ->
-                                            Text("خروجی اتصال  ${exit.flag}  ${exit.name}", color = green, fontSize = 12.sp)
+                                    Text("کشورهای فهرست، موقعیت ورودی سرورها هستند؛ در تونل ممکن است خروجی کشور دیگری باشد.",
+                                        color = muted, fontSize = 12.sp)
+                                    if (appState.isRunning && nativeRow == null) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${homeCountry.flag}  ${homeCountry.name}", modifier = Modifier.weight(1f),
+                                                color = if (homeCountry.code == "UNKNOWN") muted else green, fontSize = 12.sp)
+                                            TextButton(onClick = probeNow, enabled = probeEnabled && !activeProbe.measuring) {
+                                                Text(if (activeProbe.measuring) "در حال سنجش" else "سنجش خروجی", fontSize = 12.sp)
+                                            }
                                         }
                                     }
                                     if (showQualityFilters) {
@@ -1393,12 +1402,10 @@ fun MainScreen(
                                         NoraChoiceStrip(NoraQualityFilter.entries.toList(), qualityFilter, { it.label }) {
                                             qualityFilter = it
                                         }
-                                        Text("موقعیت سرور", color = muted, fontSize = 11.sp)
+                                        Text("موقعیت ورودی", color = muted, fontSize = 11.sp)
                                         NoraChoiceStrip(NoraEvidenceFilter.entries, evidenceFilter, { it.label }) {
                                             evidenceFilter = it
                                         }
-                                        Text("کشور سرور از IP برآورد می‌شود. در شبکه‌های واسط ممکن است کشور خروجی متفاوت باشد.",
-                                            color = muted, fontSize = 12.sp)
                                     }
                                 }
                                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp),
@@ -1480,7 +1487,7 @@ fun MainScreen(
                                     else -> "سنجش نشده"
                                 }
                                 Column(Modifier.animateItem()) {
-                                    NoraLocationCard(country.flag, country.countryName,
+                                    NoraLocationCard(country.flag, NoraRouteSelector.ingressLabel(country),
                                         listOf(country.protocol, label).filter { it.isNotBlank() }.joinToString(" · "), country.latencyMs,
                                         selectedCountry == country.countryCode &&
                                             (pinnedRouteGuid == null || alternatives.any { it.guid == pinnedRouteGuid }),
@@ -1515,6 +1522,7 @@ fun MainScreen(
                                     syncing = syncingGroups,
                                     canRefresh = canRefresh,
                                     onRefresh = { NoraVisits.request(mainViewModel, NoraRequest.Update) },
+                                    onCancelRefresh = { NoraVisits.cancelRefresh() },
                                     canImport = canImport,
                                     onShowConfigs = {
                                         showSubscriptionConfigs = it
@@ -2315,16 +2323,40 @@ private fun NoraHomeContent(
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    // Wide, signed remote images are full hero backgrounds; square art remains a legacy overlay.
+                    val remoteBackdrop = ambient.image?.takeIf { it.width >= 1.65f * it.height }
+                    val atmosphereArt = noraAtmosphereId(ambient.scene, ambient.presentation.layer, ambient.weather)
+                        ?.let(::noraAtmosphereDrawable).takeIf { ambient.image == null }
+                    val hasBackdrop = remoteBackdrop != null || atmosphereArt != null
+                    remoteBackdrop?.let { art ->
+                        Image(art, contentDescription = null,
+                            modifier = Modifier.matchParentSize().graphicsLayer { scaleX = if (rtl) 1f else -1f },
+                            contentScale = ContentScale.Crop, alpha = if (palette.isNight) .83f else .96f)
+                    }
+                    atmosphereArt?.let { art ->
+                        Image(painterResource(art), contentDescription = null,
+                            modifier = Modifier.matchParentSize().graphicsLayer { scaleX = if (rtl) 1f else -1f },
+                            contentScale = ContentScale.Crop, alpha = if (palette.isNight) .83f else .96f)
+                    }
                     noraRegionalDrawable(ambient.presentation.layer.landscape ?: ambient.presentation.location.sceneId)?.let { sceneArt ->
                         Image(painterResource(sceneArt), contentDescription = null,
                             modifier = Modifier.matchParentSize(),
-                            contentScale = ContentScale.FillBounds, alpha = if (palette.isNight) .32f else .24f)
+                            contentScale = ContentScale.FillBounds, alpha = if (hasBackdrop) .13f else if (palette.isNight) .32f else .24f)
                     }
-                    ambient.image?.let {
+                    ambient.image?.takeIf { remoteBackdrop == null }?.let {
                         Image(it, contentDescription = null, modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Fit, alpha = .32f)
                     }
                     NoraThemeParticles(ambient, palette, Modifier.matchParentSize())
+                    if (hasBackdrop) {
+                        // Keep the text area independently legible, regardless of the decorative scene.
+                        val stops = if (rtl) arrayOf(0f to Color(0x1007152E), .33f to Color(0x4007152E),
+                            .40f to Color(0xCF07152E), .68f to Color(0xE007152E), 1f to Color(0xED07152E))
+                        else arrayOf(0f to Color(0xED07152E), .32f to Color(0xE007152E),
+                            .60f to Color(0xCF07152E), .67f to Color(0x4007152E), 1f to Color(0x1007152E))
+                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(*stops)))
+                    }
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
                         .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),
@@ -2726,7 +2758,7 @@ private fun NoraGroupSortRow(count: Int, order: NoraGroupOrder, onChange: (NoraG
 private fun NoraSubscriptionToolbar(
     showingConfigs: Boolean,
     total: Int, online: Int, syncing: Boolean,
-    canRefresh: Boolean, onRefresh: () -> Unit,
+    canRefresh: Boolean, onRefresh: () -> Unit, onCancelRefresh: () -> Unit,
     canImport: Boolean,
     onShowConfigs: (Boolean) -> Unit,
     onAdd: () -> Unit
@@ -2741,8 +2773,10 @@ private fun NoraSubscriptionToolbar(
                     fontWeight = FontWeight.Bold)
                 Text(persianNumber("$total گروه · $online آنلاین فعال"), color = muted, fontSize = 12.sp)
             }
-            if (online > 0) TextButton(enabled = canRefresh, onClick = onRefresh) {
-                Text(if (syncing) "در حال دریافت…" else "به‌روزرسانی همه", fontSize = 12.sp)
+            if (syncing) TextButton(onClick = onCancelRefresh) {
+                Text("لغو به‌روزرسانی", color = amber, fontSize = 12.sp)
+            } else if (online > 0) TextButton(enabled = canRefresh, onClick = onRefresh) {
+                Text("به‌روزرسانی همه", fontSize = 12.sp)
             }
         }
         Button(
@@ -3004,7 +3038,7 @@ private fun NoraSubscriptionConfigRow(node: NoraNode, active: Boolean, onDetails
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(node.displayName.ifBlank { node.countryName }, color = light, fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(node.protocol, node.countryName, if (active) "مسیر فعال" else "")
+            Text(listOf(node.protocol, NoraRouteSelector.ingressLabel(node), if (active) "مسیر فعال" else "")
                 .filter { it.isNotBlank() }.joinToString(" · "), color = if (active) cyan else muted,
                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -3042,7 +3076,7 @@ private fun NoraSubscriptionConfigDialog(
         title = { Text(node.displayName.ifBlank { node.countryName }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(node.countryName + " · " + node.geoLabel(), color = muted)
+                Text(NoraRouteSelector.ingressLabel(node) + " · " + node.geoLabel(), color = muted)
                 node.endpoint?.dnsMs?.let { Text("پاسخ DNS  " + noraConfigDelay(it), color = muted) }
                 node.endpoint?.tcpMs?.let { Text("اتصال TCP  " + noraConfigDelay(it), color = muted) }
                 if (node.protocol.isNotBlank()) Text("پروتکل: " + node.protocol, color = muted)
@@ -3237,7 +3271,7 @@ private fun NoraCountryServersDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = surface,
-        title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.countryName ?: "سرورهای این لوکیشن") },
+        title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.let(NoraRouteSelector::ingressLabel) ?: "سرورهای این لوکیشن") },
         text = {
             val recommended = options.firstOrNull()
             if (blockedReason != null) {

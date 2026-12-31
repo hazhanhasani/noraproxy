@@ -24,6 +24,21 @@ internal static class WindowsDynamicThemeTests
         Equal(DynamicOccasion.NewYear, At(newYear).Occasion);
         Equal(DynamicOccasion.NewYear, At(newYear.AddDays(1).AddTicks(-1)).Occasion);
         Equal(DynamicOccasion.None, At(newYear.AddDays(1)).Occasion);
+        Equal(DynamicOccasion.None, At(newYear.AddHours(-6).AddTicks(-1)).Occasion);
+        Equal(DynamicOccasion.NewYear, At(newYear.AddHours(-6)).Occasion);
+        var winter = At(new DateTime(2026, 12, 15, 20, 0, 0));
+        var normal = ThemeLayer.Default;
+        var festive = winter with { Occasion = DynamicOccasion.NewYear };
+        Artwork("snow", WindowsThemeLayers.Atmosphere(winter, normal, "heavy-snow"));
+        Artwork("rain", WindowsThemeLayers.Atmosphere(winter, normal, "heavy-rain"));
+        Artwork("fog", WindowsThemeLayers.Atmosphere(winter, normal, "fog"));
+        Artwork("night", WindowsThemeLayers.Atmosphere(winter, normal, "sunny"));
+        Artwork("winter_clear", WindowsThemeLayers.Atmosphere(winter with { Daypart = DynamicDaypart.Noon }, normal, "sunny"));
+        Artwork("new_year", WindowsThemeLayers.Atmosphere(festive, normal, "snow"));
+        Artwork("yalda", WindowsThemeLayers.Atmosphere(winter with { Occasion = DynamicOccasion.Yalda }, normal, null));
+        Artwork("nowruz", WindowsThemeLayers.Atmosphere(winter with { Occasion = DynamicOccasion.Nowruz }, normal, null));
+        Artwork(null, WindowsThemeLayers.Atmosphere(festive, normal with { Effect = "still" }, "snow"));
+        Artwork(null, WindowsThemeLayers.Atmosphere(festive, normal with { Intensity = 0 }, "snow"));
 
         var equinoxMonthStart = new DateTime(2026, 3, 1);
         Equal(DynamicSeason.Spring, At(equinoxMonthStart).Season);
@@ -79,6 +94,11 @@ internal static class WindowsDynamicThemeTests
 
     private static DynamicThemeScene At(DateTime local, double? latitude = null) =>
         WindowsDynamicThemePolicy.Resolve(local, latitude);
+
+    private static void Artwork(string? expected, string? actual)
+    {
+        if (expected != actual) throw new InvalidOperationException($"Atmosphere: expected {expected}, got {actual}.");
+    }
 
     private static void Equal<T>(T expected, T actual) where T : Enum
     {

@@ -96,13 +96,15 @@ def exercise(adb, screen, launch, app):
             image = image.convert("RGB")
             return image.crop(globe_crop(image.width, image.height, connected[0]))
 
-    def await_image(predicate):
+    def await_image(label, predicate, reference):
+        deltas = []
         for _ in range(10):
             frame = snapshot()
+            deltas.append(round(distance(reference, frame), 3))
             if predicate(frame):
                 return frame
             time.sleep(.4)
-        raise AssertionError("Native globe did not settle into the expected scene")
+        raise AssertionError(f"Native globe did not settle: {label}; observed RGB deltas={deltas}")
 
     out = Path("android-theme-previews")
     out.mkdir(exist_ok=True)
@@ -115,13 +117,13 @@ def exercise(adb, screen, launch, app):
         # Require repeatability at zero motion over successive real renders.
         time.sleep(2)
         first = snapshot()
-        a = await_image(lambda frame: distance(first, frame) <= .25)
+        a = await_image("morning stable", lambda frame: distance(first, frame) <= .25, first)
         a.save(out / "01-rtl-morning.png")
         assert_same_session()
 
         set_zone(evening, range(19, 23))
-        b = await_image(lambda frame: distance(a, frame) >= .65)
-        b = await_image(lambda frame: distance(b, frame) <= .25)
+        b = await_image("evening changed", lambda frame: distance(a, frame) >= .65, a)
+        b = await_image("evening stable", lambda frame: distance(b, frame) <= .25, b)
         b.save(out / "02-rtl-evening-live.png")
         separation = distance(a, b)
         assert_same_session()
@@ -136,7 +138,7 @@ def exercise(adb, screen, launch, app):
         set_zone(morning, range(7, 11))
         assert_same_session()
         launch()
-        a_again = await_image(lambda frame: distance(a, frame) <= .25 and distance(b, frame) >= .65)
+        a_again = await_image("morning restored", lambda frame: distance(a, frame) <= .25 and distance(b, frame) >= .65, a)
         a_again.save(out / "03-rtl-morning-resumed.png")
         assert_same_session()
         adb("shell", "ping", "-c", "1", "-W", "4", "198.18.92.1")

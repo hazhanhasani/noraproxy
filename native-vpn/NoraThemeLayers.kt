@@ -57,6 +57,38 @@ internal class NoraCalendarEngine(input: InputStream) {
     }
 }
 
+/** Offline editorial artwork only. It never asserts a literal location or forecast. */
+internal fun noraAtmosphereId(scene: NoraThemeScene, layer: NoraLayer, weather: String?): String? {
+    if (layer.effect == "still" || layer.intensity == 0) return null
+    when (scene.occasion) {
+        NoraThemeOccasion.GREGORIAN_NEW_YEAR -> return "new_year"
+        NoraThemeOccasion.YALDA -> return "yalda"
+        NoraThemeOccasion.NOWRUZ -> return "nowruz"
+        NoraThemeOccasion.NONE -> Unit
+    }
+    val night = scene.daypart == NoraThemeDaypart.EVENING || scene.daypart == NoraThemeDaypart.MIDNIGHT
+    val effect = weather ?: layer.effect.takeUnless { it == "auto" }
+    return when (effect) {
+        "light-snow", "snow", "heavy-snow", "blizzard" -> "snow"
+        "light-rain", "rain", "heavy-rain", "sleet", "storm", "thunder" -> "rain"
+        "cloudy", "fog", "partly-cloudy" -> "fog"
+        "dust" -> "dust"
+        "very-cold" -> "winter_clear"
+        "stars", "sparks" -> "night"
+        "very-hot" -> "sun"
+        "sunny" -> if (night) "night" else if (scene.season == NoraThemeSeason.WINTER) "winter_clear" else "sun"
+        "petals" -> "spring"
+        "leaves" -> "autumn"
+        "seeds" -> "yalda"
+        else -> when (scene.season) {
+            NoraThemeSeason.SPRING -> "spring"
+            NoraThemeSeason.SUMMER -> if (night) "night" else "sun"
+            NoraThemeSeason.AUTUMN -> "autumn"
+            NoraThemeSeason.WINTER -> "snow"
+        }
+    }
+}
+
 internal object NoraWeatherPolicy {
     fun cell(lat: Double, lon: Double): String {
         require(lat in -90.0..90.0 && lon in -180.0..180.0)

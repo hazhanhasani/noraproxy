@@ -22,12 +22,12 @@ def import_button(tree, package):
 def location_controls(find):
     """Changing sort or source is local and reset must collapse the filter panel."""
     find("فیلتر پینگ و مرتب‌سازی", tap=True)
-    find("موقعیت سرور")
+    find("موقعیت ورودی")
     find("کمترین پینگ", tap=True)
     find("نامشخص", tap=True)
     find("حذف فیلترها", tap=True)
     nodes = find("فیلتر پینگ و مرتب‌سازی")
-    assert not any(label in ("حذف فیلترها", "موقعیت سرور") for label, _ in nodes)
+    assert not any(label in ("حذف فیلترها", "موقعیت ورودی") for label, _ in nodes)
 
 
 def subscription_controls(find):

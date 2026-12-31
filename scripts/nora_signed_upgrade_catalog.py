@@ -33,6 +33,12 @@ class Lane:
 
 
 def predecessor_lanes(version: str) -> tuple[Lane, ...]:
+    if version == "0.4.0-beta.1":
+        return (
+            Lane("0.3.9", 4000260, "7d1ba6aaf2af140f2b1d2538ac2727a1d2d149b9ae1b132557ed6182a099cc16", True),
+            Lane("0.3.9", 4000260, "40ebdd868d75a143dc789eeb834a564b3e1839c4549faccd222070854ec18f6c", False),
+            *predecessor_lanes("0.3.9")[2:],
+        )
     if not _VERSION.fullmatch(version) or tuple(map(int, version.split("."))) <= (0, 3, 3):
         raise ValueError("This gate requires a canonical stable version above 0.3.3")
     if version == "0.3.4":
