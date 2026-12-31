@@ -169,7 +169,7 @@ internal object NoraRouteSelector {
     ): NoraCountry {
         if (connected) {
             val latest = probe.latest
-            val exit = if (currentRoute != null && latest?.route == currentRoute &&
+            val exit = if (currentRoute != null && latest != null && latest.route == currentRoute &&
                 latest.latencyMs > 0L && probe.status == NoraProbeStatus.Completed)
                 country(probe.exitCountry) else null
             return exit?.copy(name = "خروجی: ${exit.name}")
