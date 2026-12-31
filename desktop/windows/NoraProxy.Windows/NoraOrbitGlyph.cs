@@ -12,6 +12,10 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
         nameof(Progress), typeof(double), typeof(NoraOrbitGlyph),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
+    private static readonly DependencyProperty RotationFrameProperty = DependencyProperty.Register(
+        "RotationFrame", typeof(double), typeof(NoraOrbitGlyph),
+        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
+    private bool _rotating;
     public static readonly DependencyProperty AccentProperty = DependencyProperty.Register(
         nameof(Accent), typeof(Color), typeof(NoraOrbitGlyph),
         new FrameworkPropertyMetadata(Color.FromRgb(98, 227, 255), FrameworkPropertyMetadataOptions.AffectsRender));
@@ -24,7 +28,9 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     public Color Accent { get => (Color)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     private static readonly Point Origin = new(0, 0);
     private const double OrbitRadius = 60;
-    private static readonly Lazy<BitmapSource?> Globe = new(LoadGlobe);
+    private static readonly Lazy<BitmapSource?> Globe = new(() => LoadGlobe("Nora.Globe.png"));
+    private static readonly Lazy<BitmapSource?> GlobeSpin = new(() => LoadGlobe("Nora.GlobeSpin.jpg"));
+    private static readonly Geometry SphereClip = ClipSphere();
     private static readonly Geometry UpperArc = Arc(-145, -83);
     private static readonly Geometry LowerArc = Arc(38, 110);
     private static Point OnOrbit(double angle)
@@ -44,11 +50,17 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         geometry.Freeze();
         return geometry;
     }
-    private static BitmapSource? LoadGlobe()
+    private static Geometry ClipSphere()
+    {
+        var geometry = new EllipseGeometry(Origin,49,49);
+        geometry.Freeze();
+        return geometry;
+    }
+    private static BitmapSource? LoadGlobe(string resource)
     {
         try
         {
-            using var stream = typeof(NoraOrbitGlyph).Assembly.GetManifestResourceStream("Nora.Globe.png");
+            using var stream = typeof(NoraOrbitGlyph).Assembly.GetManifestResourceStream(resource);
             if (stream == null) return null;
             var image = new BitmapImage();
             image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
@@ -62,6 +74,19 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     }
     private static SolidColorBrush Tint(Color color, double alpha = 1) =>
         new(Color.FromArgb((byte)(alpha * 255), color.R, color.G, color.B));
+
+    internal void SetRotation(bool enabled)
+    {
+        enabled = enabled && IsVisible && SystemParameters.ClientAreaAnimation;
+        if (enabled == _rotating) return;
+        BeginAnimation(RotationFrameProperty, null);
+        SetValue(RotationFrameProperty,0d);
+        _rotating = enabled && GlobeSpin.Value is { PixelWidth: 1600, PixelHeight: 1920 };
+        if (!_rotating) return;
+        var spin = new DoubleAnimation(0,120,TimeSpan.FromSeconds(12)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(spin,10);
+        BeginAnimation(RotationFrameProperty,spin);
+    }
 
     public void Play(Color accent, bool busy, bool animate)
     {
@@ -87,7 +112,15 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         dc.DrawEllipse(null, new Pen(Tint(Accent, .16), .65), Origin, OrbitRadius, OrbitRadius);
         dc.DrawGeometry(null, new Pen(Tint(Accent, .62), 1.05), UpperArc);
         dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .85), LowerArc);
-        if (Globe.Value is { } image)
+        if (_rotating && GlobeSpin.Value is { } atlas)
+        {
+            int frame = Math.Clamp((int)(double)GetValue(RotationFrameProperty),0,119);
+            // Fixed on-screen crop from the shared 10 × 12 projection atlas, no per-frame decoding.
+            dc.PushClip(SphereClip);
+            dc.DrawImage(atlas,new Rect(-49-(frame%10)*98,-49-(frame/10)*98,980,1176));
+            dc.Pop();
+        }
+        else if (Globe.Value is { } image)
             dc.DrawImage(image, new Rect(-49,-49,98,98));
         else
             dc.DrawEllipse(new RadialGradientBrush(Sea,Color.FromRgb(11,32,77)),null,Origin,49,49);

@@ -89,6 +89,7 @@ public partial class MainWindow
             stop, new(Color.FromRgb(11, 32, 72), .5), new(Color.FromRgb(7, 21, 46), 1)
         }, 32);
         var animate = CanAnimateHome;
+        HomeOrbit.SetRotation(animate && IsHomeOrbitInViewport());
         if (animate && sky != _heroSky)
             stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(_heroSky, sky,
                 TimeSpan.FromMilliseconds(490)) { FillBehavior = FillBehavior.Stop });
@@ -109,5 +110,6 @@ public partial class MainWindow
     {
         _animatedHeroStop?.BeginAnimation(GradientStop.ColorProperty, null);
         HomeOrbit.BeginAnimation(NoraOrbitGlyph.ProgressProperty, null);
+        HomeOrbit.SetRotation(false);
     }
 }

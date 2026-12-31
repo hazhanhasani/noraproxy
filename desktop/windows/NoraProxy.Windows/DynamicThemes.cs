@@ -21,6 +21,7 @@ public partial class MainWindow
         Deactivated += OnThemeVisibilityChanged;
         StateChanged += OnThemeVisibilityChanged;
         HomePage.IsVisibleChanged += OnThemeHomeVisibilityChanged;
+        HomePage.ScrollChanged += (_, _) => HomeOrbit.SetRotation(CanAnimateHome && IsHomeOrbitInViewport());
         SystemEvents.TimeChanged += OnThemeTimeChanged;
         SystemParameters.StaticPropertyChanged += OnThemeSystemParametersChanged;
         Closed += OnThemeClosed;
@@ -48,6 +49,7 @@ public partial class MainWindow
     private void OnThemeClosed(object? sender, EventArgs e)
     {
         _themeClosed = true;
+        HomeOrbit.SetRotation(false);
         StopThemeWork();
         _themeHome = null;
         HomeThemeArtwork.RenderTheme(null);
@@ -83,6 +85,7 @@ public partial class MainWindow
         ThemeImage.Source = appearance?.Layer?.Asset is { } digest ? _delivery?.Images.GetValueOrDefault(digest) : null;
         ThemeProvider.Visibility = appearance?.Weather != null ? Visibility.Visible : Visibility.Collapsed;
         ThemeParticles.SetScene(appearance, CanAnimateHome);
+        HomeOrbit.SetRotation(CanAnimateHome && IsHomeOrbitInViewport());
         if (!CanAnimateHome) StopHomeMotion();
         if (_themeHome != appearance)
         {
@@ -103,6 +106,19 @@ public partial class MainWindow
         }
         _themeClock.Interval = TimeSpan.FromTicks(Math.Max(remaining,TimeSpan.TicksPerMillisecond*10));
         _themeClock.Start();
+    }
+
+    private bool IsHomeOrbitInViewport()
+    {
+        if (!HomeOrbit.IsLoaded || !HomeOrbit.IsVisible || !HomePage.IsVisible) return false;
+        try
+        {
+            var bounds = HomeOrbit.TransformToAncestor(HomePage).TransformBounds(new Rect(HomeOrbit.RenderSize));
+            var viewport = new Rect(0,0,Math.Max(0,HomePage.ActualWidth),Math.Max(0,HomePage.ActualHeight));
+            var visible = Rect.Intersect(bounds,viewport);
+            return !visible.IsEmpty && visible.Width > 0 && visible.Height > 0;
+        }
+        catch (InvalidOperationException) { return false; }
     }
 
     // Windows exposes battery saver directly; a missing power status means conservative motion.

@@ -45,6 +45,7 @@ class AtmosphereAssets(unittest.TestCase):
             prepare_nora_theme_geography(src)
             generated = (src / 'java/com/v2ray/ang/ui/main/NoraAndroidThemeArt.kt').read_text()
             self.assertEqual((ART.parent / 'globe/nora_globe.png').read_bytes(), (src / 'res/drawable-nodpi/nora_globe.png').read_bytes())
+            self.assertEqual((ART.parent / 'globe/nora_globe_spin.jpg').read_bytes(), (src / 'res/drawable-nodpi/nora_globe_spin.jpg').read_bytes())
             for id in IDS:
                 self.assertIn(f'"{id}" -> R.drawable.nora_atmosphere_{id}', generated)
                 self.assertEqual((ART / f'{id}.jpg').read_bytes(), (src / 'res/drawable-nodpi' / f'nora_atmosphere_{id}.jpg').read_bytes())
@@ -54,6 +55,7 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertIn('design/nora-dynamic-themes/atmospheres/*.jpg', project)
         self.assertIn('Nora.Atmosphere.%(Filename)%(Extension)', project)
         self.assertIn('Nora.Globe.png', project)
+        self.assertIn('Nora.GlobeSpin.jpg', project)
 
     def test_globe_budget_projection_source_and_png(self):
         import hashlib
@@ -63,6 +65,23 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertEqual(b'\x89PNG\r\n\x1a\n', data[:8])
         self.assertEqual((384,384),struct.unpack_from('>II',data,16))
         self.assertLess(len(data),160*1024)
+        atlas = (globe / 'nora_globe_spin.jpg').read_bytes()
+        self.assertEqual((1600,1920), jpeg_size(atlas))
+        self.assertLess(len(atlas),1280*1024)
+
+    def test_rotation_budget_and_lifecycle_contract(self):
+        android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
+        self.assertIn('rotationEnabled = animate && onScreen',android)
+        self.assertIn('withContext(Dispatchers.IO)',android)
+        self.assertIn('delay(100L)',android)
+        self.assertIn('srcSize = IntSize(160,160)',android)
+        windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
+        self.assertIn('Timeline.SetDesiredFrameRate(spin,10)',windows)
+        self.assertIn('TimeSpan.FromSeconds(12)',windows)
+        lifecycle=(ROOT/'desktop/windows/NoraProxy.Windows/DynamicThemes.cs').read_text()
+        self.assertIn('CanAnimateHome && IsHomeOrbitInViewport()',lifecycle)
+        home=(ROOT/'desktop/windows/NoraProxy.Windows/HomeMotion.cs').read_text()
+        self.assertIn('HomeOrbit.SetRotation(false)',home)
 
 if __name__ == '__main__':
     unittest.main()

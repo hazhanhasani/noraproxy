@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -20,11 +22,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -88,7 +99,33 @@ internal fun NoraOrbit(
         }
     }
     val globe = ImageBitmap.imageResource(R.drawable.nora_globe)
-    Spacer(modifier.drawWithCache {
+    val context = LocalContext.current.applicationContext
+    var onScreen by remember { mutableStateOf(false) }
+    val rotationEnabled = animate && onScreen
+    val atlas by produceState<ImageBitmap?>(null, rotationEnabled, context) {
+        value = null
+        if (rotationEnabled) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    BitmapFactory.decodeResource(context.resources, R.drawable.nora_globe_spin,
+                        BitmapFactory.Options().apply { inScaled = false })
+                        ?.takeIf { it.width == 1600 && it.height == 1920 }?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+    }
+    val frame = remember { mutableIntStateOf(0) }
+    LaunchedEffect(rotationEnabled, atlas) {
+        frame.intValue = 0
+        if (rotationEnabled && atlas != null) {
+            val start = SystemClock.elapsedRealtime()
+            while (true) {
+                frame.intValue = (((SystemClock.elapsedRealtime() - start) / 100L) % 120L).toInt()
+                delay(100L)
+            }
+        }
+    }
+    Spacer(modifier.onGloballyPositioned { onScreen = !it.boundsInWindow().isEmpty }.drawWithCache {
         val unit = size.minDimension / 140f
         val radius = 49f * unit
         val center = Offset(size.width / 2, size.height / 2)
@@ -103,6 +140,7 @@ internal fun NoraOrbit(
         ), center, 72f * unit)
         val diameter = (radius * 2).roundToInt().coerceAtLeast(1)
         val globeOrigin = IntOffset((center.x-radius).roundToInt(), (center.y-radius).roundToInt())
+        val globeClip = Path().apply { addOval(Rect(center.x-radius,center.y-radius,center.x+radius,center.y+radius)) }
         val orbitTopLeft = center - Offset(orbitRadius, orbitRadius)
         val orbitSize = Size(orbitRadius * 2, orbitRadius * 2)
         // An approximate lit disc only; no moonrise/astronomical label. The normalized
@@ -136,7 +174,15 @@ internal fun NoraOrbit(
                 style = Stroke(1.05f * unit))
             drawArc(accent.copy(alpha = .38f), 38f, 72f, false, orbitTopLeft, orbitSize,
                 style = Stroke(.85f * unit))
-            drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
+            val rotating = atlas
+            if (rotationEnabled && rotating != null) {
+                val i = frame.intValue.coerceIn(0,119)
+                // Sequential projections rotate the real map around its polar axis, never the flat UI.
+                clipPath(globeClip) {
+                    drawImage(rotating, srcOffset = IntOffset((i % 10)*160,(i / 10)*160),
+                        srcSize = IntSize(160,160), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
+                }
+            } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
             drawCircle(palette.globe.copy(alpha = .10f), radius, center)
             drawCircle(accent.copy(alpha = .58f), radius, center, style = Stroke(.72f * unit))
             // Decorative orbit markers are positioned on the ring, not on cities or IP paths.
