@@ -79,7 +79,20 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Publish Android stable only after exact signed acceptance (build-only by default)'
+        description: 'Publish Android only after exact signed acceptance (build-only by default)'
+        required: false
+        default: false
+        type: boolean
+      release_channel:
+        description: 'APK version and publication channel must agree'
+        required: true
+        default: stable
+        type: choice
+        options:
+          - stable
+          - beta
+      notify_telegram:
+        description: 'Send the release to the public Telegram channel only when explicitly selected'
         required: false
         default: false
         type: boolean
@@ -300,7 +313,7 @@ jobs:
           import re
           from pathlib import Path
           gradle = Path("upstream/V2rayNG/app/build.gradle.kts").read_text(encoding="utf-8")
-          version = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"', gradle, re.M)
+          version = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle, re.M)
           code = re.search(r'^\s*versionCode\s*=\s*(\d+)', gradle, re.M)
           assert version is not None and code is not None, "Gradle version information missing"
           assert 'applicationId = "app.noraproxy"' in gradle, "Unexpected Android package ID"
@@ -806,6 +819,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NORA_VERSION: ${{ needs.build-native-vpn.outputs.version }}
           NORA_TAG: ${{ needs.build-native-vpn.outputs.tag }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel }}
           PHYSICAL_OPENVPN_STATUS: ${{ inputs.physical_openvpn_status }}
           APPROVE_UNVERIFIED_OPENVPN: ${{ inputs.approve_unverified_openvpn }}
         shell: bash
@@ -817,17 +831,23 @@ jobs:
           test -s "$CHECKSUM"
           (cd signed && sha256sum --check ./*.apk.sha256)
 
-          # Never replace an existing published APK (stable content/version).
+          # Verify the channel even when a release already exists.
+          python3 scripts/nora_release_version.py validate-android "$NORA_TAG" --channel "$RELEASE_CHANNEL" < /dev/null
+          # Never replace an existing published APK.
           if gh release view "$NORA_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $NORA_TAG already exists. Check its Telegram receipt before using the separate delivery workflow." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          # Reject publication of an older version after a newer stable release.
-          PUBLISHED_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
-            --json tagName,isDraft,isPrerelease \
-            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName')"
-          printf '%s\n' "$PUBLISHED_TAGS" | python3 scripts/nora_release_version.py validate "$NORA_TAG" --prefix v
+          # Reject any downgrade across both Android distribution tracks.
+          PUBLISHED_TAGS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name')"
+          printf '%s\n' "$PUBLISHED_TAGS" | python3 scripts/nora_release_version.py validate-android "$NORA_TAG" --channel "$RELEASE_CHANNEL"
+          if [[ "$RELEASE_CHANNEL" == beta ]]; then
+            release_flags=(--prerelease --latest=false)
+          else
+            release_flags=(--latest)
+          fi
 
           NOTES="release-notes/$NORA_TAG.fa.txt"
           test -s "$NOTES"
@@ -843,13 +863,13 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "NoraProxy $NORA_VERSION" \
             --notes-file "$NOTES" \
-            --latest
+            "${release_flags[@]}"
           echo "New signed release $NORA_TAG is now available to the Android updater."
           echo "published_tag=$NORA_TAG" >> "$GITHUB_OUTPUT"
 
   telegram:
     needs: publish-release
-    if: needs.publish-release.outputs.published_tag != '' && inputs.physical_openvpn_status == 'not_applicable_paused'
+    if: needs.publish-release.outputs.published_tag != '' && inputs.release_channel == 'stable' && inputs.notify_telegram == true && inputs.physical_openvpn_status == 'not_applicable_paused'
     permissions:
       contents: write
     uses: ./.github/workflows/telegram-release.yml

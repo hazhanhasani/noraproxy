@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from nora_release_version import next_version, parts, validate_release
+import nora_release_version as policy
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -29,3 +30,34 @@ class ReleaseVersionTests(unittest.TestCase):
             validate_release("v0.2.5", "v", ["v0.2.44"])
         with self.assertRaises(ValueError):
             validate_release("windows-preview-v0.2.0", "windows-preview-v", ["windows-preview-v0.2.0"])
+
+    def test_android_beta_is_newer_and_explicitly_channel_matched(self):
+        cases = [
+            ("v0.4.0-beta.1", "beta", ["v0.3.9", "v0.3.5-beta.1"], True),
+            ("v0.4.0-beta.1", "stable", ["v0.3.9"], False),
+            ("v0.4.0", "beta", ["v0.3.9"], False),
+            ("v0.4.0-beta.1", "beta", ["v0.4.0-beta.2"], False),
+            ("v0.4.0-beta.2", "beta", ["v0.4.0"], False),
+            ("v0.4.0-beta.10", "beta", ["v0.4.0-beta.9"], True),
+            ("v0.4.0-beta.01", "beta", [], False),
+            ("v0.4.0", "stable", ["v0.4.0-beta.10"], True),
+            ("v0.4.0", "stable", ["v0.4.1-beta.1"], False),
+        ]
+        for tag, channel, published, valid in cases:
+            with self.subTest(tag=tag, channel=channel, published=published):
+                if valid:
+                    policy.validate_android_release(tag, channel, published)
+                else:
+                    with self.assertRaises(ValueError):
+                        policy.validate_android_release(tag, channel, published)
+
+    def test_native_release_workflow_requires_explicit_beta_channel(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/native-vpn.yml").read_text()
+        signed = (root / ".github/workflows/android-signed-upgrade.yml").read_text()
+        self.assertIn("release_channel:", workflow)
+        self.assertIn('validate-android "$NORA_TAG" --channel "$RELEASE_CHANNEL"', workflow)
+        self.assertIn('release_flags=(--prerelease --latest=false)', workflow)
+        self.assertIn("inputs.release_channel == 'stable' && inputs.notify_telegram == true", workflow)
+        self.assertIn('(-beta[.][1-9][0-9]{0,8})?', signed)
+        self.assertIn("needs: [build-native-vpn, signed-upgrade]", workflow)
