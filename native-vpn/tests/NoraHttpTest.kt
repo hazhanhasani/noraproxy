@@ -65,6 +65,40 @@ class NoraHttpTest {
         }
     }
 
+    @Test fun slowTrickleCannotHoldSubscriptionRefreshUntilEveryByteArrives() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 5_000
+            val local = request.copy(url = "http://127.0.0.1:${server.localPort}/sub",
+                timeout = 800, httpPort = 0, proxyUsername = null, proxyPassword = null)
+            val started = System.nanoTime()
+            val fetch = async(Dispatchers.IO) {
+                runCatching { HttpUtil.getUrlContentWithUserAgent(local) }.exceptionOrNull()
+            }
+            server.accept().use { peer ->
+                peer.soTimeout = 5_000
+                val reader = peer.getInputStream().bufferedReader()
+                while (!reader.readLine().isNullOrEmpty()) { /* drain request headers */ }
+                peer.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n".toByteArray())
+                val trickle = launch(Dispatchers.IO) {
+                    repeat(100) {
+                        try {
+                            peer.getOutputStream().write(65)
+                            peer.getOutputStream().flush()
+                            kotlinx.coroutines.delay(80)
+                        } catch (_: IOException) { return@launch }
+                    }
+                }
+                try {
+                    assertTrue(kotlinx.coroutines.withTimeout(3_500) { fetch.await() } is IOException)
+                    assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 3_500)
+                } finally {
+                    peer.close()
+                    trickle.cancelAndJoin()
+                }
+            }
+        }
+    }
+
     @Test fun leavingWhileAwaitingTheExitIpClosesTheActualSocket() = runBlocking {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 5_000

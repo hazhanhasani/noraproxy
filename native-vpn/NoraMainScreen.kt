@@ -487,7 +487,9 @@ fun MainScreen(
     LaunchedEffect(appState.groups, appState.isTesting, loading) { refreshTick++ }
     // MMKV profile parsing and quality sorting can touch hundreds of nodes:
     // keep both strictly off the Compose UI thread during scrolling.
-    var routeSnapshot by remember(appState.selectedGroupId, refreshedRoutes) {
+    // Keep the last readable list through a refresh/re-key; load the saved index
+    // even on cold entry while the network request is in progress.
+    var routeSnapshot by remember(appState.selectedGroupId) {
         mutableStateOf<List<NoraNode>?>(null)
     }
     LaunchedEffect(
@@ -496,7 +498,7 @@ fun MainScreen(
     ) {
         val groupId = appState.selectedGroupId
         val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
-        if (syncingGroups) return@LaunchedEffect
+        if (syncingGroups && routeSnapshot != null) return@LaunchedEffect
         routeSnapshot = withContext(Dispatchers.IO) {
             val base = NoraRouteSelector.load(groupId)
             val sorted = if (smartMode) routeHealthHistory.rank(
@@ -1294,6 +1296,9 @@ fun MainScreen(
                             item {
                                 routeBlock?.let { Text(it, color = amber, fontSize = 13.sp,
                                     modifier = Modifier.padding(vertical = 8.dp)) }
+                                if (syncingGroups) TextButton(onClick = { NoraVisits.cancelRefresh() }) {
+                                    Text("لغو به‌روزرسانی", color = amber, fontSize = 12.sp)
+                                }
                                 NoraSearch(locationQuery, "کشور، کد کشور، پروتکل یا نام سرور") { locationQuery = it }
                                 Spacer(Modifier.height(10.dp))
                                 NoraSegments(NoraLocationTab.entries, locationTab, { it.label }) {
@@ -1515,6 +1520,7 @@ fun MainScreen(
                                     syncing = syncingGroups,
                                     canRefresh = canRefresh,
                                     onRefresh = { NoraVisits.request(mainViewModel, NoraRequest.Update) },
+                                    onCancelRefresh = { NoraVisits.cancelRefresh() },
                                     canImport = canImport,
                                     onShowConfigs = {
                                         showSubscriptionConfigs = it
@@ -2726,7 +2732,7 @@ private fun NoraGroupSortRow(count: Int, order: NoraGroupOrder, onChange: (NoraG
 private fun NoraSubscriptionToolbar(
     showingConfigs: Boolean,
     total: Int, online: Int, syncing: Boolean,
-    canRefresh: Boolean, onRefresh: () -> Unit,
+    canRefresh: Boolean, onRefresh: () -> Unit, onCancelRefresh: () -> Unit,
     canImport: Boolean,
     onShowConfigs: (Boolean) -> Unit,
     onAdd: () -> Unit
@@ -2741,8 +2747,10 @@ private fun NoraSubscriptionToolbar(
                     fontWeight = FontWeight.Bold)
                 Text(persianNumber("$total گروه · $online آنلاین فعال"), color = muted, fontSize = 12.sp)
             }
-            if (online > 0) TextButton(enabled = canRefresh, onClick = onRefresh) {
-                Text(if (syncing) "در حال دریافت…" else "به‌روزرسانی همه", fontSize = 12.sp)
+            if (syncing) TextButton(onClick = onCancelRefresh) {
+                Text("لغو به‌روزرسانی", color = amber, fontSize = 12.sp)
+            } else if (online > 0) TextButton(enabled = canRefresh, onClick = onRefresh) {
+                Text("به‌روزرسانی همه", fontSize = 12.sp)
             }
         }
         Button(

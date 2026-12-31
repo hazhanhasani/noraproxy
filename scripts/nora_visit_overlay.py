@@ -99,8 +99,15 @@ def _foreground_http(root, replace):
             "        onResponseHeaders: ((Headers) -> Unit)? = null,\n"
             "        visit: Long? = null,\n        received: () -> Unit = {}")
     replace(http, '                    LogUtil.d(AppConfig.TAG, "Adding custom header: $key")\n', '')
+    # A read timeout limits idle reads, not a slow trickle. One monotonic
+    # absolute deadline covers the entire attempt, including every redirect.
+    replace(http, "        val maxRedirects = 3",
+            """        val maxRedirects = 3
+        val subscriptionDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS
+            .toNanos(request.timeout.toLong().coerceIn(1L, 30_000L))""")
     old = "            client.newCall(requestBuilder.build()).execute().use { response ->\n                when {"
     replace(http, old, f"""            val call = client.newCall(requestBuilder.build())
+            call.timeout().deadlineNanoTime(subscriptionDeadline)
             if (visit != null) {visit}.register(visit, call)
             try {{
                 call.execute().use {{ response ->

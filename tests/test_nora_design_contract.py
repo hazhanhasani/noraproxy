@@ -214,6 +214,14 @@ class NoraDesignContractTest(unittest.TestCase):
             self.assertNotIn(automatic, self.ui)
         self.assertIn("probe.second.isNotEmpty()", self.ui)
 
+    def test_subscription_refresh_preserves_visible_route_snapshot_and_can_cancel(self):
+        self.assertIn("var routeSnapshot by remember(appState.selectedGroupId) {", self.ui)
+        self.assertIn("if (syncingGroups && routeSnapshot != null) return@LaunchedEffect", self.ui)
+        self.assertIn("NoraVisits.cancelRefresh()", self.ui)
+        self.assertIn("لغو به‌روزرسانی", self.ui)
+        overlay = (MAIN.parents[1] / "scripts/nora_visit_overlay.py").read_text()
+        self.assertIn("call.timeout().deadlineNanoTime(subscriptionDeadline)", overlay)
+
     def test_route_picker_waits_for_selection_and_refresh(self):
         self.assertIn("if (chooseRoute(route, route.countryCode, manualServer = true)) {\n                            countryServerPicker = null", self.ui)
         start = self.ui.index("val ready = withTimeoutOrNull")
