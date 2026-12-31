@@ -1,0 +1,5 @@
+# Nora globe
+
+The shared transparent 384×384 globe is a fixed orthographic illustration, centered on 40°E, 27°N. The camera, coastline and graticule are static design choices, never an IP location or measured route. There are no political borders, city labels or network route claims. Native overlays keep connection accent and the finite status pulse separate from the art and use a single clean ring with two geometric markers instead of a wireframe mesh.
+
+`land.geojson` is Natural Earth 1:110m land v5.1.2, from https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson, public domain under https://www.naturalearthdata.com/about/terms-of-use/. SHA-256 is pinned in `render.py`. The render maps the land mask to a sphere with orthographic projection and offline lighting; it is an illustration, not satellite photography. Recreate with Python, NumPy and Pillow. Neither the app nor normal build fetches map data or runs the renderer. The same compact raster is packaged for Android and Windows.

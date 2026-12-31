@@ -66,6 +66,10 @@ def prepare_nora_theme_geography(src):
     atmosphere_ids = "snow rain fog spring autumn new_year sun winter_clear dust yalda night nowruz".split()
     atmosphere_drawable = src / "res/drawable-nodpi"
     atmosphere_drawable.mkdir(parents=True, exist_ok=True)
+    globe = DESIGN / "globe" / "nora_globe.png"
+    if not globe.is_file() or globe.stat().st_size > 160 * 1024:
+        raise ValueError("Missing or oversized Nora globe")
+    shutil.copyfile(globe, atmosphere_drawable / "nora_globe.png")
     for key in atmosphere_ids:
         image = DESIGN / "atmospheres" / f"{key}.jpg"
         if not image.is_file() or image.stat().st_size > 96 * 1024:

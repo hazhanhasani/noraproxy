@@ -2417,8 +2417,16 @@ private fun NoraHomeContent(
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    // Wide, signed remote images are full hero backgrounds; square art remains a legacy overlay.
+                    val remoteBackdrop = ambient.image?.takeIf { it.width >= 1.65f * it.height }
                     val atmosphereArt = noraAtmosphereId(ambient.scene, ambient.presentation.layer, ambient.weather)
                         ?.let(::noraAtmosphereDrawable).takeIf { ambient.image == null }
+                    val hasBackdrop = remoteBackdrop != null || atmosphereArt != null
+                    remoteBackdrop?.let { art ->
+                        Image(art, contentDescription = null,
+                            modifier = Modifier.matchParentSize().graphicsLayer { scaleX = if (rtl) 1f else -1f },
+                            contentScale = ContentScale.Crop, alpha = if (palette.isNight) .83f else .96f)
+                    }
                     atmosphereArt?.let { art ->
                         Image(painterResource(art), contentDescription = null,
                             modifier = Modifier.matchParentSize().graphicsLayer { scaleX = if (rtl) 1f else -1f },
@@ -2427,14 +2435,14 @@ private fun NoraHomeContent(
                     noraRegionalDrawable(ambient.presentation.layer.landscape ?: ambient.presentation.location.sceneId)?.let { sceneArt ->
                         Image(painterResource(sceneArt), contentDescription = null,
                             modifier = Modifier.matchParentSize(),
-                            contentScale = ContentScale.FillBounds, alpha = if (atmosphereArt != null) .13f else if (palette.isNight) .32f else .24f)
+                            contentScale = ContentScale.FillBounds, alpha = if (hasBackdrop) .13f else if (palette.isNight) .32f else .24f)
                     }
-                    ambient.image?.let {
+                    ambient.image?.takeIf { remoteBackdrop == null }?.let {
                         Image(it, contentDescription = null, modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Fit, alpha = .32f)
                     }
                     NoraThemeParticles(ambient, palette, Modifier.matchParentSize())
-                    if (atmosphereArt != null) {
+                    if (hasBackdrop) {
                         // Keep the text area independently legible, regardless of the decorative scene.
                         val stops = if (rtl) arrayOf(0f to Color(0x1007152E), .33f to Color(0x4007152E),
                             .40f to Color(0xCF07152E), .68f to Color(0xE007152E), 1f to Color(0xED07152E))

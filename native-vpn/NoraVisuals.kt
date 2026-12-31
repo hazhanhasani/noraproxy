@@ -24,8 +24,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -83,75 +87,27 @@ internal fun NoraOrbit(
             signal.snapTo(1f)
         }
     }
+    val globe = ImageBitmap.imageResource(R.drawable.nora_globe)
     Spacer(modifier.drawWithCache {
         val unit = size.minDimension / 140f
         val radius = 49f * unit
         val center = Offset(size.width / 2, size.height / 2)
-        val grid = Stroke(width = .75f * unit)
+        val orbitRadius = 60f * unit
         fun p(x: Int, y: Int) = center + Offset(x * unit, y * unit)
+        fun onOrbit(angle: Float): Offset {
+            val radians = angle * Math.PI / 180
+            return center + Offset(kotlin.math.cos(radians).toFloat(), kotlin.math.sin(radians).toFloat()) * orbitRadius
+        }
         val atmosphere = Brush.radialGradient(listOf(
-            accent.copy(alpha = .38f), palette.halo.copy(alpha = .16f), Color.Transparent
-        ), center, 74f * unit)
-        val sea = Brush.radialGradient(listOf(
-            accent.copy(alpha = .60f), palette.globe, Color(0xFF0B204D)
-        ), p(-34, -35), 86f * unit)
-        val band = Path().apply {
-            moveTo(p(-48, -9).x, p(-48, -9).y)
-            cubicTo(p(-85, 32).x, p(-85, 32).y, p(-43, 69).x, p(-43, 69).y, center.x, p(0, 29).y)
-            cubicTo(p(46, -3).x, p(46, -3).y, p(85, -66).x, p(85, -66).y, p(34, -35).x, p(34, -35).y)
-        }
-        val nodes = listOf(p(-38, 6), p(-5, -24), p(23, 12), p(-8, 36), p(41, -16))
-        val links = Path().apply {
-            moveTo(nodes[0].x, nodes[0].y)
-            quadraticTo(p(-30, -22).x, p(-30, -22).y, nodes[1].x, nodes[1].y)
-            quadraticTo(p(15, -20).x, p(15, -20).y, nodes[2].x, nodes[2].y)
-            quadraticTo(p(16, 31).x, p(16, 31).y, nodes[3].x, nodes[3].y)
-            moveTo(nodes[0].x, nodes[0].y)
-            quadraticTo(p(-9, 17).x, p(-9, 17).y, nodes[2].x, nodes[2].y)
-            quadraticTo(p(39, 2).x, p(39, 2).y, nodes[4].x, nodes[4].y)
-        }
-        // Scatter a bounded, cached decorative pattern (abstract, not route markers).
-        val motif = Path().apply {
-            if (palette.isNight) {
-                listOf(p(-61, -31), p(-42, -57), p(17, -60), p(61, -24), p(59, 29)).forEach { pt ->
-                    moveTo(pt.x - unit, pt.y)
-                    lineTo(pt.x + unit, pt.y)
-                    moveTo(pt.x, pt.y - unit)
-                    lineTo(pt.x, pt.y + unit)
-                }
-            }
-            listOf(p(-60, -13), p(-54, 37), p(47, -50), p(64, 8)).forEach { pt ->
-                val x = pt.x
-                val y = pt.y
-                when (palette.motif) {
-                    NoraThemeMotif.PETALS, NoraThemeMotif.SEEDS -> {
-                        moveTo(x - 3 * unit, y)
-                        quadraticTo(x, y - 5 * unit, x + 4 * unit, y - 2 * unit)
-                        quadraticTo(x + 2 * unit, y + 3 * unit, x - 3 * unit, y)
-                    }
-                    NoraThemeMotif.LEAVES -> {
-                        moveTo(x - 3 * unit, y + 3 * unit)
-                        quadraticTo(x - 4 * unit, y - 3 * unit, x + 4 * unit, y - 4 * unit)
-                        quadraticTo(x + 3 * unit, y + 3 * unit, x - 3 * unit, y + 3 * unit)
-                    }
-                    NoraThemeMotif.SNOW, NoraThemeMotif.STARS, NoraThemeMotif.SUN -> {
-                        moveTo(x - 3 * unit, y)
-                        lineTo(x + 3 * unit, y)
-                        moveTo(x, y - 3 * unit)
-                        lineTo(x, y + 3 * unit)
-                        if (palette.motif == NoraThemeMotif.SNOW) {
-                            moveTo(x - 2 * unit, y - 2 * unit)
-                            lineTo(x + 2 * unit, y + 2 * unit)
-                            moveTo(x + 2 * unit, y - 2 * unit)
-                            lineTo(x - 2 * unit, y + 2 * unit)
-                        }
-                    }
-                }
-            }
-        }
+            palette.halo.copy(alpha = .14f), accent.copy(alpha = .11f), Color.Transparent
+        ), center, 72f * unit)
+        val diameter = (radius * 2).roundToInt().coerceAtLeast(1)
+        val globeOrigin = IntOffset((center.x-radius).roundToInt(), (center.y-radius).roundToInt())
+        val orbitTopLeft = center - Offset(orbitRadius, orbitRadius)
+        val orbitSize = Size(orbitRadius * 2, orbitRadius * 2)
         // An approximate lit disc only; no moonrise/astronomical label. The normalized
         // lunar silhouette is cached with the other shapes and does not start frame loops.
-        val moonCenter = p(-58, -54)
+        val moonCenter = p(-58, -35)
         val moonRadius = 5 * unit
         val moonFace = moon?.takeIf { palette.isNight && it.illuminationStep > 0 }?.let {
             val x = moonCenter.x
@@ -174,42 +130,29 @@ internal fun NoraOrbit(
                 drawCircle(Color(0xFF6983AE).copy(alpha = .46f), moonRadius, moonCenter)
                 moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
             }
-            drawPath(motif, palette.halo.copy(alpha = .56f), style = Stroke(unit * .85f))
-            drawCircle(accent.copy(alpha = .16f), 63f * unit, center, style = grid)
-            drawCircle(sea, radius, center)
-            rotate(-18f, center) {
-                val line = accent.copy(alpha = .36f)
-                for (i in 1..3) {
-                    val half = radius * kotlin.math.sin(i * Math.PI / 8).toFloat()
-                    drawOval(line, center - Offset(half, radius), Size(half * 2, radius * 2), style = grid)
-                }
-                drawLine(line, p(0, -49), p(0, 49), unit * .8f)
-                for (i in -3..3) {
-                    val y = i * 13f * unit
-                    val half = kotlin.math.sqrt(radius * radius - y * y)
-                    drawLine(line, center + Offset(-half, y), center + Offset(half, y), unit * .75f)
-                }
-            }
-            drawCircle(accent.copy(alpha = .85f), radius, center, style = Stroke(unit))
-            drawPath(band, accent.copy(alpha = .70f), style = Stroke(unit * 1.3f))
-            drawPath(links, Color.White.copy(alpha = .82f), style = Stroke(unit * 1.3f))
-            nodes.forEachIndexed { index, pt ->
-                drawCircle(accent.copy(alpha = .26f), unit * 7.5f, pt)
-                drawCircle(accent, unit * 4f, pt)
-                drawCircle(Color.White, unit * if (index == 2) 3.2f else 2f, pt)
+            // One coherent orbital ring outside the real orthographic sphere. No faux route mesh.
+            drawCircle(accent.copy(alpha = .16f), orbitRadius, center, style = Stroke(.65f * unit))
+            drawArc(accent.copy(alpha = .62f), -145f, 62f, false, orbitTopLeft, orbitSize,
+                style = Stroke(1.05f * unit))
+            drawArc(accent.copy(alpha = .38f), 38f, 72f, false, orbitTopLeft, orbitSize,
+                style = Stroke(.85f * unit))
+            drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
+            drawCircle(palette.globe.copy(alpha = .10f), radius, center)
+            drawCircle(accent.copy(alpha = .58f), radius, center, style = Stroke(.72f * unit))
+            // Decorative orbit markers are positioned on the ring, not on cities or IP paths.
+            listOf(-83f, 110f).forEach { angle ->
+                val pt = onOrbit(angle)
+                drawCircle(accent.copy(alpha = .13f), 4f * unit, pt)
+                drawCircle(accent.copy(alpha = .92f), 1.65f * unit, pt)
             }
             val progress = signal.value
             if (progress in 0f..0.999f) {
-                val angle = (progress * 300 - 140) * Math.PI / 180
-                val point = center + Offset(kotlin.math.cos(angle).toFloat(),
-                    kotlin.math.sin(angle).toFloat()) * (63 * unit)
-                drawCircle(accent.copy(alpha = .24f), unit * 7f, point)
-                drawCircle(Color.White, unit * 2.4f, point)
-                drawCircle(accent.copy(alpha = .85f * (1f - progress)),
-                    (8f + 36f * progress) * unit, nodes[2], style = Stroke(unit * 1.4f))
+                val point = onOrbit(-145f + progress * 300f)
+                drawCircle(accent.copy(alpha = .18f), 5f * unit, point)
+                drawCircle(Color.White, 1.8f * unit, point)
+                drawCircle(accent.copy(alpha = .35f * (1f - progress)),
+                    radius + (3f + 10f * progress) * unit, center, style = Stroke(.7f * unit))
             }
-            drawCircle(Color.White, unit * 2f, p(-51, -37))
-            drawCircle(accent, unit * 2f, p(49, 40))
         }
     })
 }

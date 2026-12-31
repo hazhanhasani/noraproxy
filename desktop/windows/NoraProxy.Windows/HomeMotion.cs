@@ -15,14 +15,25 @@ public partial class MainWindow
 
     private void ApplyAtmosphere(Core.ThemeHomeArtworkState? artwork)
     {
-        // Never load an image for a restricted/static remembrance or high-contrast mode.
-        var key = artwork is { } a && a.Layer is { } layer && layer.Asset == null
-            ? Core.WindowsThemeLayers.Atmosphere(a.Scene, layer, a.Weather) : null;
+        // Signed wide assets are full hero backgrounds; portrait/square assets remain overlays.
+        var remoteAsset = artwork?.Layer?.Asset;
+        var remote = remoteAsset != null && ThemeImage.Source is BitmapSource bitmapSource
+            && bitmapSource.PixelWidth >= 1.65 * bitmapSource.PixelHeight ? bitmapSource : null;
+        var key = remote != null ? "remote:" + remoteAsset
+            : artwork is { } a && a.Layer is { } layer && layer.Asset == null
+                ? Core.WindowsThemeLayers.Atmosphere(a.Scene, layer, a.Weather) : null;
+        ThemeImage.Visibility = remote != null ? Visibility.Collapsed : Visibility.Visible;
         if (_atmosphereKey != key)
         {
             _atmosphereKey = key;
             HomeAtmosphere.Background = null;
-            if (key != null)
+            if (remote != null)
+            {
+                var remoteBrush = new ImageBrush(remote) { Stretch = Stretch.UniformToFill, Opacity = .96 };
+                remoteBrush.Freeze();
+                HomeAtmosphere.Background = remoteBrush;
+            }
+            else if (key != null)
             {
                 try
                 {

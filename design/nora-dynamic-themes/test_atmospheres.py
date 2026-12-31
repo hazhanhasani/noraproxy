@@ -44,6 +44,7 @@ class AtmosphereAssets(unittest.TestCase):
             src = Path(d)
             prepare_nora_theme_geography(src)
             generated = (src / 'java/com/v2ray/ang/ui/main/NoraAndroidThemeArt.kt').read_text()
+            self.assertEqual((ART.parent / 'globe/nora_globe.png').read_bytes(), (src / 'res/drawable-nodpi/nora_globe.png').read_bytes())
             for id in IDS:
                 self.assertIn(f'"{id}" -> R.drawable.nora_atmosphere_{id}', generated)
                 self.assertEqual((ART / f'{id}.jpg').read_bytes(), (src / 'res/drawable-nodpi' / f'nora_atmosphere_{id}.jpg').read_bytes())
@@ -52,6 +53,16 @@ class AtmosphereAssets(unittest.TestCase):
         project = (ROOT / 'desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj').read_text()
         self.assertIn('design/nora-dynamic-themes/atmospheres/*.jpg', project)
         self.assertIn('Nora.Atmosphere.%(Filename)%(Extension)', project)
+        self.assertIn('Nora.Globe.png', project)
+
+    def test_globe_budget_projection_source_and_png(self):
+        import hashlib
+        globe = ART.parent / 'globe'
+        self.assertEqual('9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9', hashlib.sha256((globe / 'land.geojson').read_bytes()).hexdigest())
+        data = (globe / 'nora_globe.png').read_bytes()
+        self.assertEqual(b'\x89PNG\r\n\x1a\n', data[:8])
+        self.assertEqual((384,384),struct.unpack_from('>II',data,16))
+        self.assertLess(len(data),160*1024)
 
 if __name__ == '__main__':
     unittest.main()

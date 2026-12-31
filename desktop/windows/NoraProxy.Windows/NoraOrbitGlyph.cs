@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.IO;
 
 namespace NoraProxy.Windows;
 
@@ -21,14 +23,42 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public Color Accent { get => (Color)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     private static readonly Point Origin = new(0, 0);
-    private static readonly Point[] Nodes = [new(-38, 6), new(-5, -24), new(23, 12), new(-8, 36), new(41, -16)];
-    private static readonly Geometry Band = Path("M -48,-9 C -85,32 -43,69 0,29 C 46,-3 85,-66 34,-35");
-    private static readonly Geometry Links = Path("M -38,6 Q -30,-22 -5,-24 Q 15,-20 23,12 Q 16,31 -8,36 M -38,6 Q -9,17 23,12 Q 39,2 41,-16");
-    private static Geometry Path(string data)
+    private const double OrbitRadius = 60;
+    private static readonly Lazy<BitmapSource?> Globe = new(LoadGlobe);
+    private static readonly Geometry UpperArc = Arc(-145, -83);
+    private static readonly Geometry LowerArc = Arc(38, 110);
+    private static Point OnOrbit(double angle)
     {
-        var path = Geometry.Parse(data);
-        path.Freeze();
-        return path;
+        double radians = angle * Math.PI / 180;
+        return new Point(OrbitRadius * Math.Cos(radians), OrbitRadius * Math.Sin(radians));
+    }
+    private static Geometry Arc(double start, double end)
+    {
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(OnOrbit(start), false, false);
+            context.ArcTo(OnOrbit(end), new Size(OrbitRadius,OrbitRadius), 0, false,
+                SweepDirection.Clockwise, true, false);
+        }
+        geometry.Freeze();
+        return geometry;
+    }
+    private static BitmapSource? LoadGlobe()
+    {
+        try
+        {
+            using var stream = typeof(NoraOrbitGlyph).Assembly.GetManifestResourceStream("Nora.Globe.png");
+            if (stream == null) return null;
+            var image = new BitmapImage();
+            image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream; image.EndInit(); image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
     }
     private static SolidColorBrush Tint(Color color, double alpha = 1) =>
         new(Color.FromArgb((byte)(alpha * 255), color.R, color.G, color.B));
@@ -52,48 +82,31 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         if (unit <= 0) return;
         dc.PushTransform(new TranslateTransform(RenderSize.Width / 2, RenderSize.Height / 2));
         dc.PushTransform(new ScaleTransform(unit, unit));
-        var haze = new RadialGradientBrush(Tint(Accent, .38).Color, Colors.Transparent);
-        dc.DrawEllipse(haze, null, Origin, 74, 74);
-        dc.DrawEllipse(null, new Pen(Tint(Accent, .16), .75), Origin, 63, 63);
-        var sea = new RadialGradientBrush {
-            GradientOrigin = new Point(.15, .14), Center = new Point(.23, .17),
-            GradientStops = new GradientStopCollection {
-                new(Tint(Accent, .60).Color, 0), new(Sea, .47),
-                new(Color.FromRgb(11, 32, 77), 1)
-            }
-        };
-        dc.DrawEllipse(sea, null, Origin, 49, 49);
-        dc.PushTransform(new RotateTransform(-18));
-        var grid = new Pen(Tint(Accent, .36), .75);
-        for (int i = 1; i <= 3; i++) dc.DrawEllipse(null, grid, Origin, 49 * Math.Sin(i * Math.PI / 8), 49);
-        dc.DrawLine(grid, new Point(0, -49), new Point(0, 49));
-        for (int i = -3; i <= 3; i++)
+        var haze = new RadialGradientBrush(Tint(Accent, .17).Color, Colors.Transparent);
+        dc.DrawEllipse(haze, null, Origin, 72, 72);
+        dc.DrawEllipse(null, new Pen(Tint(Accent, .16), .65), Origin, OrbitRadius, OrbitRadius);
+        dc.DrawGeometry(null, new Pen(Tint(Accent, .62), 1.05), UpperArc);
+        dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .85), LowerArc);
+        if (Globe.Value is { } image)
+            dc.DrawImage(image, new Rect(-49,-49,98,98));
+        else
+            dc.DrawEllipse(new RadialGradientBrush(Sea,Color.FromRgb(11,32,77)),null,Origin,49,49);
+        dc.DrawEllipse(Tint(Sea,.10),null,Origin,49,49);
+        dc.DrawEllipse(null, new Pen(Tint(Accent, .58), .72), Origin, 49, 49);
+        foreach (var angle in new[] {-83d, 110d})
         {
-            double y = i * 13, x = Math.Sqrt(49 * 49 - y * y);
-            dc.DrawLine(grid, new Point(-x, y), new Point(x, y));
-        }
-        dc.Pop();
-        dc.DrawEllipse(null, new Pen(Tint(Accent, .85), 1), Origin, 49, 49);
-        dc.DrawGeometry(null, new Pen(Tint(Accent, .70), 1.3), Band);
-        dc.DrawGeometry(null, new Pen(Tint(Colors.White, .82), 1.3), Links);
-        for (int i = 0; i < Nodes.Length; i++)
-        {
-            dc.DrawEllipse(Tint(Accent, .26), null, Nodes[i], 7.5, 7.5);
-            dc.DrawEllipse(Tint(Accent), null, Nodes[i], 4, 4);
-            double dot = i == 2 ? 3.2 : 2;
-            dc.DrawEllipse(Brushes.White, null, Nodes[i], dot, dot);
+            var pt = OnOrbit(angle);
+            dc.DrawEllipse(Tint(Accent,.13),null,pt,4,4);
+            dc.DrawEllipse(Tint(Accent,.92),null,pt,1.65,1.65);
         }
         if (Progress is >= 0 and < .999)
         {
-            double angle = (Progress * 300 - 140) * Math.PI / 180;
-            var p = new Point(Math.Cos(angle) * 63, Math.Sin(angle) * 63);
-            dc.DrawEllipse(Tint(Accent, .24), null, p, 7, 7);
-            dc.DrawEllipse(Brushes.White, null, p, 2.4, 2.4);
-            double pulse = 8 + 36 * Progress;
-            dc.DrawEllipse(null, new Pen(Tint(Accent, .85 * (1 - Progress)), 1.4), Nodes[2], pulse, pulse);
+            var point = OnOrbit(-145 + Progress * 300);
+            dc.DrawEllipse(Tint(Accent,.18),null,point,5,5);
+            dc.DrawEllipse(Brushes.White,null,point,1.8,1.8);
+            double pulse = 49+3+10*Progress;
+            dc.DrawEllipse(null,new Pen(Tint(Accent,.35*(1-Progress)),.7),Origin,pulse,pulse);
         }
-        dc.DrawEllipse(Brushes.White, null, new Point(-51, -37), 2, 2);
-        dc.DrawEllipse(Tint(Accent), null, new Point(49, 40), 2, 2);
         dc.Pop();
         dc.Pop();
     }
