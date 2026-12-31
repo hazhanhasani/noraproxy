@@ -2416,16 +2416,32 @@ private fun NoraHomeContent(
                     .padding(bottom = 14.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = if (tiny) 128.dp else if (compact) 142.dp else 166.dp)) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    val atmosphereArt = noraAtmosphereId(ambient.scene, ambient.presentation.layer, ambient.weather)
+                        ?.let(::noraAtmosphereDrawable).takeIf { ambient.image == null }
+                    atmosphereArt?.let { art ->
+                        Image(painterResource(art), contentDescription = null,
+                            modifier = Modifier.matchParentSize().graphicsLayer { scaleX = if (rtl) 1f else -1f },
+                            contentScale = ContentScale.Crop, alpha = if (palette.isNight) .83f else .96f)
+                    }
                     noraRegionalDrawable(ambient.presentation.layer.landscape ?: ambient.presentation.location.sceneId)?.let { sceneArt ->
                         Image(painterResource(sceneArt), contentDescription = null,
                             modifier = Modifier.matchParentSize(),
-                            contentScale = ContentScale.FillBounds, alpha = if (palette.isNight) .32f else .24f)
+                            contentScale = ContentScale.FillBounds, alpha = if (atmosphereArt != null) .13f else if (palette.isNight) .32f else .24f)
                     }
                     ambient.image?.let {
                         Image(it, contentDescription = null, modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Fit, alpha = .32f)
                     }
                     NoraThemeParticles(ambient, palette, Modifier.matchParentSize())
+                    if (atmosphereArt != null) {
+                        // Keep the text area independently legible, regardless of the decorative scene.
+                        val stops = if (rtl) arrayOf(0f to Color(0x1007152E), .33f to Color(0x4007152E),
+                            .40f to Color(0xCF07152E), .68f to Color(0xE007152E), 1f to Color(0xED07152E))
+                        else arrayOf(0f to Color(0xED07152E), .32f to Color(0xE007152E),
+                            .60f to Color(0xCF07152E), .67f to Color(0x4007152E), 1f to Color(0x1007152E))
+                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(*stops)))
+                    }
                     NoraOrbit(accent, Modifier.align(Alignment.CenterEnd)
                         .fillMaxWidth(if (narrow) .37f else .43f)
                         .height(if (tiny) 125.dp else if (compact) 140.dp else 163.dp),

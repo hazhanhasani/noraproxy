@@ -18,6 +18,8 @@
     <InternalsVisibleTo Include="NoraProxy.Windows.Tests" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/location-catalog.json"
                       LogicalName="NoraProxy.Windows.ThemeLocationCatalog.json" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/atmospheres/*.jpg"
+                      LogicalName="Nora.Atmosphere.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/scenes.json"
                       LogicalName="NoraProxy.Windows.ThemeSceneries.json" />
     <None Update="NoraTunnelNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

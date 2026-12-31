@@ -9,6 +9,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -20,7 +22,8 @@ import kotlin.math.sin
 internal fun NoraThemeParticles(ambient: NoraHomeAmbient, palette: NoraAmbientPalette, modifier: Modifier) {
     val layer = ambient.presentation.layer
     val weather = ambient.weather
-    val kind = weather ?: layer.effect.takeUnless { it == "auto" } ?: when (ambient.scene.season) {
+    val celebration = ambient.scene.occasion == NoraThemeOccasion.GREGORIAN_NEW_YEAR
+    val kind = weather ?: if (celebration) "celebration" else layer.effect.takeUnless { it == "auto" } ?: when (ambient.scene.season) {
         NoraThemeSeason.SPRING -> "petals"
         NoraThemeSeason.AUTUMN -> "leaves"
         NoraThemeSeason.WINTER -> "snow"
@@ -37,11 +40,12 @@ internal fun NoraThemeParticles(ambient: NoraHomeAmbient, palette: NoraAmbientPa
         }
     }
     val count = (when (kind) {
-        "light-rain","light-snow" -> 12
-        "heavy-rain","heavy-snow","blizzard","storm","thunder" -> 44
-        "rain","sleet","snow","dust" -> 26
-        else -> 9
-    } * (.55f + layer.intensity / 90f)).toInt().coerceIn(3,56)
+        "light-rain","light-snow" -> 24
+        "heavy-rain","heavy-snow","blizzard","storm","thunder" -> 64
+        "rain","sleet","snow","dust" -> 42
+        "celebration" -> 28
+        else -> 16
+    } * (.55f + layer.intensity / 90f)).toInt().coerceIn(3,72)
     Canvas(modifier.onGloballyPositioned { onScreen = !it.boundsInWindow().isEmpty }) {
         if (size.minDimension <= 0f || still) return@Canvas
         val t = phase.floatValue
@@ -52,6 +56,7 @@ internal fun NoraThemeParticles(ambient: NoraHomeAmbient, palette: NoraAmbientPa
         val sun = Color(0xFFFFCB79)
         val wind = kind == "wind" || kind == "storm" || kind == "blizzard"
         val drops = kind.endsWith("rain") || kind == "thunder" || kind == "sleet" || kind == "storm"
+        val snowing = kind.endsWith("snow") || kind == "blizzard"
         if (kind == "sunny" && palette.isNight) return@Canvas
         if (kind in listOf("sunny","very-hot","very-cold","partly-cloudy","dust")) {
             val tint = when (kind) {
@@ -86,10 +91,37 @@ internal fun NoraThemeParticles(ambient: NoraHomeAmbient, palette: NoraAmbientPa
             val dy = (i*.618034f + t*(speed+i%2))%1f
             val dx = (i*.38197f + 1f + sin((t*2+i)*6.283f)*.042f + if (wind) t*3 else 0f)%1f
             val pt = Offset(dx*w,dy*h)
-            val a = depth*(if (dx > .49f) .13f else .42f)
+            val artSide = if (layoutDirection == LayoutDirection.Rtl) dx < .49f else dx > .51f
+            val a = depth*(if (artSide) .84f else .36f)
             val r = u*depth
+            val flake = r * (if (i % 7 == 0) 3.2f else if (i % 3 == 0) 2.0f else 1.15f)
             when {
-                drops -> drawLine(white.copy(a),pt,pt+Offset(if (wind) 9*r else -2*r,if(kind=="heavy-rain") 14*r else 8*r),1.2f*r)
+                drops -> {
+                    val trail = Offset(if (wind) 11*r else -4*r, if (kind == "heavy-rain") 22*r else 14*r)
+                    drawLine(white.copy(alpha = a * .20f), pt, pt + trail, 2.6f*r, cap = StrokeCap.Round)
+                    drawLine(white.copy(alpha = a * .92f), pt + trail * .28f, pt + trail, .8f*r, cap = StrokeCap.Round)
+                }
+                snowing -> {
+                    // Three apparent depths: soft foreground bokeh, crisp flakes, distant fine snow.
+                    if (i % 7 == 0) {
+                        drawCircle(white.copy(alpha = a * .12f), flake * 1.9f, pt)
+                        drawCircle(white.copy(alpha = a * .30f), flake, pt)
+                    } else if (i % 3 == 0) {
+                        repeat(3) { arm -> rotate(arm * 60f + t * 45f, pt) {
+                            drawLine(white.copy(alpha = a), pt - Offset(flake,0f), pt + Offset(flake,0f), .7f*r, cap = StrokeCap.Round)
+                        } }
+                    } else drawCircle(white.copy(alpha = a*.85f), flake, pt)
+                }
+                kind == "celebration" -> {
+                    // Soft drifting gold sparks: no rapid brightness changes or flashing.
+                    val gold = if (i % 3 == 0) Color(0xFFFFE9B5) else sun
+                    drawCircle(gold.copy(alpha = a * .12f), flake * 2.1f, pt)
+                    drawCircle(gold.copy(alpha = a * .83f), flake * .65f, pt)
+                    if (i % 5 == 0) {
+                        drawLine(gold.copy(alpha = a*.58f), pt - Offset(3*r,0f), pt + Offset(3*r,0f), .65f*r)
+                        drawLine(gold.copy(alpha = a*.58f), pt - Offset(0f,3*r), pt + Offset(0f,3*r), .65f*r)
+                    }
+                }
                 kind=="wind" -> drawLine(white.copy(a),pt,pt+Offset(26*r,-5*r),1.15f*r)
                 kind=="petals" || kind=="leaves" || kind=="seeds" -> rotate(i*62f+t*360f,pt) {
                     val tint = when(kind) { "petals" -> Color(0xFFFFD6DF); "leaves" -> sun; else -> Color(0xFFFF7184) }

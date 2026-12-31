@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.IO;
 
 namespace NoraProxy.Windows;
 
@@ -9,6 +11,47 @@ public partial class MainWindow
     private Color _heroSky = Color.FromRgb(21, 75, 151);
     private string? _animatedStatus;
     private GradientStop? _animatedHeroStop;
+    private string? _atmosphereKey;
+
+    private void ApplyAtmosphere(Core.ThemeHomeArtworkState? artwork)
+    {
+        // Never load an image for a restricted/static remembrance or high-contrast mode.
+        var key = artwork is { } a && a.Layer is { } layer && layer.Asset == null
+            ? Core.WindowsThemeLayers.Atmosphere(a.Scene, layer, a.Weather) : null;
+        if (_atmosphereKey != key)
+        {
+            _atmosphereKey = key;
+            HomeAtmosphere.Background = null;
+            if (key != null)
+            {
+                try
+                {
+                    using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream($"Nora.Atmosphere.{key}.jpg");
+                    if (stream != null)
+                    {
+                        var bitmap = new BitmapImage();
+                        bitmap.BeginInit();
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.StreamSource = stream;
+                        bitmap.EndInit();
+                        bitmap.Freeze();
+                        var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill, Opacity = .96 };
+                        brush.Freeze();
+                        HomeAtmosphere.Background = brush;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException or FormatException)
+                {
+                    // Bundled illustration failure must not block Home or VPN controls.
+                    HomeAtmosphere.Background = null;
+                }
+            }
+        }
+        var present = HomeAtmosphere.Background != null;
+        HomeAtmosphere.Visibility = HomeAtmosphereScrim.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        HomeAtmosphere.Opacity = artwork?.Scene.Daypart is Core.DynamicDaypart.Evening or Core.DynamicDaypart.Midnight ? .86 : 1;
+        HomeThemeArtwork.Opacity = present ? .36 : 1;
+    }
 
     // The hero intentionally stays dark in both themes, as in the Android source.
     private void AnimateHome(string status, bool force = false, bool themeRefresh = false)
@@ -21,6 +64,7 @@ public partial class MainWindow
         var sky = warning ? Color.FromRgb(114, 65, 44) : active ?
             Color.FromRgb(6, 87, 106) : Color.FromRgb(21, 75, 151);
         var theme = CurrentThemePresentation();
+        ApplyAtmosphere(theme?.Artwork);
         HomeThemeArtwork.RenderTheme(theme?.Artwork);
         HomeOrbit.Sea = theme?.Artwork.Scene.Occasion == Core.DynamicOccasion.Yalda
             ? Color.FromRgb(137,37,72) : Mix(Color.FromRgb(16,69,141),theme?.Tint ?? Color.FromRgb(16,69,141),.4);

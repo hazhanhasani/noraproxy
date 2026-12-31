@@ -73,6 +73,29 @@ internal static class WindowsThemeLayers
         return match;
     }
 
+    // Decorative offline illustration; not a claim about a real location or forecast.
+    internal static string? Atmosphere(DynamicThemeScene scene, ThemeLayer layer, string? weather)
+    {
+        if (layer.Effect == "still" || layer.Intensity == 0) return null;
+        if (scene.Occasion == DynamicOccasion.NewYear) return "new_year";
+        if (scene.Occasion == DynamicOccasion.Yalda) return "yalda";
+        if (scene.Occasion == DynamicOccasion.Nowruz) return "nowruz";
+        var night = scene.Daypart is DynamicDaypart.Evening or DynamicDaypart.Midnight;
+        var effect = weather ?? (layer.Effect == "auto" ? null : layer.Effect);
+        return effect switch {
+            "light-snow" or "snow" or "heavy-snow" or "blizzard" => "snow",
+            "light-rain" or "rain" or "heavy-rain" or "sleet" or "storm" or "thunder" => "rain",
+            "cloudy" or "fog" or "partly-cloudy" => "fog",
+            "dust" => "dust", "very-cold" => "winter_clear", "stars" or "sparks" => "night",
+            "very-hot" => "sun", "sunny" => night ? "night" : scene.Season == DynamicSeason.Winter ? "winter_clear" : "sun",
+            "petals" => "spring", "leaves" => "autumn", "seeds" => "yalda",
+            _ => scene.Season switch {
+                DynamicSeason.Spring => "spring", DynamicSeason.Autumn => "autumn",
+                DynamicSeason.Winter => "snow", _ => night ? "night" : "sun"
+            }
+        };
+    }
+
     internal static string Cell(double lat, double lon)
     {
         if (!(lat is >= -90 and <= 90 && lon is >= -180 and <= 180)) throw new ArgumentOutOfRangeException();

@@ -11,5 +11,9 @@
   {"name":"southern winter","wall":"2026-06-01T14:00","latitude":-33.9,"season":"winter","daypart":"afternoon","occasion":null},
   {"name":"northern autumn","wall":"2026-09-01T16:59","latitude":null,"season":"autumn","daypart":"afternoon","occasion":null},
   {"name":"early night edge","wall":"2026-07-01T19:00","latitude":null,"season":"summer","daypart":"evening","occasion":null},
-  {"name":"midnight palette edge","wall":"2026-07-01T23:00","latitude":0,"season":"summer","daypart":"midnight","occasion":null}
+  {"name":"midnight palette edge","wall":"2026-07-01T23:00","latitude":0,"season":"summer","daypart":"midnight","occasion":null},
+  {"name":"new year eve before celebration","wall":"2026-12-31T17:59","latitude":null,"season":"winter","daypart":"sunset","occasion":null},
+  {"name":"new year eve starts at 18 local","wall":"2026-12-31T18:00","latitude":null,"season":"winter","daypart":"sunset","occasion":"new-year"},
+  {"name":"new year midnight","wall":"2027-01-01T00:00","latitude":null,"season":"winter","daypart":"midnight","occasion":"new-year"},
+  {"name":"new year ends after first day","wall":"2027-01-02T00:00","latitude":null,"season":"winter","daypart":"midnight","occasion":null}
 ]

@@ -36,3 +36,9 @@ python3 -B -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'
 ```
 
 Atlas composition: Yalda snow in Sanandaj, Nowruz rain in Rasht, and a summer night in Tehran. These inputs are editorial fixtures, not live forecasts, permission flows, or production native screenshots.
+
+## Immersive atmosphere backgrounds
+
+Twelve original AI-generated editorial illustrations are bundled as 760 × 336 baseline JPEGs in `atmospheres/` (~521 KiB total): snow, rain, fog, spring, autumn, New Year, sun, clear winter, dust, Yalda, night and Nowruz. They are illustrative, not geolocated photography or live forecasts; no additional provider, API or download is required. Android copies the same source assets at build time as `drawable-nodpi`; Windows embeds them and decodes only one current bitmap. The geographic silhouette remains a low-opacity accent over the atmosphere. A directional scrim protects the Persian RTL text, and connection status/control colors are unchanged.
+
+New Year uses the local clock from December 31 at 18:00 through January 1 inclusive; the New Year artwork stays visible even when the real weather layer is snow. Yalda and Nowruz feature cultural scenes; zero-intensity or `still` (remembrance) uses the restrained existing background. Snow has three apparent depths, rain has soft trails, and New Year uses slow golden sparks without flashing. Motion remains foreground-only and respects battery saver and the OS animation setting. Illustrations are static when motion is disabled. The particles use one bounded clock (at most 72 marks, ~15 fps), not network requests or animation resources per particle. Native Android/WPF builds and UI screenshots remain required for release acceptance.

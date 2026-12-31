@@ -131,7 +131,7 @@ public partial class MainWindow
         {
             DynamicOccasion.Yalda => Color.FromRgb(133, 48, 83),
             DynamicOccasion.Nowruz => Color.FromRgb(29, 106, 100),
-            DynamicOccasion.NewYear => Color.FromRgb(102, 80, 130),
+            DynamicOccasion.NewYear => Color.FromRgb(128, 99, 55),
             _ => scene.Season switch
             {
                 DynamicSeason.Spring => Color.FromRgb(32, 104, 104),
