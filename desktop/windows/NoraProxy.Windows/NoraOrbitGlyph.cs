@@ -27,28 +27,54 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public Color Accent { get => (Color)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     private static readonly Point Origin = new(0, 0);
-    private const double OrbitRadius = 60;
+    private const double OrbitRadius = 62;
+    private const double OrbitTilt = -26;
     private static readonly Lazy<BitmapSource?> Globe = new(() => LoadGlobe("Nora.Globe.png"));
     private static readonly Lazy<BitmapSource?> GlobeSpin = new(() => LoadGlobe("Nora.GlobeSpin.jpg"));
     private static readonly Geometry SphereClip = ClipSphere();
-    private static readonly Geometry UpperArc = Arc(-145, -83);
-    private static readonly Geometry LowerArc = Arc(38, 110);
+    private static readonly Geometry FrontOrbit = Arc(0);
+    private static readonly Geometry BackOrbit = Arc(180);
     private static Point OnOrbit(double angle)
     {
         double radians = angle * Math.PI / 180;
-        return new Point(OrbitRadius * Math.Cos(radians), OrbitRadius * Math.Sin(radians));
+        double tilt = OrbitTilt * Math.PI / 180;
+        double x = Math.Cos(radians), y = Math.Sin(radians) * .46;
+        return new Point(OrbitRadius*(x*Math.Cos(tilt)-y*Math.Sin(tilt)),
+            OrbitRadius*(x*Math.Sin(tilt)+y*Math.Cos(tilt)));
     }
-    private static Geometry Arc(double start, double end)
+    private static bool IsFront(double angle) => ((angle % 360 + 360) % 360) < 180;
+    private static Geometry Arc(int start)
     {
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
         {
             context.BeginFigure(OnOrbit(start), false, false);
-            context.ArcTo(OnOrbit(end), new Size(OrbitRadius,OrbitRadius), 0, false,
-                SweepDirection.Clockwise, true, false);
+            for (int step=1;step<=36;step++)
+                context.LineTo(OnOrbit(start + step*5), true, false);
         }
         geometry.Freeze();
         return geometry;
+    }
+    private void DrawComet(DrawingContext dc, double head, bool front)
+    {
+        double boost = Progress is >= 0 and < .999 ? .16*(1-Progress) : 0;
+        for (int j=12;j>=1;j--)
+        {
+            double a=head+(j-1)*4,b=head+j*4;
+            if (IsFront((a+b)/2) != front) continue;
+            double t=(13-j)/12d;
+            double opacity=(.07+.59*t*t+boost)*(front ? 1 : .62);
+            var p=OnOrbit(a); var q=OnOrbit(b);
+            dc.DrawLine(new Pen(Tint(Accent,opacity*.22),4.3),p,q);
+            dc.DrawLine(new Pen(Tint(Accent,opacity),.65+.95*t),p,q);
+        }
+        if (IsFront(head) == front)
+        {
+            var pt=OnOrbit(head);
+            dc.DrawEllipse(Tint(Accent,.14+boost),null,pt,5,5);
+            dc.DrawEllipse(Tint(Accent,.72),null,pt,2.4,2.4);
+            dc.DrawEllipse(Tint(Colors.White,.94),null,pt,1.15,1.15);
+        }
     }
     private static Geometry ClipSphere()
     {
@@ -109,13 +135,10 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         dc.PushTransform(new ScaleTransform(unit, unit));
         var haze = new RadialGradientBrush(Tint(Accent, .17).Color, Colors.Transparent);
         dc.DrawEllipse(haze, null, Origin, 72, 72);
-        dc.DrawEllipse(null, new Pen(Tint(Accent, .16), .65), Origin, OrbitRadius, OrbitRadius);
         double cycleFrame = _rotating ? Math.Clamp((double)GetValue(RotationFrameProperty),0,359.999) : 0;
-        double orbitAngle = -cycleFrame;
-        dc.PushTransform(new RotateTransform(orbitAngle));
-        dc.DrawGeometry(null, new Pen(Tint(Accent, .62), 1.05), UpperArc);
-        dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .85), LowerArc);
-        dc.Pop();
+        double head = 32-cycleFrame;
+        dc.DrawGeometry(null, new Pen(Tint(Accent, .22), .72), BackOrbit);
+        DrawComet(dc, head, false);
         if (_rotating && GlobeSpin.Value is { } atlas)
         {
             int frame = (int)cycleFrame % 180;
@@ -130,20 +153,8 @@ public sealed class NoraOrbitGlyph : FrameworkElement
             dc.DrawEllipse(new RadialGradientBrush(Sea,Color.FromRgb(11,32,77)),null,Origin,49,49);
         dc.DrawEllipse(Tint(Sea,.04),null,Origin,49,49);
         dc.DrawEllipse(null, new Pen(Tint(Accent, .28), .55), Origin, 49, 49);
-        foreach (var angle in new[] {-83d, 110d})
-        {
-            var pt = OnOrbit(angle + orbitAngle);
-            dc.DrawEllipse(Tint(Accent,.13),null,pt,4,4);
-            dc.DrawEllipse(Tint(Accent,.92),null,pt,1.65,1.65);
-        }
-        if (Progress is >= 0 and < .999)
-        {
-            var point = OnOrbit(-145 + orbitAngle + Progress * 300);
-            dc.DrawEllipse(Tint(Accent,.18),null,point,5,5);
-            dc.DrawEllipse(Brushes.White,null,point,1.8,1.8);
-            double pulse = 49+3+10*Progress;
-            dc.DrawEllipse(null,new Pen(Tint(Accent,.35*(1-Progress)),.7),Origin,pulse,pulse);
-        }
+        dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .80), FrontOrbit);
+        DrawComet(dc, head, true);
         dc.Pop();
         dc.Pop();
     }

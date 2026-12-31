@@ -129,20 +129,36 @@ internal fun NoraOrbit(
         val unit = size.minDimension / 140f
         val radius = 49f * unit
         val center = Offset(size.width / 2, size.height / 2)
-        val orbitRadius = 60f * unit
+        val orbitRadius = 62f * unit
+        val orbitTilt = -26.0 * Math.PI / 180
+        val tiltCos = kotlin.math.cos(orbitTilt).toFloat()
+        val tiltSin = kotlin.math.sin(orbitTilt).toFloat()
         fun p(x: Int, y: Int) = center + Offset(x * unit, y * unit)
+        // Inclined circular orbit projected orthographically: the lower half
+        // is closer to the camera. The globe itself occludes the farther half.
         fun onOrbit(angle: Float): Offset {
             val radians = angle * Math.PI / 180
-            return center + Offset(kotlin.math.cos(radians).toFloat(), kotlin.math.sin(radians).toFloat()) * orbitRadius
+            val x = kotlin.math.cos(radians).toFloat()
+            val y = kotlin.math.sin(radians).toFloat() * .46f
+            return center + Offset(x * tiltCos - y * tiltSin, x * tiltSin + y * tiltCos) * orbitRadius
         }
+        fun arc(start: Int) = Path().apply {
+            val first = onOrbit(start.toFloat())
+            moveTo(first.x, first.y)
+            for (step in 1..36) {
+                val pt = onOrbit(start + step * 5f)
+                lineTo(pt.x, pt.y)
+            }
+        }
+        val frontOrbit = arc(0)
+        val backOrbit = arc(180)
+        fun isFront(angle: Float) = ((angle % 360f + 360f) % 360f) < 180f
         val atmosphere = Brush.radialGradient(listOf(
             palette.halo.copy(alpha = .14f), accent.copy(alpha = .11f), Color.Transparent
         ), center, 72f * unit)
         val diameter = (radius * 2).roundToInt().coerceAtLeast(1)
         val globeOrigin = IntOffset((center.x-radius).roundToInt(), (center.y-radius).roundToInt())
         val globeClip = Path().apply { addOval(Rect(center.x-radius,center.y-radius,center.x+radius,center.y+radius)) }
-        val orbitTopLeft = center - Offset(orbitRadius, orbitRadius)
-        val orbitSize = Size(orbitRadius * 2, orbitRadius * 2)
         // An approximate lit disc only; no moonrise/astronomical label. The normalized
         // lunar silhouette is cached with the other shapes and does not start frame loops.
         val moonCenter = p(-58, -35)
@@ -168,14 +184,31 @@ internal fun NoraOrbit(
                 drawCircle(Color(0xFF6983AE).copy(alpha = .46f), moonRadius, moonCenter)
                 moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
             }
-            // One coherent orbital ring outside the real orthographic sphere. No faux route mesh.
-            // Globe: 360 degrees in 12s. Orbit accents: a slower 24s revolution.
-            val orbitAngle = if (rotationEnabled && atlas != null) -frame.intValue.toFloat() else 0f
-            drawCircle(accent.copy(alpha = .16f), orbitRadius, center, style = Stroke(.65f * unit))
-            drawArc(accent.copy(alpha = .62f), -145f + orbitAngle, 62f, false, orbitTopLeft, orbitSize,
-                style = Stroke(1.05f * unit))
-            drawArc(accent.copy(alpha = .38f), 38f + orbitAngle, 72f, false, orbitTopLeft, orbitSize,
-                style = Stroke(.85f * unit))
+            // The plane is stable; the light travels *around* it, behind and
+            // in front of the sphere. A single tapered trail avoids a mesh.
+            val head = 32f - if (rotationEnabled && atlas != null) frame.intValue.toFloat() else 0f
+            val progress = signal.value
+            val boost = if (progress in 0f..0.999f) .16f * (1f - progress) else 0f
+            fun drawComet(front: Boolean) {
+                for (j in 12 downTo 1) {
+                    val a = head + (j - 1) * 4f
+                    val b = head + j * 4f
+                    if (isFront((a+b)/2) == front) {
+                        val t = (13-j)/12f
+                        val opacity = (.07f + .59f*t*t + boost) * (if (front) 1f else .62f)
+                        drawLine(accent.copy(alpha = opacity*.22f), onOrbit(a), onOrbit(b), 4.3f*unit)
+                        drawLine(accent.copy(alpha = opacity), onOrbit(a), onOrbit(b), (0.65f+.95f*t)*unit)
+                    }
+                }
+                if (isFront(head) == front) {
+                    val pt = onOrbit(head)
+                    drawCircle(accent.copy(alpha = .14f + boost), 5f*unit, pt)
+                    drawCircle(accent.copy(alpha = .72f), 2.4f*unit, pt)
+                    drawCircle(Color.White.copy(alpha = .94f), 1.15f*unit, pt)
+                }
+            }
+            drawPath(backOrbit, accent.copy(alpha = .22f), style = Stroke(.72f*unit))
+            drawComet(false)
             val rotating = atlas
             if (rotationEnabled && rotating != null) {
                 val i = frame.intValue % 180
@@ -187,20 +220,8 @@ internal fun NoraOrbit(
             } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
             drawCircle(palette.globe.copy(alpha = .04f), radius, center)
             drawCircle(accent.copy(alpha = .28f), radius, center, style = Stroke(.55f * unit))
-            // Decorative orbit markers are positioned on the ring, not on cities or IP paths.
-            listOf(-83f, 110f).forEach { angle ->
-                val pt = onOrbit(angle + orbitAngle)
-                drawCircle(accent.copy(alpha = .13f), 4f * unit, pt)
-                drawCircle(accent.copy(alpha = .92f), 1.65f * unit, pt)
-            }
-            val progress = signal.value
-            if (progress in 0f..0.999f) {
-                val point = onOrbit(-145f + orbitAngle + progress * 300f)
-                drawCircle(accent.copy(alpha = .18f), 5f * unit, point)
-                drawCircle(Color.White, 1.8f * unit, point)
-                drawCircle(accent.copy(alpha = .35f * (1f - progress)),
-                    radius + (3f + 10f * progress) * unit, center, style = Stroke(.7f * unit))
-            }
+            drawPath(frontOrbit, accent.copy(alpha = .38f), style = Stroke(.80f*unit))
+            drawComet(true)
         }
     })
 }

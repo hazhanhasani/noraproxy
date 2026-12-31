@@ -69,18 +69,30 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertEqual((2016,1872), jpeg_size(atlas))
         self.assertLess(len(atlas),1900*1024)
 
-    def test_orbit_moves_independently_on_shared_visible_clock(self):
+    def test_tilted_orbit_has_depth_and_a_seamless_comet(self):
         android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
         windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
+        # The same bounded 24s clock drives two 12s globe turns and a comet.
         self.assertIn('% 360L',android)
         self.assertIn('frame.intValue % 180',android)
-        self.assertIn('orbitAngle = if (rotationEnabled',android)
-        self.assertIn('-145f + orbitAngle',android)
-        self.assertIn('onOrbit(angle + orbitAngle)',android)
         self.assertIn('DoubleAnimation(0,360,TimeSpan.FromSeconds(24))',windows)
         self.assertIn('frame = (int)cycleFrame % 180',windows)
-        self.assertIn('RotateTransform(orbitAngle)',windows)
-        self.assertIn('OnOrbit(angle + orbitAngle)',windows)
+        # Match the orthographic inclined ellipse in both clients.
+        self.assertIn('orbitRadius = 62f * unit',android)
+        self.assertIn('OrbitRadius = 62',windows)
+        self.assertIn('sin(radians).toFloat() * .46f',android)
+        self.assertIn('Math.Sin(radians) * .46',windows)
+        self.assertIn('orbitTilt = -26',android)
+        self.assertIn('OrbitTilt = -26',windows)
+        # Occlude the rear half with the globe, and draw the front after it.
+        self.assertLess(android.index('drawPath(backOrbit'),android.index('drawImage(rotating'))
+        self.assertLess(android.index('drawImage(rotating'),android.index('drawPath(frontOrbit'))
+        self.assertLess(windows.index('DrawGeometry(null, new Pen(Tint(Accent, .22)'),windows.index('dc.DrawImage(atlas'))
+        self.assertLess(windows.index('dc.DrawImage(atlas'),windows.index('DrawGeometry(null, new Pen(Tint(Accent, .38)'))
+        self.assertIn('drawComet(false)',android)
+        self.assertIn('drawComet(true)',android)
+        self.assertIn('DrawComet(dc, head, false)',windows)
+        self.assertIn('DrawComet(dc, head, true)',windows)
 
     def test_rotation_budget_and_lifecycle_contract(self):
         android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
