@@ -69,6 +69,19 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertEqual((2016,1872), jpeg_size(atlas))
         self.assertLess(len(atlas),1900*1024)
 
+    def test_orbit_moves_independently_on_shared_visible_clock(self):
+        android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
+        windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
+        self.assertIn('% 360L',android)
+        self.assertIn('frame.intValue % 180',android)
+        self.assertIn('orbitAngle = if (rotationEnabled',android)
+        self.assertIn('-145f + orbitAngle',android)
+        self.assertIn('onOrbit(angle + orbitAngle)',android)
+        self.assertIn('DoubleAnimation(0,360,TimeSpan.FromSeconds(24))',windows)
+        self.assertIn('frame = (int)cycleFrame % 180',windows)
+        self.assertIn('RotateTransform(orbitAngle)',windows)
+        self.assertIn('OnOrbit(angle + orbitAngle)',windows)
+
     def test_rotation_budget_and_lifecycle_contract(self):
         android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
         self.assertIn('rotationEnabled = animate && onScreen',android)
@@ -77,7 +90,7 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertIn('srcSize = IntSize(144,144)',android)
         windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
         self.assertIn('Timeline.SetDesiredFrameRate(spin,15)',windows)
-        self.assertIn('TimeSpan.FromSeconds(12)',windows)
+        self.assertIn('TimeSpan.FromSeconds(24)',windows)
         lifecycle=(ROOT/'desktop/windows/NoraProxy.Windows/DynamicThemes.cs').read_text()
         self.assertIn('CanAnimateHome && IsHomeOrbitInViewport()',lifecycle)
         home=(ROOT/'desktop/windows/NoraProxy.Windows/HomeMotion.cs').read_text()

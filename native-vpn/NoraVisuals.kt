@@ -120,7 +120,7 @@ internal fun NoraOrbit(
         if (rotationEnabled && atlas != null) {
             val start = SystemClock.elapsedRealtime()
             while (true) {
-                frame.intValue = (((SystemClock.elapsedRealtime() - start) * 15L / 1000L) % 180L).toInt()
+                frame.intValue = (((SystemClock.elapsedRealtime() - start) * 15L / 1000L) % 360L).toInt()
                 delay(67L)
             }
         }
@@ -169,14 +169,16 @@ internal fun NoraOrbit(
                 moonFace?.let { drawPath(it, Color(0xFFF9E5BB).copy(alpha = .91f)) }
             }
             // One coherent orbital ring outside the real orthographic sphere. No faux route mesh.
+            // Globe: 360 degrees in 12s. Orbit accents: a slower 24s revolution.
+            val orbitAngle = if (rotationEnabled && atlas != null) -frame.intValue.toFloat() else 0f
             drawCircle(accent.copy(alpha = .16f), orbitRadius, center, style = Stroke(.65f * unit))
-            drawArc(accent.copy(alpha = .62f), -145f, 62f, false, orbitTopLeft, orbitSize,
+            drawArc(accent.copy(alpha = .62f), -145f + orbitAngle, 62f, false, orbitTopLeft, orbitSize,
                 style = Stroke(1.05f * unit))
-            drawArc(accent.copy(alpha = .38f), 38f, 72f, false, orbitTopLeft, orbitSize,
+            drawArc(accent.copy(alpha = .38f), 38f + orbitAngle, 72f, false, orbitTopLeft, orbitSize,
                 style = Stroke(.85f * unit))
             val rotating = atlas
             if (rotationEnabled && rotating != null) {
-                val i = frame.intValue.coerceIn(0,179)
+                val i = frame.intValue % 180
                 // Sequential projections rotate the real map around its polar axis, never the flat UI.
                 clipPath(globeClip) {
                     drawImage(rotating, srcOffset = IntOffset((i % 14)*144,(i / 14)*144),
@@ -187,13 +189,13 @@ internal fun NoraOrbit(
             drawCircle(accent.copy(alpha = .28f), radius, center, style = Stroke(.55f * unit))
             // Decorative orbit markers are positioned on the ring, not on cities or IP paths.
             listOf(-83f, 110f).forEach { angle ->
-                val pt = onOrbit(angle)
+                val pt = onOrbit(angle + orbitAngle)
                 drawCircle(accent.copy(alpha = .13f), 4f * unit, pt)
                 drawCircle(accent.copy(alpha = .92f), 1.65f * unit, pt)
             }
             val progress = signal.value
             if (progress in 0f..0.999f) {
-                val point = onOrbit(-145f + progress * 300f)
+                val point = onOrbit(-145f + orbitAngle + progress * 300f)
                 drawCircle(accent.copy(alpha = .18f), 5f * unit, point)
                 drawCircle(Color.White, 1.8f * unit, point)
                 drawCircle(accent.copy(alpha = .35f * (1f - progress)),

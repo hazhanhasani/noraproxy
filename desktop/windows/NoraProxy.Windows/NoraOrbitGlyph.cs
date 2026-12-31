@@ -83,7 +83,7 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         SetValue(RotationFrameProperty,0d);
         _rotating = enabled && GlobeSpin.Value is { PixelWidth: 2016, PixelHeight: 1872 };
         if (!_rotating) return;
-        var spin = new DoubleAnimation(0,180,TimeSpan.FromSeconds(12)) { RepeatBehavior = RepeatBehavior.Forever };
+        var spin = new DoubleAnimation(0,360,TimeSpan.FromSeconds(24)) { RepeatBehavior = RepeatBehavior.Forever };
         Timeline.SetDesiredFrameRate(spin,15);
         BeginAnimation(RotationFrameProperty,spin);
     }
@@ -110,11 +110,15 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         var haze = new RadialGradientBrush(Tint(Accent, .17).Color, Colors.Transparent);
         dc.DrawEllipse(haze, null, Origin, 72, 72);
         dc.DrawEllipse(null, new Pen(Tint(Accent, .16), .65), Origin, OrbitRadius, OrbitRadius);
+        double cycleFrame = _rotating ? Math.Clamp((double)GetValue(RotationFrameProperty),0,359.999) : 0;
+        double orbitAngle = -cycleFrame;
+        dc.PushTransform(new RotateTransform(orbitAngle));
         dc.DrawGeometry(null, new Pen(Tint(Accent, .62), 1.05), UpperArc);
         dc.DrawGeometry(null, new Pen(Tint(Accent, .38), .85), LowerArc);
+        dc.Pop();
         if (_rotating && GlobeSpin.Value is { } atlas)
         {
-            int frame = Math.Clamp((int)(double)GetValue(RotationFrameProperty),0,179);
+            int frame = (int)cycleFrame % 180;
             // Fixed on-screen crop from the shared 14 × 13 projection atlas, no per-frame decoding.
             dc.PushClip(SphereClip);
             dc.DrawImage(atlas,new Rect(-49-(frame%14)*98,-49-(frame/14)*98,1372,1274));
@@ -128,13 +132,13 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         dc.DrawEllipse(null, new Pen(Tint(Accent, .28), .55), Origin, 49, 49);
         foreach (var angle in new[] {-83d, 110d})
         {
-            var pt = OnOrbit(angle);
+            var pt = OnOrbit(angle + orbitAngle);
             dc.DrawEllipse(Tint(Accent,.13),null,pt,4,4);
             dc.DrawEllipse(Tint(Accent,.92),null,pt,1.65,1.65);
         }
         if (Progress is >= 0 and < .999)
         {
-            var point = OnOrbit(-145 + Progress * 300);
+            var point = OnOrbit(-145 + orbitAngle + Progress * 300);
             dc.DrawEllipse(Tint(Accent,.18),null,point,5,5);
             dc.DrawEllipse(Brushes.White,null,point,1.8,1.8);
             double pulse = 49+3+10*Progress;
