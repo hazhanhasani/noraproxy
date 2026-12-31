@@ -1,7 +1,7 @@
 """Positive tunnel checks for the disposable GitHub Android emulator only.
 
 No user endpoints, external forwarding, retained configuration or live reporting.
-Run after nora_ui_smoke.py, when the offline tests have completed.
+Runs on a separate fresh AVD from the offline upgrade suite.
 """
 import base64
 import hashlib
@@ -23,6 +23,7 @@ if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or os.environ.get("AN
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import ssh_loopback
+from nora_emulator_network import prepare_network
 
 
 def exact(*labels):
@@ -170,10 +171,8 @@ THEME_QA = len(sys.argv) == 3
 
 adb("shell", "wm", "size", "1080x2340")
 adb("shell", "wm", "density", "420")
-adb("shell", "svc", "wifi", "disable")
-adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
-adb("shell", "svc", "data", "enable")
-time.sleep(6)
+prepare_network(adb)
+print("Local AVD-to-host connection verified before tunnel setup.")
 failures = []
 for case in (ssh, wireguard):
     try:
