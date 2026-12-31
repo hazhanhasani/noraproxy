@@ -74,7 +74,7 @@ internal object NoraImportRouter {
                 val error = validateUrl(link)
                 if (error != null) return NoraImportPayload.Invalid(error)
             }
-            return NoraImportPayload.Subscriptions(links)
+            return NoraImportPayload.Subscriptions(links.distinct())
         }
         if (lines.any { it.startsWith("tuic://") }) {
             return NoraImportPayload.Invalid("پروتکل TUIC در این نسخه پشتیبانی نمی‌شود")
@@ -140,7 +140,7 @@ internal object NoraImportRouter {
             remarks = name,
             url = url,
             enabled = true,
-            autoUpdate = true
+            autoUpdate = false
         )
         MmkvManager.encodeSubscription(groupId, item)
         // NoraImportCoordinator fetches this group once after creation.

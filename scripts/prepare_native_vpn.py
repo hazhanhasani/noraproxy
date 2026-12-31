@@ -8,6 +8,7 @@ import subprocess
 
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
+    from .nora_visit_overlay import apply_visit_overlay
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
     from .nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -15,6 +16,7 @@ if __package__:
     from .nora_advanced_overlay import apply_advanced_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
+    from nora_visit_overlay import apply_visit_overlay
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
     from nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -402,6 +404,10 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSubscriptionImport.kt"),
         ("native-vpn/NoraImportCoordinator.kt",
          "java/com/v2ray/ang/ui/main/NoraImportCoordinator.kt"),
+        ("native-vpn/NoraGeoIp.kt", "java/com/v2ray/ang/ui/main/NoraGeoIp.kt"),
+        ("native-vpn/NoraEndpoint.kt", "java/com/v2ray/ang/ui/main/NoraEndpoint.kt"),
+        ("native-vpn/NoraVisits.kt", "java/com/v2ray/ang/ui/main/NoraVisits.kt"),
+        ("native-vpn/NoraSubscriptionUpdater.kt", "java/com/v2ray/ang/handler/SubscriptionUpdater.kt"),
         ("native-vpn/NoraForegroundRefresh.kt",
          "java/com/v2ray/ang/ui/main/NoraForegroundRefresh.kt"),
         ("native-vpn/NoraSmartEngine.kt",
@@ -460,7 +466,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -1002,6 +1008,21 @@ dependencies {
             '            }\n'
             '            toast(if (imported)')
 
+    # Use the existing Mockito artifact as a startup agent on Java 21. Dynamic
+    # self-attachment is unavailable in some CI sandboxes.
+    with gradle.open("a", encoding="utf-8") as build:
+        build.write("""
+val noraMockitoAgent by configurations.creating
+dependencies {
+    noraMockitoAgent(libs.mockito.core) { isTransitive = false }
+}
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(org.gradle.process.CommandLineArgumentProvider {
+        listOf("-javaagent:${noraMockitoAgent.singleFile.absolutePath}")
+    })
+}
+""")
+    apply_visit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
     print("Prepared NoraProxy v0.3.8 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 

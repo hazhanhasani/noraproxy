@@ -112,4 +112,24 @@ class NoraActiveProbeTest {
         probe.reset()
         assertTrue(probe.state.value.samples.isEmpty())
     }
+
+    @Test fun onlyMatchingPublicExitCanEnrichACompletedSampleOnce() {
+        assertTrue(probe.begin("first", route, true))
+        assertTrue(probe.complete("first", route, 55, 10))
+        assertFalse(probe.acceptExit("earlier", route, "8.8.8.8", "US"))
+        assertFalse(probe.acceptExit("first", route.copy(guid = "B"), "8.8.8.8", "DE"))
+        for (invalid in listOf("127.0.0.1", "localhost", "10.0.0.1", "::1", "192.0.2.1", "1.1.1.999")) {
+            assertFalse(probe.acceptExit("first", route, invalid, "US"))
+        }
+        assertFalse(probe.acceptExit("first", route, "8.8.8.8", "ZZ"))
+        assertTrue(probe.acceptExit("first", route, "2606:4700:4700::1111", "us"))
+        assertFalse(probe.acceptExit("first", route, "8.8.8.8", "DE"))
+        assertEquals("US", probe.state.value.exitCountry)
+        assertEquals(1, probe.state.value.samples.size)
+        assertTrue(probe.begin("second", route, true))
+        assertNull(probe.state.value.exitCountry)
+        assertFalse(probe.acceptExit("first", route, "8.8.8.8", "US"))
+        probe.reset()
+        assertNull(probe.state.value.exitCountry)
+    }
 }

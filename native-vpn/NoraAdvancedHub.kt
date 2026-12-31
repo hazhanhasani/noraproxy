@@ -46,7 +46,7 @@ private data class AdvancedDestination(
 
 private val subscriptionDestinations = listOf(
     AdvancedDestination(MainDestination.Subscriptions, "تنظیمات پیشرفته اشتراک‌ها",
-        "User-Agent، سرآیندهای HTTP، فیلتر، به‌روزرسانی خودکار و پروکسی ورودی/خروجی", "subscription headers x-hwid")
+        "User-Agent، سرآیندهای HTTP، فیلتر، به‌روزرسانی دستی و پروکسی ورودی/خروجی", "subscription headers x-hwid")
 )
 
 private val networkDestinations = listOf(

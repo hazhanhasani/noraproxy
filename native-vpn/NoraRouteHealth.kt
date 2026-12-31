@@ -51,6 +51,28 @@ internal class NoraRouteHealthHistory private constructor(
         prune(nowMillis)
     }
 
+    /** Only unique, byte-equivalent profiles may inherit samples after subscription replacement. */
+    @Synchronized
+    fun rekey(replacements: Map<String, Map<String, String>>): Boolean {
+        if (histories.isEmpty()) return false
+        var moved = false
+        for ((group, changes) in replacements) {
+            for ((before, after) in changes) {
+                if (before == after) continue
+                for (id in setOf(group, "")) {
+                    for (transport in TRANSPORTS) {
+                        val old = histories.remove(routeKey(id, transport, before)) ?: continue
+                        val target = routeKey(id, transport, after)
+                        histories[target] = (old + histories[target].orEmpty()).distinct()
+                            .sortedBy { it.atMillis }.takeLast(MAX_SAMPLES).toMutableList()
+                        moved = true
+                    }
+                }
+            }
+        }
+        return moved
+    }
+
     @Synchronized
     fun quality(
         groupId: String,
@@ -163,9 +185,8 @@ internal class NoraRouteHealthHistory private constructor(
     private fun routeKey(groupId: String, transport: String, guid: String): String {
         val input = "$groupId\u0000$transport\u0000$guid"
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(16).joinToString("") { byte ->
-            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-        }
+        return digest.toHexString(0, 16)
+
     }
 
     companion object {
@@ -176,6 +197,7 @@ internal class NoraRouteHealthHistory private constructor(
         const val STORAGE_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
         private const val FUTURE_CLOCK_TOLERANCE_MS = 5L * 60 * 1000
         private const val ALL_TRANSPORT = "all"
+        private val TRANSPORTS = listOf("wifi", "cellular", "ethernet", "unknown", ALL_TRANSPORT)
 
         fun empty() = NoraRouteHealthHistory(mutableMapOf())
 

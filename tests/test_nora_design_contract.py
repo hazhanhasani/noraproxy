@@ -79,7 +79,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "onAction(MainAction.ToggleService)",
             "onAction(MainAction.SelectServer(guid))",
             "selectedCountryName = displayedRoute?.countryName",
-            "NoraForegroundSubscriptions.refresh",
+            "NoraVisits.request(mainViewModel, NoraRequest.Update",
             "NoraImportRouter.classify",
         ):
             self.assertIn(expected, self.ui)
@@ -189,7 +189,7 @@ class NoraDesignContractTest(unittest.TestCase):
     def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
         for needle in (
             "mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()",
-            "mainViewModel.startNoraGlobalPing()",
+            "NoraVisits.request(mainViewModel, NoraRequest.Ping)",
             "probe.third[node.guid]",
             "در حال سنجش؛ نمایش آخرین نتیجه",
         ):
@@ -204,14 +204,18 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn('Text(if (globalPingProgress != null) "توقف" else "پینگ", fontSize', self.ui)
         self.assertIn("mainViewModel.cancelAllPing()", self.ui)
         self.assertIn("noraGlobalPingTimedOut.collectAsStateWithLifecycle()", self.ui)
-        self.assertIn("pingAllGroups(showEmpty = true)", self.ui)
-        self.assertIn("if (refreshed) foregroundScanPending = true", self.ui)
-        self.assertIn("LaunchedEffect(appVisible, foregroundScanPending, advancedProfilesVisible)", self.ui)
-        self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", self.ui)
+        visits = MAIN.with_name("NoraVisits.kt").read_text()
+        self.assertIn("if (enter) request(vm, NoraRequest.Entry)", visits)
+        self.assertEqual(visits.count("vm.startNoraGlobalPing()"), 1)
+        self.assertIn("NoraForegroundSubscriptions.hasPingProfiles()", visits)
+        self.assertLess(visits.index("NoraForegroundSubscriptions.refresh("), visits.index("vm.startNoraGlobalPing()"))
+        self.assertIn("NoraVisits.request(mainViewModel, NoraRequest.Ping)", self.ui)
+        for automatic in ("NoraRequest.Entry", "startNoraGlobalPing(", "testCurrentServerRealPing(", "monitorRate.interval"):
+            self.assertNotIn(automatic, self.ui)
         self.assertIn("probe.second.isNotEmpty()", self.ui)
 
     def test_route_picker_waits_for_selection_and_refresh(self):
-        self.assertIn("if (chooseRoute(route, countryCode, manualServer = true)) {\n                            countryServerPicker = null", self.ui)
+        self.assertIn("if (chooseRoute(route, route.countryCode, manualServer = true)) {\n                            countryServerPicker = null", self.ui)
         start = self.ui.index("val ready = withTimeoutOrNull")
         read = self.ui.index("NoraRouteSelector.load(groupId, launchableOnly = true)", start)
         self.assertIn("return@launch", self.ui[self.ui.index("if (ready == null)", start):read])
@@ -361,7 +365,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "subscriptionImportVisible by remember { mutableStateOf(false) }",
             "android.content.ClipboardManager", "MainAction.ImportQRcode",
             'galleryPicker.launch("image/*")', 'configFilePicker.launch("*/*")', "65_537 - text.length",
-            "NoraForegroundSubscriptions.refreshGroup(context, group.guid)",
+            "NoraVisits.request(mainViewModel, NoraRequest.Update, group.guid)",
             "DropdownMenu(expanded = menuOpen", "NoraDeleteGroupDialog(",
             'contentType = { "config" }', "NoraSubscriptionConfigDialog(",
             "MainAction.EditServer(node.guid, profile)"

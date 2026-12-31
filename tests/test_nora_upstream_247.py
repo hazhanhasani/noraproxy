@@ -71,3 +71,34 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('add(indexOf(MainDestination.About), MainDestination.CheckUpdate)', (base / 'ui/tv/main/TvMainDrawer.kt').read_text())
         self.assertEqual((base / 'ui/tv/updates/TvCheckUpdateActivity.kt').read_text(), (ROOT / 'native-vpn/NoraTvUpdateActivity.kt').read_text())
         self.assertEqual((base / 'ui/main/MainScreen.kt').read_text(), (ROOT / 'native-vpn/NoraMainScreen.kt').read_text())
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_foreground_policy_reaches_android_entrypoints_and_workers(self):
+        src = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main'
+        base = src / 'java/com/v2ray/ang'
+        updater = (base / 'handler/SubscriptionUpdater.kt').read_text()
+        self.assertIn('cancelAllWorkByTag(AppConfig.SUBSCRIPTION_UPDATE_TASK_NAME)', updater)
+        self.assertIn('class UpdateTask', updater)
+        for action in ('enqueue', 'PeriodicWorkRequest', 'updateConfigViaSub', 'sendMsg2SubscriptionService'):
+            self.assertNotIn(action, updater)
+        self.assertNotIn('SubscriptionUpdateService', (src / 'AndroidManifest.xml').read_text())
+        self.assertFalse((base / 'service/SubscriptionUpdateService.kt').exists())
+        self.assertNotIn('sendMsg2SubscriptionService', (base / 'helper/MessageHelper.kt').read_text())
+        self.assertNotIn('updateConfigViaSubAll(', (base / 'handler/AngConfigManager.kt').read_text())
+        self.assertIn('registerActivityLifecycleCallbacks(com.v2ray.ang.ui.main.NoraVisits)',
+                      (base / 'AngApplication.kt').read_text())
+        self.assertIn('NoraVisits.manual(viewModelScope)', (base / 'vm/SubscriptionUpdateViewModel.kt').read_text())
+        for path in ('ui/mobile/compose/SubscriptionUpdateDialog.kt', 'ui/tv/subscription/TvSubscriptionUpdateDialog.kt'):
+            self.assertNotIn('PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION', (base / path).read_text())
+        for path in ('ui/mobile/SubEditActivity.kt', 'ui/tv/subscription/TvSubscriptionEditor.kt'):
+            self.assertNotIn('R.string.sub_auto_update', (base / path).read_text())
+        http = (base / 'util/HttpUtil.kt').read_text()
+        self.assertLess(http.index('NoraVisits.register(visit, call)'), http.index('call.execute()'))
+        self.assertIn('NoraVisits.unregister(call)', http)
+        worker = (base / 'service/RealPingWorkerService.kt').read_text()
+        self.assertIn('val endpoint = survey.measure(profile)', worker)
+        self.assertIn('RealPingEvent.Result(guid, result, endpoint)', worker)
+        self.assertIn('job.invokeOnCompletion { close() }', worker)
+        vm = (base / 'vm/MainViewModel.kt').read_text()
+        self.assertIn('if (!cancelled) com.v2ray.ang.ui.main.NoraMeasurements.commit', vm)
+        self.assertIn('noraProbe.acceptExit(event.requestId, route', vm)
