@@ -63,11 +63,33 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertEqual('9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9', hashlib.sha256((globe / 'land.geojson').read_bytes()).hexdigest())
         data = (globe / 'nora_globe.png').read_bytes()
         self.assertEqual(b'\x89PNG\r\n\x1a\n', data[:8])
-        self.assertEqual((384,384),struct.unpack_from('>II',data,16))
-        self.assertLess(len(data),160*1024)
+        self.assertEqual((768,768),struct.unpack_from('>II',data,16))
+        self.assertLess(len(data),650*1024)
         atlas = (globe / 'nora_globe_spin.jpg').read_bytes()
         self.assertEqual((2016,1872), jpeg_size(atlas))
         self.assertLess(len(atlas),1900*1024)
+
+    def test_high_resolution_atlases_are_bounded_and_packaged(self):
+        globe = ART.parent / 'globe'
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)
+            prepare_nora_theme_geography(src)
+            for i in range(3):
+                name=f'nora_globe_hd_{i}.jpg'
+                path=globe/name
+                self.assertEqual((1920,1920),jpeg_size(path.read_bytes()))
+                self.assertLess(path.stat().st_size,1800*1024)
+                self.assertEqual(path.read_bytes(),(src/'res/drawable-nodpi'/name).read_bytes())
+        self.assertLess(sum((globe/f'nora_globe_hd_{i}.jpg').stat().st_size for i in range(3)),4800*1024)
+        android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
+        windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
+        project=(ROOT/'desktop/windows/NoraProxy.Windows/NoraProxy.Windows.csproj').read_text()
+        self.assertIn('!manager.isLowRamDevice',android)
+        self.assertIn('manager.memoryClass >= 256',android)
+        self.assertIn('srcSize = IntSize(cell,cell)',android)
+        self.assertIn('Nora.GlobeHD.',project)
+        self.assertIn('VisualTreeHelper.GetDpi(this)',windows)
+        self.assertIn('frame / 60',windows)
 
     def test_tilted_orbit_has_depth_and_a_seamless_comet(self):
         android=(ROOT/'native-vpn/NoraVisuals.kt').read_text()
@@ -85,8 +107,8 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertIn('orbitTilt = -26',android)
         self.assertIn('OrbitTilt = -26',windows)
         # Occlude the rear half with the globe, and draw the front after it.
-        self.assertLess(android.index('drawPath(backOrbit'),android.index('drawImage(rotating'))
-        self.assertLess(android.index('drawImage(rotating'),android.index('drawPath(frontOrbit'))
+        self.assertLess(android.index('drawPath(backOrbit'),android.index('drawImage(page'))
+        self.assertLess(android.index('drawImage(page'),android.index('drawPath(frontOrbit'))
         self.assertLess(windows.index('DrawGeometry(null, new Pen(Tint(Accent, .22)'),windows.index('dc.DrawImage(atlas'))
         self.assertLess(windows.index('dc.DrawImage(atlas'),windows.index('DrawGeometry(null, new Pen(Tint(Accent, .38)'))
         self.assertIn('drawComet(false)',android)
@@ -99,7 +121,7 @@ class AtmosphereAssets(unittest.TestCase):
         self.assertIn('rotationEnabled = animate && onScreen',android)
         self.assertIn('withContext(Dispatchers.IO)',android)
         self.assertIn('delay(67L)',android)
-        self.assertIn('srcSize = IntSize(144,144)',android)
+        self.assertIn('srcSize = IntSize(cell,cell)',android)
         windows=(ROOT/'desktop/windows/NoraProxy.Windows/NoraOrbitGlyph.cs').read_text()
         self.assertIn('Timeline.SetDesiredFrameRate(spin,15)',windows)
         self.assertIn('TimeSpan.FromSeconds(24)',windows)

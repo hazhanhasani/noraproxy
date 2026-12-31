@@ -31,6 +31,11 @@ public sealed class NoraOrbitGlyph : FrameworkElement
     private const double OrbitTilt = -26;
     private static readonly Lazy<BitmapSource?> Globe = new(() => LoadGlobe("Nora.Globe.png"));
     private static readonly Lazy<BitmapSource?> GlobeSpin = new(() => LoadGlobe("Nora.GlobeSpin.jpg"));
+    private static readonly Lazy<BitmapSource?>[] GlobeHD = {
+        new(() => LoadGlobe("Nora.GlobeHD.0.jpg")),
+        new(() => LoadGlobe("Nora.GlobeHD.1.jpg")),
+        new(() => LoadGlobe("Nora.GlobeHD.2.jpg"))
+    };
     private static readonly Geometry SphereClip = ClipSphere();
     private static readonly Geometry FrontOrbit = Arc(0);
     private static readonly Geometry BackOrbit = Arc(180);
@@ -142,9 +147,17 @@ public sealed class NoraOrbitGlyph : FrameworkElement
         if (_rotating && GlobeSpin.Value is { } atlas)
         {
             int frame = (int)cycleFrame % 180;
-            // Fixed on-screen crop from the shared 14 × 13 projection atlas, no per-frame decoding.
+            // Use 240-pixel frames only for high-DPI output; the compact
+            // atlas remains the fallback if a high-detail resource fails.
+            var hd = 98*unit*VisualTreeHelper.GetDpi(this).DpiScaleX >= 180
+                ? GlobeHD[frame / 60].Value : null;
             dc.PushClip(SphereClip);
-            dc.DrawImage(atlas,new Rect(-49-(frame%14)*98,-49-(frame/14)*98,1372,1274));
+            if (hd is { PixelWidth:1920, PixelHeight:1920 })
+            {
+                int local=frame%60;
+                dc.DrawImage(hd,new Rect(-49-(local%8)*98,-49-(local/8)*98,784,784));
+            }
+            else dc.DrawImage(atlas,new Rect(-49-(frame%14)*98,-49-(frame/14)*98,1372,1274));
             dc.Pop();
         }
         else if (Globe.Value is { } image)

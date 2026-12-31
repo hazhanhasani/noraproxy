@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
@@ -101,16 +103,28 @@ internal fun NoraOrbit(
     val globe = ImageBitmap.imageResource(R.drawable.nora_globe)
     val context = LocalContext.current.applicationContext
     var onScreen by remember { mutableStateOf(false) }
+    var heroPixels by remember { mutableIntStateOf(0) }
+    val manager = remember(context) { context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager }
+    // Leave low-RAM phones on the compact atlas; high-DPI phones get a
+    // 240-pixel projection, not a 4K bitmap decoded into a tiny card.
+    val highDetail = heroPixels >= 180 && !manager.isLowRamDevice && manager.memoryClass >= 256
     val rotationEnabled = animate && onScreen
-    val atlas by produceState<ImageBitmap?>(null, rotationEnabled, context) {
+    val atlas by produceState<List<ImageBitmap>?>(null, rotationEnabled, highDetail, context) {
         value = null
         if (rotationEnabled) {
             value = withContext(Dispatchers.IO) {
-                runCatching {
-                    BitmapFactory.decodeResource(context.resources, R.drawable.nora_globe_spin,
-                        BitmapFactory.Options().apply { inScaled = false })
-                        ?.takeIf { it.width == 2016 && it.height == 1872 }?.asImageBitmap()
-                }.getOrNull()
+                fun load(id: Int, width: Int, height: Int): ImageBitmap? =
+                    runCatching {
+                        BitmapFactory.decodeResource(context.resources, id,
+                            BitmapFactory.Options().apply { inScaled = false })
+                            ?.takeIf { it.width == width && it.height == height }?.asImageBitmap()
+                    }.getOrNull()
+                val hd = if (highDetail) listOfNotNull(
+                    load(R.drawable.nora_globe_hd_0,1920,1920),
+                    load(R.drawable.nora_globe_hd_1,1920,1920),
+                    load(R.drawable.nora_globe_hd_2,1920,1920)
+                ).takeIf { it.size == 3 } else null
+                hd ?: load(R.drawable.nora_globe_spin,2016,1872)?.let { listOf(it) }
             }
         }
     }
@@ -125,7 +139,10 @@ internal fun NoraOrbit(
             }
         }
     }
-    Spacer(modifier.onGloballyPositioned { onScreen = !it.boundsInWindow().isEmpty }.drawWithCache {
+    Spacer(modifier.onGloballyPositioned {
+        onScreen = !it.boundsInWindow().isEmpty
+        heroPixels = (minOf(it.size.width,it.size.height)*.7f).roundToInt()
+    }.drawWithCache {
         val unit = size.minDimension / 140f
         val radius = 49f * unit
         val center = Offset(size.width / 2, size.height / 2)
@@ -213,9 +230,14 @@ internal fun NoraOrbit(
             if (rotationEnabled && rotating != null) {
                 val i = frame.intValue % 180
                 // Sequential projections rotate the real map around its polar axis, never the flat UI.
+                val hd = rotating.size == 3
+                val page = if (hd) rotating[i / 60] else rotating[0]
+                val local = if (hd) i % 60 else i
+                val cell = if (hd) 240 else 144
+                val cols = if (hd) 8 else 14
                 clipPath(globeClip) {
-                    drawImage(rotating, srcOffset = IntOffset((i % 14)*144,(i / 14)*144),
-                        srcSize = IntSize(144,144), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
+                    drawImage(page, srcOffset = IntOffset((local % cols)*cell,(local / cols)*cell),
+                        srcSize = IntSize(cell,cell), dstOffset = globeOrigin, dstSize = IntSize(diameter,diameter))
                 }
             } else drawImage(globe, dstOffset = globeOrigin, dstSize = IntSize(diameter, diameter))
             drawCircle(palette.globe.copy(alpha = .04f), radius, center)

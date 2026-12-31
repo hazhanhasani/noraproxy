@@ -43,9 +43,9 @@ def sphere_noise(x,y,z,scale,shift=0):
 
 # A fixed camera observes the earth turning around its geographic polar axis.
 # Full globe render for reduced motion and a bounded sprite atlas for the rotating depiction.
-def render_frame(size, longitude):
+def render_frame(size, longitude, supersample=2):
     # Inverse orthographic projection centred on 40°E, 27°N. The camera is editorial, not personal.
-    S=size*2; axis=(np.arange(S,dtype=np.float32)+.5-S/2)/(S/2-3*S/768)
+    S=size*supersample; axis=(np.arange(S,dtype=np.float32)+.5-S/2)/(S/2-3*S/768)
     x,y=np.meshgrid(axis,-axis); r2=x*x+y*y
     inside=r2<=1; z=np.sqrt(np.clip(1-r2,0,1)); lat0=np.deg2rad(27); lon0=np.deg2rad(longitude)
     lat=np.arcsin(np.clip(y*np.cos(lat0)+z*np.sin(lat0),-1,1)); lon=lon0+np.arctan2(x,z*np.cos(lat0)-y*np.sin(lat0)); lon=(lon+np.pi)%(2*np.pi)-np.pi
@@ -92,7 +92,7 @@ def render_frame(size, longitude):
     return Image.fromarray(rgba,'RGBA').resize((size,size),Image.Resampling.LANCZOS)
 
 if __name__ == '__main__':
-    render_frame(384,40).save(HERE/'nora_globe.png',optimize=True)
+    render_frame(768,40).save(HERE/'nora_globe.png',optimize=True)
     frames, cell, cols = 180, 144, 14
     atlas=Image.new('RGBA',(cols*cell,((frames+cols-1)//cols)*cell))
     for i in range(frames):
@@ -100,3 +100,13 @@ if __name__ == '__main__':
         atlas.paste(frame,((i%cols)*cell,(i//cols)*cell))
     # Photographic JPEG avoids palette banding; clients clip to a perfect circle.
     atlas.convert('RGB').save(HERE/'nora_globe_spin.jpg',quality=89,subsampling=0,optimize=True,progressive=False)
+
+    # High-DPI atlas pages: same 180 projections with 240 detail pixels per
+    # cell; bounded under 2048² per texture. The low-memory atlas remains.
+    for page in range(3):
+        hd=Image.new('RGB',(1920,1920))
+        for j in range(60):
+            i=page*60+j
+            frame=render_frame(240,40+360*i/180)
+            hd.paste(frame.convert('RGB'),((j%8)*240,(j//8)*240))
+        hd.save(HERE/f'nora_globe_hd_{page}.jpg',quality=90,subsampling=0,optimize=True,progressive=False)

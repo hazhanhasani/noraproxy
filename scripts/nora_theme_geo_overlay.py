@@ -67,13 +67,18 @@ def prepare_nora_theme_geography(src):
     atmosphere_drawable = src / "res/drawable-nodpi"
     atmosphere_drawable.mkdir(parents=True, exist_ok=True)
     globe = DESIGN / "globe" / "nora_globe.png"
-    if not globe.is_file() or globe.stat().st_size > 160 * 1024:
+    if not globe.is_file() or globe.stat().st_size > 650 * 1024:
         raise ValueError("Missing or oversized Nora globe")
     shutil.copyfile(globe, atmosphere_drawable / "nora_globe.png")
     spin = DESIGN / "globe" / "nora_globe_spin.jpg"
     if not spin.is_file() or spin.stat().st_size > 1900 * 1024:
         raise ValueError("Missing or oversized Nora globe rotation atlas")
     shutil.copyfile(spin, atmosphere_drawable / "nora_globe_spin.jpg")
+    for i in range(3):
+        hd = DESIGN / "globe" / f"nora_globe_hd_{i}.jpg"
+        if not hd.is_file() or hd.stat().st_size > 1800 * 1024:
+            raise ValueError(f"Missing or oversized Nora high-detail globe atlas: {i}")
+        shutil.copyfile(hd, atmosphere_drawable / hd.name)
     for key in atmosphere_ids:
         image = DESIGN / "atmospheres" / f"{key}.jpg"
         if not image.is_file() or image.stat().st_size > 96 * 1024:

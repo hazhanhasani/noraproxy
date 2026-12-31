@@ -20,6 +20,9 @@
                       LogicalName="NoraProxy.Windows.ThemeLocationCatalog.json" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/globe/nora_globe.png" LogicalName="Nora.Globe.png" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/globe/nora_globe_spin.jpg" LogicalName="Nora.GlobeSpin.jpg" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/globe/nora_globe_hd_0.jpg" LogicalName="Nora.GlobeHD.0.jpg" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/globe/nora_globe_hd_1.jpg" LogicalName="Nora.GlobeHD.1.jpg" />
+    <EmbeddedResource Include="../../../design/nora-dynamic-themes/globe/nora_globe_hd_2.jpg" LogicalName="Nora.GlobeHD.2.jpg" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/atmospheres/*.jpg"
                       LogicalName="Nora.Atmosphere.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../design/nora-dynamic-themes/scenes.json"
