@@ -157,6 +157,28 @@ internal object NoraRouteSelector {
 
     fun country(code: String?): NoraCountry? = countries[code]
 
+    /** GeoIP of the configured endpoint describes ingress only, even when it is a relay. */
+    fun ingressLabel(route: NoraNode): String =
+        if (route.countryCode.startsWith("UNKNOWN")) "کشور نامشخص" else "ورودی: ${route.countryName}"
+
+    /** Only a successful current-route proxy measurement may identify the active exit.
+     * Never substitute the entrance GeoIP, the server remark or its flag for egress.
+     */
+    fun homeCountry(
+        route: NoraNode?, connected: Boolean, currentRoute: NoraProbeRoute?, probe: NoraProbeState
+    ): NoraCountry {
+        if (connected) {
+            val latest = probe.latest
+            val exit = if (currentRoute != null && latest?.route == currentRoute &&
+                latest.latencyMs > 0L && probe.status == NoraProbeStatus.Completed)
+                country(probe.exitCountry) else null
+            return exit?.copy(name = "خروجی: ${exit.name}")
+                ?: NoraCountry("UNKNOWN", "کشور خروجی تأیید نشده", "🌐")
+        }
+        return route?.let { NoraCountry(it.countryCode, ingressLabel(it), it.flag) }
+            ?: NoraCountry("UNKNOWN", "بدون لوکیشن", "🌐")
+    }
+
     /** Profile labels are searchable, but cannot supply location evidence. */
     fun endpointCountry(endpoint: NoraEndpoint?, guid: String): NoraCountry =
         country(endpoint?.country) ?: NoraCountry("UNKNOWN:$guid", "کشور نامشخص", "🌐")
