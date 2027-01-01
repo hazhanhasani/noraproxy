@@ -185,9 +185,13 @@ internal object NoraRouteSelector {
      * Never substitute the entrance GeoIP, the server remark or its flag for egress.
      */
     fun homeCountry(
-        route: NoraNode?, connected: Boolean, currentRoute: NoraProbeRoute?, probe: NoraProbeState
+        route: NoraNode?, connected: Boolean, currentRoute: NoraProbeRoute?, probe: NoraProbeState, autoExit: NoraExitSnapshot? = null
     ): NoraCountry {
         if (connected) {
+            val automatic = country(autoExit?.verifiedCountry(currentRoute?.guid))
+            if (automatic != null) return automatic.copy(name = "خروجی: ${automatic.name}")
+            if (autoExit?.guid == currentRoute?.guid && autoExit?.phase == NoraExitPhase.Measuring)
+                return NoraCountry("UNKNOWN", "در حال سنجش خروجی", "🌐")
             val latest = probe.latest
             val exit = if (currentRoute != null && latest != null && latest.route == currentRoute &&
                 latest.latencyMs > 0L && probe.status == NoraProbeStatus.Completed)

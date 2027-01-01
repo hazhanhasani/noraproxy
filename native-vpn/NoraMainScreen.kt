@@ -447,6 +447,7 @@ fun MainScreen(
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
     val currentProbe by mainViewModel.noraProbe.state.collectAsStateWithLifecycle()
+    val automaticExit by mainViewModel.noraExit.collectAsStateWithLifecycle()
     val activeProbe = if (currentProbe.latest?.route?.let {
             appState.selectedGuid != it.guid || appState.selectedGroupId != it.groupId
         } == true || !appState.isRunning || sessionClock.isSwitching) NoraProbeState() else currentProbe
@@ -888,7 +889,8 @@ fun MainScreen(
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
     val homeCountry = NoraRouteSelector.homeCountry(displayedRoute, appState.isRunning,
-        appState.selectedGuid?.let { NoraProbeRoute(it, appState.selectedGroupId) }, activeProbe)
+        appState.selectedGuid?.let { NoraProbeRoute(it, appState.selectedGroupId) }, activeProbe,
+        automaticExit.takeUnless { sessionClock.isSwitching })
     val homeUsage = if (nativeRow != null) null else
         NoraRouteSelector.usageGroup(appState.selectedGroupId, displayedRoute)?.let { usageByGroup[it] }
     val reportIssue = if (nativeRow == null) diagnosticCause
@@ -1372,7 +1374,7 @@ fun MainScreen(
                                         Text("آخرین سنجش: " + noraLocalDateTime(completedAt),
                                             color = muted, fontSize = 11.sp)
                                     }
-                                    Text("کشورهای فهرست، موقعیت ورودی سرورها هستند؛ در تونل ممکن است خروجی کشور دیگری باشد.",
+                                    Text("کشورهای فهرست، موقعیت ورودی سرورها هستند؛ کشور خروجی پس از اتصال، یک‌بار از مسیر سرویس سنجش IP بررسی می‌شود.",
                                         color = muted, fontSize = 12.sp)
                                     if (appState.isRunning && nativeRow == null) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

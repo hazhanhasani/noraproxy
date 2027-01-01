@@ -26,6 +26,21 @@ class NoraRouteSelectorTest {
         assertEquals("ورودی: ایران", disconnected.name)
     }
 
+    @Test fun automaticExitDoesNotDependOnLatencyAndCannotCrossRoutes() {
+        val route = NoraProbeRoute("A", "G")
+        val ingress = NoraNode("A", "IR", "ایران", "🇮🇷", 38L)
+        val session = NoraAutoExitSession()
+        val pending = session.begin("A")
+        assertEquals("در حال سنجش خروجی",
+            NoraRouteSelector.homeCountry(ingress, true, route, NoraProbeState(), pending).name)
+        assertTrue(session.claim(pending))
+        val verified = session.complete(pending, "8.8.8.8", "DE")!!
+        assertEquals("DE", NoraRouteSelector.homeCountry(ingress, true, route, NoraProbeState(), verified).code)
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(ingress, true, route.copy(guid = "B"),
+            NoraProbeState(), verified).code)
+        assertEquals("IR", NoraRouteSelector.homeCountry(ingress, false, route, NoraProbeState(), verified).code)
+    }
+
     @Test fun aggregateUsageFollowsOnlyTheDisplayedSubscription() {
         val server = NoraNode("route", "DE", "آلمان", "🇩🇪", 42, subscriptionId = "provider")
         assertEquals("provider", NoraRouteSelector.usageGroup("", server))

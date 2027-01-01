@@ -9,6 +9,7 @@ import subprocess
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
     from .nora_visit_overlay import apply_visit_overlay
+    from .nora_auto_exit_overlay import apply_auto_exit_overlay
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
     from .nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -17,6 +18,7 @@ if __package__:
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
     from nora_visit_overlay import apply_visit_overlay
+    from nora_auto_exit_overlay import apply_auto_exit_overlay
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
     from nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -424,6 +426,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraPowerController.kt",
          "java/com/v2ray/ang/ui/main/NoraPowerController.kt"),
+        ("native-vpn/NoraAutoExit.kt", "java/com/v2ray/ang/ui/main/NoraAutoExit.kt"),
+        ("native-vpn/NoraExitRouteGuard.kt", "java/com/v2ray/ang/ui/main/NoraExitRouteGuard.kt"),
         ("native-vpn/NoraActiveProbe.kt",
          "java/com/v2ray/ang/ui/main/NoraActiveProbe.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
@@ -472,7 +476,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraReleaseFeedTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraReleaseFeedTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraAutoExitTest.kt", "NoraExitRouteGuardTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -1033,6 +1037,7 @@ tasks.withType<Test>().configureEach {
 }
 """)
     apply_visit_overlay(SRC, replace)
+    apply_auto_exit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
     print("Prepared NoraProxy v0.4.1-beta.3 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 
