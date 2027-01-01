@@ -9,6 +9,8 @@ on:
       - "tests/test_site.py"
       - "tests/site_browser.py"
       - "tests/site_release_catalog.test.mjs"
+      - "scripts/nora_android_release_mirror.py"
+      - "tests/test_nora_android_release_mirror.py"
       - "native-vpn/assets/nora_icon.jpg"
   pull_request:
     paths:
@@ -17,6 +19,12 @@ on:
       - "tests/test_site.py"
       - "tests/site_browser.py"
       - "tests/site_release_catalog.test.mjs"
+      - "scripts/nora_android_release_mirror.py"
+      - "tests/test_nora_android_release_mirror.py"
+  workflow_run:
+    workflows: ["Build NoraProxy Native VPN"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +36,8 @@ concurrency:
 
 jobs:
   validate:
+    # Only current, trusted main publication dispatches may trigger a catalog refresh.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository)
     name: Validate static website
     runs-on: ubuntu-latest
     steps:
@@ -37,6 +47,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_site.py' -v
           node --test tests/site_release_catalog.test.mjs
+          python3 -m unittest discover -s tests -p test_nora_android_release_mirror.py -v
 
       - name: Exercise mobile and desktop downloads in Chrome
         run: |
@@ -95,6 +106,18 @@ jobs:
             exit 1
           fi
           echo "Static site staged without exposing API keys or subscription links."
+
+      - name: Materialize public-only Android release catalog
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The authenticated, read-only Actions token stays on the runner.
+          # The published JSON contains only public release metadata, no token.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            python3 scripts/nora_android_release_mirror.py _site/android-release-catalog.json
+          test -s _site/android-release-catalog.json
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

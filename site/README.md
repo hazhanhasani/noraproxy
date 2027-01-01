@@ -56,3 +56,18 @@ compressed from the Android Vazirmatn fonts and retain their OFL license.
 
 The Pages validation job runs tests/site_browser.py against a local copy of the
 site with mocked GitHub responses. The screenshot artifact contains sample data.
+
+## Public Android update catalog
+
+The Pages deployment builds `/noraproxy/android-release-catalog.json` from the
+official repository's public Releases metadata using the temporary read-only
+Actions token. It publishes only canonical Android stable/beta tags with
+all five exact APK/checksum pairs, sizes and available SHA-256 digests, and
+current release notes; no credential leaves CI. Invalid latest-track
+metadata fails the deployment rather than silently promoting an older tag.
+The existing Pages pipeline runs on trusted main website changes and after
+a successful native workflow dispatch from this repository's main. This
+ordinary static HTTPS JSON is intended as a resilient metadata mirror; APKs
+still come exclusively from the official GitHub Releases and the Android app
+must verify digest, signer, package, native ABI, version name and increasing
+version code before the OS installation confirmation.
