@@ -14,6 +14,8 @@ if __package__:
     from .nora_theme_geo_overlay import prepare_nora_theme_geography
     from .nora_settings_overlay import apply_settings_overlay
     from .nora_advanced_overlay import apply_advanced_overlay
+    from .nora_mux_review_overlay import apply_mux_review_overlay
+    from .nora_mux_migration_overlay import apply_mux_migration_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
     from nora_visit_overlay import apply_visit_overlay
@@ -22,6 +24,8 @@ else:
     from nora_theme_geo_overlay import prepare_nora_theme_geography
     from nora_settings_overlay import apply_settings_overlay
     from nora_advanced_overlay import apply_advanced_overlay
+    from nora_mux_review_overlay import apply_mux_review_overlay
+    from nora_mux_migration_overlay import apply_mux_migration_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -352,6 +356,8 @@ def prepare():
     prepare_nora_theme_geography(SRC)
 
     copies = (
+        ("native-vpn/NoraCommunityInvite.kt", "java/com/v2ray/ang/ui/main/NoraCommunityInvite.kt"),
+        ("native-vpn/assets/nora_community_aurora.webp", "res/drawable-nodpi/nora_community_aurora.webp"),
         ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
         ("native-vpn/res/nora_widget.xml", "res/drawable/nora_widget.xml"),
         ("native-vpn/NoraTvUpdateActivity.kt", "java/com/v2ray/ang/ui/tv/updates/TvCheckUpdateActivity.kt"),
@@ -427,6 +433,11 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraConnectionPhase.kt"),
         ("native-vpn/NoraConnectionDiagnostics.kt",
          "java/com/v2ray/ang/ui/main/NoraConnectionDiagnostics.kt"),
+        ("native-vpn/NoraMuxMigrationPolicy.kt", "java/com/v2ray/ang/ui/main/NoraMuxMigrationPolicy.kt"),
+        ("native-vpn/NoraMuxProfileMigration.kt", "java/com/v2ray/ang/ui/main/NoraMuxProfileMigration.kt"),
+        ("native-vpn/NoraMuxMigrationStore.kt", "java/com/v2ray/ang/ui/main/NoraMuxMigrationStore.kt"),
+        ("native-vpn/NoraMuxSnapshotCodec.kt", "java/com/v2ray/ang/ui/main/NoraMuxSnapshotCodec.kt"),
+        ("native-vpn/NoraMuxRefreshPolicy.kt", "java/com/v2ray/ang/ui/main/NoraMuxRefreshPolicy.kt"),
         ("native-vpn/NoraNetworkDiagnostics.kt",
          "java/com/v2ray/ang/ui/main/NoraNetworkDiagnostics.kt"),
         ("native-vpn/NoraBugReportPolicy.kt", "java/com/v2ray/ang/ui/main/NoraBugReportPolicy.kt"),
@@ -469,7 +480,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("NoraMuxMigrationPolicyTest.kt", "NoraMuxProfileMigrationTest.kt", "NoraMuxMigrationStoreTest.kt", "NoraMuxSnapshotCodecTest.kt", "NoraMuxRefreshPolicyTest.kt", "EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -530,8 +541,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 770', 'versionCode = 261')
-    replace(gradle, 'versionName = "2.4.10"', 'versionName = "0.4.0"')
+    replace(gradle, 'versionCode = 770', 'versionCode = 262')
+    replace(gradle, 'versionName = "2.4.10"', 'versionName = "0.4.1-beta.1"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -1031,7 +1042,29 @@ tasks.withType<Test>().configureEach {
 """)
     apply_visit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.4.0 over v2rayNG 2.4.10 (upstream e20a08a), package app.noraproxy")
+    # Unlike a missing field, zero explicitly disables TCP multiplexing in
+    # the pinned core. Keep the separately enforced XDrive fallback unchanged.
+    replace(SRC / "java/com/v2ray/ang/core/CoreOutboundBuilder.kt",
+            "profileItem.muxMaxInnerConns?.takeIf { it > 0 }",
+            "profileItem.muxMaxInnerConns?.takeIf { it >= 0 }")
+    replace(APP / "src/test/java/com/v2ray/ang/core/CoreOutboundBuilderMuxTest.kt",
+            "    @Test\n    fun vlessVisionFlowOnlyConfiguresXudpPool()",
+            """    @Test
+    fun noraExplicitZeroTcpDoesNotEnableDefaultPool() {
+        val fields = requireNotNull(mux(profile().apply {
+            muxEnabled = true
+            muxMaxInnerConns = 0
+            muxXudpMaxInnerConns = 7
+        }))
+        assertEquals(0, fields["maxInnerConns"].asInt)
+        assertEquals(7, fields["xudpMaxInnerConns"].asInt)
+    }
+
+    @Test
+    fun vlessVisionFlowOnlyConfiguresXudpPool()""")
+    apply_mux_review_overlay(APP, replace)
+    apply_mux_migration_overlay(APP, replace)
+    print("Prepared NoraProxy v0.4.1-beta.1 over v2rayNG 2.4.10 (upstream e20a08a), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

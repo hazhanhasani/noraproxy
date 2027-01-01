@@ -2,11 +2,20 @@
 
 This component publishes bounded scene rules for the installed native renderer.
 A release is inert data; there are no external asset URLs, user location records,
-custom code, or runtime scripts in a manifest. The owner can stage and explicitly publish static PNGs. The v1 manifest and
-native clients still do not reference those uploads. Comparing real Android
-and Windows screenshots and weather simulation are not supported by this
-increment. The dashboard's simulator shows the matching draft scene
-and a static palette sample, not a render of either app.
+custom code, or runtime scripts in a manifest. The owner can stage and explicitly publish static PNGs. The dashboard presents 17 static previews built from the same seasonal
+backgrounds and regional scene paths shipped with the native renderer.
+The owner-only `/admin/scene-preview/<sceneId>` route uses a fixed artwork
+allowlist and the same Access/CSP/no-store rules as other dashboard content.
+The simulator displays the matching draft rule's published PNG when present
+(with a bundled fallback), or static built-in artwork. It also retains the
+deployed local Android and Windows canvas, weather/place/mode selectors,
+calendar navigation, Persian and Islamic dates, and appearance overrides.
+Optional colors and intensity are toggled explicitly; editing an old rule
+without overrides does not insert defaults. None represents a live screenshot,
+measured location or VPN connection. Scene selection in
+the gallery only changes the editor; publication still requires its own
+confirmed, versioned action. Rebuild thumbnails with
+`python3 design/nora-dynamic-themes/export_dashboard_art.py` from the repo root.
 
 ## Local validation
 
@@ -20,8 +29,13 @@ its Access configuration. The application has no Node runtime dependencies.
 
 ## Deployment checklist (not applied by this change)
 
-Use a separate, direct Worker entrypoint, `worker.mjs`, not a Worker Static
-Assets router or service binding. Configure a Worker/custom domain that the
+The existing integrated deployment uses `entry.mjs` with its publisher
+Durable Object and weather authority. For an update of that live Worker,
+preserve its existing entry module, bindings, migration tags, configuration,
+weather settings, and all unchanged modules byte-for-byte; never substitute
+the development entrypoint wholesale. The standalone `worker.mjs` can still
+serve a separate theme-only Worker if configured by the owner. Do not add a
+new paid Worker, database or Durable Object resource for this update. Configure a Worker/custom domain that the
 owner controls, and the Cloudflare Access self-hosted application on **both**
 `/admin` and `/admin/*`, allowing only the exact owner's verified identity.
 Public `/v1/themes/manifest.json` must not be behind an account-level Access
@@ -90,7 +104,7 @@ It never replays the old signed envelope. Emergency disable removes a
 selected rule or signs an empty rule set, and cancels pending publication.
 The built-in fallback is client owned and intentionally remains available.
 An offline client cannot receive a revocation immediately; signed expiry
-is 30 days. Scheduled checks renew the envelope in its last seven days
+is 30 days. The existing publisher alarm is re-armed after successful owner publication changes; a failed alarm arm retains read-triggered recovery. Scheduled checks renew the envelope in its last seven days
 without altering the rule date windows. The dashboard marks publish times
 in UTC and makes schedule snapshot behavior explicit. Recheck admin
 state after network failure before retrying any change.
@@ -122,11 +136,11 @@ the owner explicitly publishes them. Publication makes the exact content
 available at `GET /v1/themes/assets/<sha256>.png` with an immutable cache
 policy. There is no replace or delete operation in this increment: publishing
 is not reversible, and removed links would not revoke bytes already cached.
-Versioned rules can be rolled back without losing the immutable graphic. The
-v1 rule manifest does not yet include images; to reference them, a future
-manifest schema must carry an allowlisted format, dimensions, byte length
-and digest, and clients must verify them and keep the previous verified
-scene until all referenced assets are available.
+Versioned rules can be rolled back without losing the immutable graphic. The rule validator permits an optional `asset` SHA-256 digest and accepts
+only previously published PNGs on draft save, with a bound of four distinct
+images per set of rules. The dashboard preserves existing optional rule
+overrides during edits. The native runtime verifies referenced bytes before
+accepting a new manifest; the artwork displayed here is a static preview.
 
 The [D1 Limits](https://developers.cloudflare.com/d1/platform/limits/)
 document the 2 MB row/Blob ceiling; this component uses approximately

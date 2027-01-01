@@ -50,3 +50,15 @@ test('Configured weather routes still validate origin and body before admission'
     else delete globalThis.caches;
   }
 });
+
+test('deployed publisher class keeps pending publication and expiry alarms bounded',async()=>{
+ const {NoraThemePublisher}=await import('./entry.mjs');
+ const publisher=new NoraThemePublisher();
+ let alarm=null;
+ let row={pending_ms:Date.now()+60_000,expires_ms:Date.now()+10*86400000};
+ publisher.ctx={blockConcurrencyWhile:async fn=>fn(),storage:{async setAlarm(ms){alarm=ms;},async deleteAlarm(){alarm=null;}}};
+ publisher.env={THEME_DB:{prepare(sql){assert.match(sql,/pending_ms,expires_ms/);return {first:async()=>row};}}};
+ await publisher.arm();assert.equal(alarm,row.pending_ms);
+ row={pending_ms:null,expires_ms:Date.now()+9*86400000};await publisher.arm();assert.equal(alarm,row.expires_ms-7*86400000);
+ row={pending_ms:null,expires_ms:null};await publisher.arm();assert.equal(alarm,null);
+});

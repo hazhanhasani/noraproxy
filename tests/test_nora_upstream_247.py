@@ -25,11 +25,70 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('title_pref_real_ping_timeout', settings)
         self.assertNotIn('NoraEngineSection.Mux', settings)
         self.assertIn('profileItem.muxEnabled', (base / 'core/CoreOutboundBuilder.kt').read_text())
+        self.assertIn('profileItem.muxMaxInnerConns?.takeIf { it >= 0 }', (base / 'core/CoreOutboundBuilder.kt').read_text())
+        mux_test = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/test/java/com/v2ray/ang/core/CoreOutboundBuilderMuxTest.kt'
+        self.assertIn('noraExplicitZeroTcpDoesNotEnableDefaultPool', mux_test.read_text())
+        for name in ('NoraMuxMigrationPolicy', 'NoraMuxProfileMigration', 'NoraMuxMigrationStore', 'NoraMuxSnapshotCodec', 'NoraMuxRefreshPolicy'):
+            self.assertTrue((base / 'ui/main' / (name + '.kt')).is_file())
         self.assertIn('state.muxEnabled', (base / 'ui/mobile/server/BaseServerActivity.kt').read_text())
         self.assertIn('SettingsManager.getRealPingTimeout()', (base / 'core/CoreNativeManager.kt').read_text())
         activity = (base / 'ui/mobile/main/MainActivity.kt').read_text()
         self.assertIn('NoraImportCoordinator.acceptFile(this, mainViewModel, it)', activity)
         self.assertNotIn('mainViewModel.importConfigFile(it)', activity)
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_legacy_mux_review_survives_profile_parse_and_blocks_outbound(self):
+        root = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src'
+        profile = (root / 'main/java/com/v2ray/ang/dto/entities/ProfileItem.kt').read_text()
+        core = (root / 'main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt').read_text()
+        tests = (root / 'test/java/com/v2ray/ang/core/CoreOutboundBuilderMuxTest.kt').read_text()
+        self.assertIn('var noraLegacyMuxReview: String? = null', profile)
+        convert = core.split('fun convert(profileItem: ProfileItem)', 1)[1].split('val outbound = when', 1)[0]
+        self.assertIn('if (profileItem.noraLegacyMuxReview != null) return null', convert)
+        self.assertIn('noraUnresolvedLegacyMuxCanNeverBuildOutbound', tests)
+        self.assertIn('noraLegacyMuxReviewRoundTripsAndClearedProfileCanConnect', tests)
+        mobile = (root / 'main/java/com/v2ray/ang/ui/mobile/server/ServerUiState.kt').read_text()
+        tv = (root / 'main/java/com/v2ray/ang/ui/tv/server/TvOutboundDraft.kt').read_text()
+        self.assertIn('var noraLegacyMuxReview by mutableStateOf(noraLegacyMuxReview)', mobile)
+        self.assertIn('noraLegacyMuxReview = initialConfig.noraLegacyMuxReview,', mobile)
+        self.assertIn('noraLegacyMuxReview = noraLegacyMuxReview,', mobile)
+        self.assertIn('private val noraLegacyMuxReview = initialConfig.noraLegacyMuxReview', tv)
+        self.assertIn('noraLegacyMuxReview = noraLegacyMuxReview,', tv)
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_mmkv_replacement_transfers_mux_before_publishing_indexes(self):
+        base = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main/java/com/v2ray/ang'
+        mmkv = (base / 'handler/MmkvManager.kt').read_text()
+        replacement = mmkv.split('internal fun saveServerProfiles(', 1)[1].split('fun removeServer(', 1)[0]
+        self.assertIn('NoraMuxRefreshPolicy.transferBatch(', replacement)
+        self.assertLess(replacement.index('withProfileIndexLock'), replacement.index('NoraMuxRefreshPolicy.transferBatch('))
+        self.assertLess(replacement.index('NoraMuxRefreshPolicy.transferBatch('), replacement.index('profileFullStorage.encode(guid,'))
+        self.assertIn('preservedProfiles.forEach', replacement)
+        self.assertIn('profiles = preservedProfiles,', replacement)
+        fixture = (ROOT / 'native-vpn/androidTest/NoraRefreshFixtureTest.kt').read_text()
+        self.assertIn('assertEquals(128, refreshed.muxMaxInnerConns)', fixture)
+        self.assertIn('assertNotEquals(oldGuid, refreshedGuid)', fixture)
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_legacy_mux_migration_is_durable_and_guards_real_core_entrypoints(self):
+        base = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main/java/com/v2ray/ang'
+        mmkv = (base / 'handler/MmkvManager.kt').read_text()
+        self.assertIn('NoraMuxSnapshotCodec.decode', mmkv)
+        self.assertIn('fun ensureNoraMuxMigration(): Boolean = withProfileIndexLock', mmkv)
+        self.assertIn('profileFullStorage.sync()', mmkv)
+        self.assertIn('settingsStorage.sync()', mmkv)
+        for key in ('pref_mux_enabled', 'pref_mux_concurrency', 'pref_mux_xudp_concurrency', 'pref_mux_xudp_quic'):
+            self.assertIn(key, mmkv)
+        app = (base / 'AngApplication.kt').read_text()
+        self.assertLess(app.index('MmkvManager.initialize(this)'), app.index('MmkvManager.ensureNoraMuxMigration()'))
+        self.assertLess(app.index('MmkvManager.ensureNoraMuxMigration()'), app.index('WorkManager.initialize('))
+        core = (base / 'core/CoreConfigManager.kt').read_text()
+        for signature in ('fun getV2rayConfig(context', 'fun getV2rayConfig4Speedtest(context'):
+            body = core.split(signature, 1)[1].split('CoreConfigContextBuilder.build', 1)[0]
+            self.assertIn('!MmkvManager.ensureNoraMuxMigration()', body)
+        restore = (base / 'vm/BackupViewModel.kt').read_text()
+        self.assertLess(restore.index('MmkvManager.restoreNoraBackup('), restore.index('SettingsChangeManager.makeRestartService()'))
+        self.assertNotIn('MMKV.restoreAllFromDirectory(', restore)
 
     def test_new_stable_preserves_both_public_tracks(self):
         lanes = catalog.predecessor_lanes('0.3.8')
@@ -78,6 +137,13 @@ class Upstream247Test(unittest.TestCase):
         for path in ('core/CoreConfigManager.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
+            if path == 'core/CoreConfigManager.kt':
+                # Preserve exact upstream routing/UID behavior apart from the two
+                # explicit fail-closed migration checks at the runtime entrypoints.
+                for name in ('getV2rayConfig', 'getV2rayConfig4Speedtest'):
+                    anchor = f"    fun {name}(context: Context, guid: String): ConfigResult {{\n        try {{\n".encode()
+                    self.assertEqual(original.count(anchor), 1)
+                    original = original.replace(anchor, anchor + b'            if (!MmkvManager.ensureNoraMuxMigration()) return ConfigResult(\n                status = false, guid = guid, errorMessage = "Nora legacy Mux migration is pending")\n', 1)
             if path == 'core/CoreServiceManager.kt':
                 # Only allow cancellation of the matching foreground probe in the daemon.
                 # Compare the rest of the service byte-for-byte, including VPN start/stop.

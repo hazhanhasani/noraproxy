@@ -22,3 +22,24 @@ export default {
   },
   scheduled:themes.scheduled
 };
+
+import {DurableObject} from 'cloudflare:workers';
+
+// An alarm is armed only by an owner action. D1 remains authoritative after a cancel or race.
+export class NoraThemePublisher extends DurableObject {
+  async arm() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const row = await this.env.THEME_DB.prepare(
+        'SELECT pending_ms,expires_ms FROM theme_state WHERE id=1').first();
+      const renewal = row?.expires_ms ? row.expires_ms - 7*86400000 : Infinity;
+      const due = Math.min(row?.pending_ms ?? Infinity, renewal);
+      if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(Date.now()+1000, due));
+      else await this.ctx.storage.deleteAlarm();
+    });
+  }
+  async alarm() {
+    await themes.scheduled({scheduledTime:Date.now()},this.env);
+    await this.arm();
+  }
+  fetch() {return new Response(null,{status:404});}
+}

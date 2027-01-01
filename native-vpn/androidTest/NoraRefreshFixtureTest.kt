@@ -16,6 +16,9 @@ import com.v2ray.ang.ui.mobile.main.MainActivity
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import com.google.gson.JsonParser
+import com.tencent.mmkv.MMKV
+import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
@@ -31,6 +34,81 @@ import java.net.URL
 /** Separate test APK only. Never staged into main or release sources. */
 @RunWith(AndroidJUnit4::class)
 class NoraRefreshFixtureTest {
+    @Test fun migrateLegacyMuxAndRestoreOldBackup() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val profiles = MMKV.mmkvWithID("PROFILE_FULL_CONFIG", MMKV.MULTI_PROCESS_MODE)
+        val settings = MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE)
+        val raws = MMKV.mmkvWithID("SERVER_RAW", MMKV.MULTI_PROCESS_MODE)
+        assertEquals(0L, profiles.count())
+        val marker = "nora_legacy_mux_migration_v1"
+        val keys = listOf("pref_mux_enabled", "pref_mux_concurrency", "pref_mux_xudp_concurrency", "pref_mux_xudp_quic")
+        assertTrue(keys.none { settings.containsKey(it) })
+        val folder = java.io.File(app.cacheDir, "nora-qa-old-backup-" + UUID.randomUUID())
+        assertTrue(folder.mkdir())
+        var ids: List<String> = emptyList()
+        try {
+            val uuid = UUID.nameUUIDFromBytes("nora-qa-mux".toByteArray(Charsets.UTF_8))
+            val payload = "vless://$uuid@127.0.0.1:43020?encryption=none&type=tcp#Legacy-Mux"
+            assertEquals(1, AngConfigManager.importBatchConfig(payload, "", true).first)
+            ids = MmkvManager.decodeAllServerList()
+            val id = ids.single()
+            val beforeSelection = MmkvManager.getSelectServer()
+            val beforeIndex = ids.toList()
+            val raw = JsonParser.parseString(profiles.decodeString(id)).asJsonObject.apply {
+                listOf("muxEnabled", "muxMaxInnerConns", "muxXudpMaxInnerConns", "muxXudpProxyUDP443",
+                    "muxMaxReuseTimes", "muxXudpMaxReuseTimes", "noraLegacyMuxReview").forEach { remove(it) }
+                addProperty("noraQaUnknownField", "preserve-original")
+            }.toString()
+            assertTrue(profiles.encode(id, raw))
+            assertTrue(settings.encode(keys[0], true))
+            assertTrue(settings.encode(keys[1], "8"))
+            assertTrue(settings.encode(keys[2], "8"))
+            assertTrue(settings.encode(keys[3], "reject"))
+            settings.remove(marker)
+            settings.sync()
+            profiles.sync()
+            assertTrue(MmkvManager.backupNoraToDirectory(folder.absolutePath) > 0)
+            fun assertMigrated() {
+                val migrated = checkNotNull(MmkvManager.decodeServerConfig(id))
+                assertEquals(true, migrated.muxEnabled)
+                assertEquals(128, migrated.muxMaxInnerConns)
+                assertEquals(8, migrated.muxXudpMaxInnerConns)
+                assertEquals("reject", migrated.muxXudpProxyUDP443)
+                assertEquals(1024, migrated.muxMaxReuseTimes)
+                assertEquals(1024, migrated.muxXudpMaxReuseTimes)
+                assertEquals("preserve-original", JsonParser.parseString(profiles.decodeString(id)).asJsonObject.get("noraQaUnknownField").asString)
+                assertEquals(beforeIndex, MmkvManager.decodeAllServerList())
+                assertEquals(beforeSelection, MmkvManager.getSelectServer())
+                assertEquals("complete", settings.decodeString(marker))
+            }
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            assertMigrated()
+            val migratedBytes = profiles.decodeString(id)
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            assertEquals(migratedBytes, profiles.decodeString(id))
+            // A corrupted private journal must not silently proceed with new defaults.
+            assertTrue(settings.encode(marker, "{bad"))
+            assertFalse(MmkvManager.ensureNoraMuxMigration())
+            assertFalse(CoreConfigManager.getV2rayConfig(app, id).status)
+            assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, id).status)
+            assertEquals(migratedBytes, profiles.decodeString(id))
+            // A restored old archive must migrate again before restarting the service.
+            assertTrue(MmkvManager.restoreNoraBackup(folder.absolutePath))
+            assertMigrated()
+        } finally {
+            ids.forEach { id -> MmkvManager.removeServer(id); raws.remove(id) }
+            keys.forEach { settings.remove(it) }
+            settings.remove(marker)
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            folder.deleteRecursively()
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
     @Test fun seedDisposableLoopbackSubscription() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
@@ -63,6 +141,35 @@ class NoraRefreshFixtureTest {
         assertEquals(156, imported.first)
         assertEquals(0, imported.second)
         assertEquals(156, MmkvManager.decodeServerList(group).size)
+        // A successful batch replacement (not a mock or failed socket) must
+        // preserve the local Mux decision across regenerated profile GUIDs.
+        val oldGuid = MmkvManager.decodeServerList(group).single {
+            MmkvManager.decodeServerConfig(it)?.remarks == "Local-155"
+        }
+        val original = checkNotNull(MmkvManager.decodeServerConfig(oldGuid)).apply {
+            muxEnabled = true
+            muxMaxInnerConns = 128
+            muxXudpMaxInnerConns = 8
+            muxXudpProxyUDP443 = "reject"
+            muxMaxReuseTimes = 1024
+            muxXudpMaxReuseTimes = 1024
+        }
+        MmkvManager.encodeServerConfig(oldGuid, original)
+        val replaced = AngConfigManager.importBatchConfig(profiles, group, false)
+        assertEquals(156, replaced.first)
+        assertEquals(0, replaced.second)
+        assertEquals(156, MmkvManager.decodeServerList(group).size)
+        val refreshedGuid = MmkvManager.decodeServerList(group).single {
+            MmkvManager.decodeServerConfig(it)?.remarks == "Local-155"
+        }
+        assertNotEquals(oldGuid, refreshedGuid)
+        val refreshed = checkNotNull(MmkvManager.decodeServerConfig(refreshedGuid))
+        assertEquals(true, refreshed.muxEnabled)
+        assertEquals(128, refreshed.muxMaxInnerConns)
+        assertEquals(8, refreshed.muxXudpMaxInnerConns)
+        assertEquals("reject", refreshed.muxXudpProxyUDP443)
+        assertEquals(1024, refreshed.muxMaxReuseTimes)
+        assertEquals(1024, refreshed.muxXudpMaxReuseTimes)
         MmkvManager.encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, group)
         assertEquals(group, MmkvManager.decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, ""))
     }
@@ -73,7 +180,8 @@ class NoraRefreshFixtureTest {
     private val ping = "پینگ"
     private val refresh = "به‌روزرسانی همه"
 
-    private data class VisibleNode(val label: String, val click: AccessibilityNodeInfo?, val bottom: Int)
+    private data class VisibleNode(val label: String, val click: AccessibilityNodeInfo?, val bottom: Int,
+        val selected: Boolean, val enabled: Boolean, val actions: List<Int>)
     private fun visibleNodes(): List<VisibleNode> {
         val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
         val rows = mutableListOf<VisibleNode>()
@@ -82,7 +190,7 @@ class NoraRefreshFixtureTest {
             if (node.packageName?.toString() == "app.noraproxy" && node.isVisibleToUser) {
                 val bounds = Rect().also { node.getBoundsInScreen(it) }
                 for (label in listOfNotNull(node.text?.toString(), node.contentDescription?.toString())) {
-                    rows += VisibleNode(label, control, bounds.bottom)
+                    rows += VisibleNode(label, control, bounds.bottom, node.isSelected, node.isEnabled, node.actionList.map { it.id })
                 }
             }
             for (index in 0 until node.childCount) {
@@ -111,10 +219,34 @@ class NoraRefreshFixtureTest {
     }
 
     private fun clickVisible(title: String) {
-        await("enabled $title") {
-            val node = control(visibleNodes(), title) ?: return@await false
-            click(node, title)
-            true
+        var evidence = ""
+        try {
+            await("enabled $title") {
+                var rows = visibleNodes()
+                var node = control(rows, title)
+                // Android's accessibility client may retain the prior selected tab after
+                // the same Compose node is reused. Requery the real platform window;
+                // do not synthesize a click on a disabled or non-clickable node.
+                if (node == null && rows.any { it.label == title } && Build.VERSION.SDK_INT >= 34) {
+                    val before = rows.filter { it.label == title }.map { "selected=${it.selected}:enabled=${it.enabled}:actions=${it.actions}" }
+                    if (instrumentation.uiAutomation.clearCache()) {
+                        rows = visibleNodes()
+                        node = control(rows, title)
+                        if (node != null) println("Fresh accessibility cache restored action $title: $before")
+                    }
+                }
+                if (node == null) {
+                    val root = instrumentation.uiAutomation.rootInActiveWindow
+                    evidence = "window=${root?.packageName} class=${root?.className} " +
+                        "matching=${rows.filter { title in it.label }.map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}:selected=${it.selected}:enabled=${it.enabled}:actions=${it.actions}" }} " +
+                        "controls=${rows.takeLast(28).map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}" }}"
+                    return@await false
+                }
+                click(node, title)
+                true
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("Navigation $title: $evidence", failure)
         }
     }
 
@@ -173,6 +305,16 @@ class NoraRefreshFixtureTest {
         await("same main ViewModel resumed") {
             assertEquals("Returning to running app triggered another refresh", expected, socketState(port))
             modelAt(Stage.RESUMED) === vm
+        }
+        // The existing locations tab must still expose the cached list after each resume.
+        // Re-selecting an already-selected tab is not part of the app-switch journey.
+        try {
+            await("cached individual locations after returning") { hasCachedLocations(visibleNodes()) }
+        } catch (failure: AssertionError) {
+            val window = instrumentation.uiAutomation.rootInActiveWindow?.packageName
+            val labels = visibleNodes().map { it.label }.take(35)
+            throw AssertionError("Resumed UI window=$window labels=$labels socket=${socketState(port)} " +
+                "pings=${pingConnections(port)}", failure)
         }
         val deadline = SystemClock.elapsedRealtime() + 3_000
         do {
@@ -275,7 +417,6 @@ class NoraRefreshFixtureTest {
         assertEquals("Navigation duplicated refresh", 1 to 1, socketState(port))
         // App switch (not task removal or process death) must never be treated as a cold entry.
         repeat(2) { verifyBackgroundReturn(port, 1 to 1) }
-        clickVisible("لوکیشن‌ها")
         await("cached individual locations after returning") { hasCachedLocations(visibleNodes()) }
         // The last distinct config remains directly searchable, not hidden behind a country card.
         searchLocation("Local-155")
