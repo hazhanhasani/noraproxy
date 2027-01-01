@@ -1,5 +1,6 @@
 import { adminHtml, adminJs } from './admin.mjs';
 import { assetRoute } from './assets.mjs';
+import { sceneArt } from './scene-art.mjs';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 const MAX_BYTES = 49152;
@@ -166,6 +167,12 @@ export default {
    if(!await isOwner(env,ctx)) return json({error:'forbidden'},403);
    if(p.startsWith('/admin/assets')||p.startsWith('/admin/api/assets')) return await assetRoute(req,env,url,{respond,json,admin:true}) ?? json({error:'not_found'},404);
    if(req.method==='GET' && (p==='/admin' || p==='/admin/')) return respond(adminHtml,200,{'content-type':'text/html; charset=utf-8'});
+   if(req.method==='GET' && p.startsWith('/admin/scene-preview/')) {
+    const id=p.slice('/admin/scene-preview/'.length);
+    if(!scenes.has(id)||!Object.hasOwn(sceneArt,id)) return json({error:'not_found'},404);
+    const [type,encoded]=sceneArt[id];
+    return respond(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),200,{'content-type':type});
+   }
    if(req.method==='GET' && p==='/admin/admin.js') return respond(adminJs,200,{'content-type':'text/javascript; charset=utf-8'});
    if(req.method==='GET' && p==='/admin/api/state') {
     const db=env.THEME_DB, row=await state(db);
