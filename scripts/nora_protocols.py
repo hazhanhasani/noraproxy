@@ -77,19 +77,5 @@ dependencies {
             }
             val uri = source.data
 """)
-    activity = package / "ui/mobile/main/MainActivity.kt"
-    replace(activity, "import android.content.Intent\n", """import android.content.Intent
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
-""")
-    replace(activity, """            try {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    NoraImportCoordinator.accept(this, mainViewModel, reader.readText())
-                }
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
-            }""", """            lifecycleScope.launch {
-                val text = com.v2ray.ang.ui.main.SharedTunnel.read(this@MainActivity, uri)
-                if (text == null) toastError("فایل معتبر نیست یا بیش از حد بزرگ است")
-                else NoraImportCoordinator.accept(this@MainActivity, mainViewModel, text)
-            }""")
+    # Upstream 2.4.10 uses FileChooserHelper; prepare_native_vpn routes its
+    # callback to NoraImportCoordinator.acceptFile, which uses SharedTunnel.read.

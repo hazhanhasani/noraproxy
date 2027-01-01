@@ -39,8 +39,6 @@ internal enum class NoraEngineSection(
         R.drawable.nora_tab_settings, "تم پوسته theme language"),
     Advanced("راه‌اندازی و سنجش", "آزمون تأخیر، مرتب‌سازی و تنظیمات VPN اندروید",
         R.drawable.ic_stopwatch_24dp, "ping android delay پینگ"),
-    Mux("اشتراک اتصال", "چند جریان روی یک اتصال با Mux و XUDP",
-        R.drawable.nora_tab_subscription, "mux multiplex xudp"),
     Fragment("قطعه‌بندی ترافیک", "تنظیم اندازه و فاصلهٔ قطعه‌های اتصال",
         R.drawable.ic_outline_filter_alt_24, "fragment"),
     Observatory("پایش مسیرها", "فاصلهٔ سنجش و روش انتخاب مسیر در Xray",

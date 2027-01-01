@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 
-SECTIONS = ("ui", "vpn", "core", "mux", "fragment", "observatory", "advanced", "mode")
+SECTIONS = ("ui", "vpn", "core", "fragment", "observatory", "advanced", "mode")
 
 _ACCORDION = re.compile(
     r"^            CollapsiblePreferenceGroupHeader\(\n"

@@ -1,4 +1,4 @@
-"""Pin and integration contracts for the upstream 2.4.7 migration."""
+"""Pin and integration contracts for the upstream 2.4.10 migration."""
 from pathlib import Path
 import os
 import unittest
@@ -6,15 +6,30 @@ from scripts import prepare_native_vpn as overlay
 from scripts import nora_signed_upgrade_catalog as catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = 'c149b06cdcc7b548e83e2146be3cf268db8442b0'
+PIN = 'e20a08af60cdf2fe6675421ddc7991f94b23e8e6'
 
 class Upstream247Test(unittest.TestCase):
     def test_exact_pin_and_native_cache_move_together(self):
         workflow = (ROOT / '.github/workflows/native-vpn.yml').read_text()
         self.assertEqual(overlay.PIN, PIN)
         self.assertIn('ref: ' + PIN, workflow)
-        self.assertIn('noraproxy-hevtun-2.4.7-c149b06-ndk30-v1', workflow)
-        self.assertNotIn('noraproxy-hevtun-2.4.6', workflow)
+        self.assertIn('noraproxy-hevtun-2.4.10-e20a08a-ndk30-v1', workflow)
+        self.assertNotIn('noraproxy-hevtun-2.4.7', workflow)
+        self.assertIn('tag=v26.12.31', workflow)
+        self.assertIn('bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e', workflow)
+
+    @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
+    def test_latest_prepared_core_preserves_new_per_profile_mux_timeout_and_safe_file_picker(self):
+        base = Path(os.environ['NORA_PREPARED_UPSTREAM']) / 'V2rayNG/app/src/main/java/com/v2ray/ang'
+        settings = (base / 'ui/mobile/SettingsActivity.kt').read_text()
+        self.assertIn('title_pref_real_ping_timeout', settings)
+        self.assertNotIn('NoraEngineSection.Mux', settings)
+        self.assertIn('profileItem.muxEnabled', (base / 'core/CoreOutboundBuilder.kt').read_text())
+        self.assertIn('state.muxEnabled', (base / 'ui/mobile/server/BaseServerActivity.kt').read_text())
+        self.assertIn('SettingsManager.getRealPingTimeout()', (base / 'core/CoreNativeManager.kt').read_text())
+        activity = (base / 'ui/mobile/main/MainActivity.kt').read_text()
+        self.assertIn('NoraImportCoordinator.acceptFile(this, mainViewModel, it)', activity)
+        self.assertNotIn('mainViewModel.importConfigFile(it)', activity)
 
     def test_new_stable_preserves_both_public_tracks(self):
         lanes = catalog.predecessor_lanes('0.3.8')

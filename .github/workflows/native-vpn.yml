@@ -207,7 +207,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 2dust/v2rayNG
-          ref: c149b06cdcc7b548e83e2146be3cf268db8442b0
+          ref: e20a08af60cdf2fe6675421ddc7991f94b23e8e6
           path: upstream
           submodules: recursive
           persist-credentials: false
@@ -239,7 +239,7 @@ jobs:
         id: hev
         with:
           path: upstream/libs
-          key: noraproxy-hevtun-2.4.7-c149b06-ndk30-v1
+          key: noraproxy-hevtun-2.4.10-e20a08a-ndk30-v1
 
       - name: Build native hev tunnel
         if: steps.hev.outputs.cache-hit != 'true'
@@ -256,8 +256,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "tag=v26.12.11" >> "$GITHUB_OUTPUT"
-          echo "sha256=228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20" >> "$GITHUB_OUTPUT"
+          echo "tag=v26.12.31" >> "$GITHUB_OUTPUT"
+          echo "sha256=bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e" >> "$GITHUB_OUTPUT"
 
       - name: Restore pinned libv2ray AAR cache
         id: aar
