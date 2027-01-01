@@ -20,7 +20,14 @@ with sync_playwright() as pw:
         page.locator('#scene-gallery .scene-card').nth(16).wait_for()
         assert page.locator('#scene-gallery .scene-card').count() == 17
         page.evaluate("document.querySelectorAll('img').forEach(img=>img.loading='eager')")
-        page.wait_for_function("Array.from(document.querySelectorAll('img')).every(img=>img.complete && img.naturalWidth>0)")
+        # Do not relax the production CSP: Playwright wait_for_function uses eval
+        # internally on some Chrome paths. Poll decoded image state directly instead.
+        for attempt in range(60):
+            images_ready = page.evaluate("() => Array.from(document.querySelectorAll('img')).every(img=>img.complete && img.naturalWidth>0)")
+            if images_ready:
+                break
+            page.wait_for_timeout(100)
+        assert images_ready, page.evaluate("() => Array.from(document.querySelectorAll('img')).filter(img=>!img.complete || !img.naturalWidth).map(img=>img.getAttribute('src'))")
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         page.locator('#sim-clock').fill('2027-01-01T12:00')
         assert page.locator('#preview-image').get_attribute('src') == '/admin/scene-preview/winter'
