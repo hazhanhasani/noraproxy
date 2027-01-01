@@ -18,7 +18,8 @@ internal data class NoraNode(
     val protocol: String = "",
     val launchable: Boolean = true,
     val subscriptionId: String = "",
-    val endpoint: NoraEndpoint? = null
+    val endpoint: NoraEndpoint? = null,
+    val muxReview: String? = null
 )
 
 internal enum class NoraListOrder(val label: String) {
@@ -45,13 +46,17 @@ internal enum class NoraQualityFilter(val label: String) {
     All("همه"), Fast("تا ۱۵۰ ms"), Usable("۱۵۱ تا ۳۵۰ ms"), Slow("بیش از ۳۵۰ ms"),
     NoResponse("بی‌پاسخ"), Unmeasured("سنجش نشده");
 
-    fun matches(route: NoraNode): Boolean = when (this) {
-        NoraQualityFilter.All -> true
-        NoraQualityFilter.Fast -> route.latencyMs in 1L..150L
-        NoraQualityFilter.Usable -> route.latencyMs in 151L..350L
-        NoraQualityFilter.Slow -> route.latencyMs > 350L
-        NoraQualityFilter.NoResponse -> route.latencyMs < 0L
-        NoraQualityFilter.Unmeasured -> route.latencyMs == 0L
+    fun matches(route: NoraNode): Boolean = when {
+        this == All -> true
+        route.muxReview != null -> false
+        else -> when (this) {
+            NoraQualityFilter.All -> true
+            NoraQualityFilter.Fast -> route.latencyMs in 1L..150L
+            NoraQualityFilter.Usable -> route.latencyMs in 151L..350L
+            NoraQualityFilter.Slow -> route.latencyMs > 350L
+            NoraQualityFilter.NoResponse -> route.latencyMs < 0L
+            NoraQualityFilter.Unmeasured -> route.latencyMs == 0L
+        }
     }
 }
 
@@ -277,20 +282,22 @@ internal object NoraRouteSelector {
         groupGuids(groupId).mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
             // Match LauncherManager's lightweight checks. Xray still owns full validation.
-            val launchable = profile.configType.isComplexType() ||
-                Utils.isValidUrl(profile.server) || Utils.isPureIpAddress(profile.server.orEmpty())
+            val review = profile.noraMuxReason()
+            val launchable = review == null && (profile.configType.isComplexType() ||
+                Utils.isValidUrl(profile.server) || Utils.isPureIpAddress(profile.server.orEmpty()))
             if (launchableOnly && !launchable) return@mapNotNull null
             val endpoint = NoraMeasurements.read(guid, profile)
             val country = endpointCountry(endpoint, guid)
             NoraNode(
                 guid, country.code, country.name, country.flag,
-                MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L,
+                if (review != null) 0L else MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L,
                 displayName = profile.remarks.take(160).filterNot { it.isISOControl() }
                     .trim().takeUnless { "://" in it }.orEmpty(),
                 protocol = profile.configType.name,
                 launchable = launchable,
                 subscriptionId = profile.subscriptionId,
-                endpoint = endpoint
+                endpoint = endpoint,
+                muxReview = review
             )
         }
 
@@ -317,9 +324,9 @@ internal object NoraRouteSelector {
             it.launchable && it.guid == pinnedGuid && (countryCode == null || it.countryCode == countryCode)
         }
 
-    /** Keep every launchable configuration, not just the first route for an ingress country. */
+    /** Keep each launchable or reviewable configuration visible; review is never eligible for a connection. */
     fun locationsInOrder(nodes: List<NoraNode>): List<NoraNode> =
-        nodes.filter { it.launchable }.distinctBy { it.guid }
+        nodes.filter { it.launchable || it.muxReview != null }.distinctBy { it.guid }
 
     /** Number identical display labels for disambiguation, stable across list sorting. */
     fun locationTitles(nodes: List<NoraNode>): Map<String, String> =

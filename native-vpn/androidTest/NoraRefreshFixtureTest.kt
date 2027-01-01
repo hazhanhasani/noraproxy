@@ -13,6 +13,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.v2ray.ang.ui.mobile.main.MainActivity
+import com.v2ray.ang.ui.mobile.server.ServerUiState
+import com.v2ray.ang.ui.tv.server.TvOutboundDraft
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -105,6 +108,71 @@ class NoraRefreshFixtureTest {
             settings.remove(marker)
             assertTrue(MmkvManager.ensureNoraMuxMigration())
             folder.deleteRecursively()
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
+    @Test fun reviewedMuxProfilesRemainVisibleAndEditorDraftsPreserveInputs() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val uuid = UUID.nameUUIDFromBytes("nora-qa-review".toByteArray(Charsets.UTF_8))
+        val payload = "vless://$uuid@127.0.0.1:43021?encryption=none&type=tcp#Review-Mux"
+        assertEquals(1, AngConfigManager.importBatchConfig(payload, "", true).first)
+        val guid = MmkvManager.decodeAllServerList().single()
+        try {
+            val profile = checkNotNull(MmkvManager.decodeServerConfig(guid)).apply {
+                noraLegacyMuxReview = "UDP_BYPASS"
+                muxEnabled = true
+                muxMaxInnerConns = 128
+                muxXudpMaxInnerConns = 8
+                muxXudpProxyUDP443 = "reject"
+                muxMaxReuseTimes = 1024
+                muxXudpMaxReuseTimes = 2048
+            }
+            MmkvManager.encodeServerConfig(guid, profile)
+            val actual = NoraRouteSelector.load("").single()
+            assertEquals("UDP_BYPASS", actual.muxReview)
+            assertFalse(actual.launchable)
+            assertEquals(listOf(guid), NoraRouteSelector.locationsInOrder(listOf(actual)).map { it.guid })
+            assertTrue(NoraRouteSelector.load("", launchableOnly = true).isEmpty())
+            assertNull(NoraRouteSelector.forConnection(listOf(actual), null, guid))
+            assertEquals(0, NoraRouteCounts.from(listOf(actual)).total)
+            assertFalse(CoreConfigManager.getV2rayConfig(app, guid).status)
+            assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, guid).status)
+            instrumentation.runOnMainSync {
+                val phone = ServerUiState.fromProfileItem(profile)
+                phone.remarks = "Ordinary mobile edit"
+                val unapproved = phone.toProfileItem(profile)
+                assertEquals("UDP_BYPASS", unapproved.noraLegacyMuxReview)
+                assertEquals(NoraMuxReviewPolicy.Resolution.Keep, unapproved.noraMuxResolution(false))
+                phone.noraMuxTcpInput = "999999999999"
+                assertNotNull(phone.noraMuxInput().inputIssue())
+                phone.noraMuxTcpInput = "128"
+                phone.noraMuxAcknowledged = true
+                val choice = phone.toProfileItem(profile)
+                assertEquals(NoraMuxReviewPolicy.Resolution.Clear, choice.noraMuxResolution(true))
+                assertEquals("UDP_BYPASS", choice.noraLegacyMuxReview) // not cleared until actual save action
+                phone.noraMuxUdpInput = "9"
+                assertFalse(phone.noraMuxAcknowledged)
+                val tv = TvOutboundDraft(profile)
+                val ordinary = tv.toProfileItem(profile)
+                assertEquals(listOf(128, 8, 1024, 2048), listOf(ordinary.muxMaxInnerConns,
+                    ordinary.muxXudpMaxInnerConns, ordinary.muxMaxReuseTimes, ordinary.muxXudpMaxReuseTimes))
+                assertEquals("UDP_BYPASS", ordinary.noraLegacyMuxReview)
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("invalid")
+                assertNotNull(tv.noraMuxInput().inputIssue())
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("8")
+                assertEquals(NoraMuxReviewPolicy.Resolution.Keep, tv.toProfileItem(profile).noraMuxResolution(false))
+                assertEquals(NoraMuxReviewPolicy.Resolution.Clear, tv.toProfileItem(profile).noraMuxResolution(true))
+                tv.noraMuxAcknowledged = true
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("9")
+                assertFalse(tv.noraMuxAcknowledged)
+            }
+        } finally {
+            MmkvManager.removeServer(guid)
         }
         assertTrue(MmkvManager.decodeAllServerList().isEmpty())
     }
