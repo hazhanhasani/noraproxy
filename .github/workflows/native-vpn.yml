@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/build_nora_xray_exit.sh"
+      - "scripts/nora_xray_notices.py"
       - "scripts/nora_settings_overlay.py"
       - "scripts/nora_advanced_overlay.py"
       - "tests/test_nora_settings_overlay.py"
@@ -42,6 +44,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/build_nora_xray_exit.sh"
+      - "scripts/nora_xray_notices.py"
       - "scripts/nora_settings_overlay.py"
       - "scripts/nora_advanced_overlay.py"
       - "tests/test_nora_settings_overlay.py"
@@ -251,43 +255,32 @@ jobs:
           mkdir -p upstream/V2rayNG/app/libs
           cp -r upstream/libs/. upstream/V2rayNG/app/libs/
 
-      - name: Select pinned upstream Xray AAR
-        id: xray
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "tag=v26.12.11" >> "$GITHUB_OUTPUT"
-          echo "sha256=228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20" >> "$GITHUB_OUTPUT"
-
-      - name: Restore pinned libv2ray AAR cache
-        id: aar
-        uses: actions/cache@v4
+      - name: Checkout exact corresponding Xray wrapper source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          path: upstream/V2rayNG/app/libs/libv2ray.aar
-          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}-${{ steps.xray.outputs.sha256 }}
+          repository: 2dust/AndroidLibXrayLite
+          ref: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+          path: xray-exit-source
+          persist-credentials: false
 
-      - name: Download pinned native Xray library
-        if: steps.aar.outputs.cache-hit != 'true'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Build exact verified four-ABI Nora native exit extension and source notices
+        shell: bash
         env:
-          TAG: ${{ steps.xray.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
-          DEST="upstream/V2rayNG/app/libs/libv2ray.aar"
-          curl -fLSs --connect-timeout 20 --max-time 300 --retry 4 --retry-all-errors \
-            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar" \
-            -o "$DEST" || gh release download "$TAG" -R 2dust/AndroidLibXrayLite \
-            -p libv2ray.aar -D upstream/V2rayNG/app/libs --clobber
-
-      - name: Verify native Xray library on cache hit or download
-        env:
-          EXPECTED_SHA256: ${{ steps.xray.outputs.sha256 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s tests -p test_nora_xray_artifact.py -v
-          python3 scripts/verify_xray_artifact.py upstream/V2rayNG/app/libs/libv2ray.aar "$EXPECTED_SHA256"
+          sdkmanager --install 'platforms;android-36' 'ndk;29.0.14206865'
+          ORIGINAL="$RUNNER_TEMP/official-xray/libv2ray.aar"
+          mkdir -p "$(dirname "$ORIGINAL")"
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.11/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.11 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
+          python3 -m unittest discover -s native-vpn/xray-exit-source -p test_abi_manifest.py -v
+          bash scripts/build_nora_xray_exit.sh xray-exit-source "$ORIGINAL" upstream/V2rayNG/app/libs/libv2ray.aar upstream/V2rayNG/app/src/main/assets/licenses/xray-native
+          python3 scripts/verify_xray_artifact.py upstream/V2rayNG/app/libs/libv2ray.aar 704564f96d393c88ae39825310b076824b229078d94d2f377ceb9abadd873f4c
 
       - name: Install only this run's embedded OpenVPN libraries and notices
         uses: actions/download-artifact@v4

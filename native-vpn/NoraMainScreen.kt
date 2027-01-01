@@ -1381,7 +1381,7 @@ fun MainScreen(
                                             Text("${homeCountry.flag}  ${homeCountry.name}", modifier = Modifier.weight(1f),
                                                 color = if (homeCountry.code == "UNKNOWN") muted else green, fontSize = 12.sp)
                                             TextButton(onClick = probeNow, enabled = probeEnabled && !activeProbe.measuring) {
-                                                Text(if (activeProbe.measuring) "در حال سنجش" else "سنجش خروجی", fontSize = 12.sp)
+                                                Text(if (activeProbe.measuring) "در حال سنجش" else "سنجش تأخیر", fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -3148,11 +3148,7 @@ private fun NoraProbeCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("کیفیت مسیر فعال", color = light, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(persianNumber(statusText), color = color, fontSize = 12.sp)
-                if (result != null && result > 0 && !probe.measuring) {
-                    val exit = NoraRouteSelector.country(probe.exitCountry)
-                    Text(exit?.let { "خروجی  ${it.flag}  ${it.name}" } ?: "کشور خروجی تأیید نشده",
-                        color = if (exit != null) green else muted, fontSize = 12.sp)
-                }
+
             }
             if (probe.measuring) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), color = cyan, strokeWidth = 2.dp)

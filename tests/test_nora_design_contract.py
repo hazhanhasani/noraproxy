@@ -82,7 +82,8 @@ class NoraDesignContractTest(unittest.TestCase):
             "locationFlag = homeCountry.flag",
             "else homeCountry.name",
             "NoraRouteSelector.ingressLabel(route)",
-            "سنجش خروجی",
+            "سنجش تأخیر",
+            "کشور خروجی پس از اتصال، یک‌بار",
             "NoraVisits.request(mainViewModel, NoraRequest.Update",
             "NoraImportRouter.classify",
         ):

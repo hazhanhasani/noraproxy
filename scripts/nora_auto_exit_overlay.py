@@ -7,28 +7,6 @@ def apply_auto_exit_overlay(src: Path, replace):
     pkg = "com.v2ray.ang.ui.main"
     replace(root / "AppConfig.kt", "    const val MSG_MEASURE_DELAY_CANCEL = 62",
             "    const val MSG_MEASURE_DELAY_CANCEL = 62\n    const val MSG_NORA_EXIT_UPDATE = 63")
-    http = root / "util/HttpUtil.kt"
-    replace(http, "internal fun newUrlCall(request: UrlContentRequest): okhttp3.Call?",
-            "internal fun newUrlCall(request: UrlContentRequest, automatic: Boolean = false): okhttp3.Call?")
-    replace(http, "request.proxyPassword, followRedirects = true)\n        val requestBuilder = Request.Builder()",
-            """request.proxyPassword, followRedirects = !automatic)
-            .let { if (automatic) it.newBuilder().retryOnConnectionFailure(false).build() else it }
-        val requestBuilder = Request.Builder()""")
-    speed = root / "handler/SpeedtestManager.kt"
-    replace(speed, "suspend fun getRemoteIPInfo()", "suspend fun getRemoteIPInfo(verifiedConfig: String? = null)")
-    replace(speed, "        if (httpPort == 0) return null\n        val call = HttpUtil.newUrlCall(",
-            f"""        if (httpPort == 0) return null
-        if (verifiedConfig != null && !{pkg}.NoraExitRouteGuard.permits(verifiedConfig, httpPort, url)) return null
-        val call = HttpUtil.newUrlCall(""")
-    replace(speed, """                proxyPassword = proxyPassword
-            )
-        ) ?: return null
-        val content =""", """                proxyPassword = proxyPassword
-            ),
-            automatic = verifiedConfig != null
-        ) ?: return null
-        if (verifiedConfig != null) call.timeout().timeout(8L, java.util.concurrent.TimeUnit.SECONDS)
-        val content =""")
     core = root / "core/CoreServiceManager.kt"
     replace(core, "    private var activeProbeId: String? = null",
             f"""    private val noraAutoExit = {pkg}.NoraAutoExitSession()
@@ -54,18 +32,21 @@ def apply_auto_exit_overlay(src: Path, replace):
         noraAutoExit.begin(guid)
     }}
 
-    private fun startNoraExit(service: Service, ticket: {pkg}.NoraExitSnapshot, config: String) = synchronized(noraAutoExit) {{
+    private fun startNoraExit(service: Service, ticket: {pkg}.NoraExitSnapshot, nativeGeneration: Long) = synchronized(noraAutoExit) {{
         if (!isRunning() || !noraAutoExit.claim(ticket)) return@synchronized
         sendNoraExit(service)
         noraExitJob = noraExitScope.launch {{
-            val endpoint = try {{
-                SpeedtestManager.getRemoteIPInfo(config)
+            val response = try {{
+                ensureActive()
+                val url = MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
+                    .takeIf {{ !it.isNullOrBlank() }} ?: AppConfig.IP_API_URL
+                if (nativeGeneration > 0) coreController.fetchNoraExitOnce(nativeGeneration, url) else null
             }} catch (cancelled: CancellationException) {{
                 throw cancelled
             }} catch (_: Exception) {{ null }}
             ensureActive()
             synchronized(noraAutoExit) {{
-                if (isRunning() && noraAutoExit.complete(ticket, endpoint?.ipAddress, endpoint?.country) != null) {{
+                if (isRunning() && noraAutoExit.completeNative(ticket, response) != null) {{
                     sendNoraExit(service)
                 }}
             }}
@@ -75,7 +56,7 @@ def apply_auto_exit_overlay(src: Path, replace):
             "        val exitTicket = prepareNoraExit(guid)\n        coreController.startLoop(result.content, tunFd)")
     replace(core, '        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")',
             '        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")\n'
-            '        startNoraExit(service, exitTicket, result.content)')
+            '        startNoraExit(service, exitTicket, coreController.noraExitGeneration())')
     for prefix in ("", "Failed to reload core: "):
         anchor = f'            LogUtil.e(AppConfig.TAG, "StartCore-Manager: {prefix}$message", e)\n'
         replace(core, anchor + '            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)',
@@ -88,6 +69,16 @@ def apply_auto_exit_overlay(src: Path, replace):
     replace(core, '                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")',
             '                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")\n'
             '                        sendNoraExit(serviceControl.getService())')
+    # Explicit manual delay must not implicitly run another IP request or
+    # surface a legacy unverifiable exit. Keep the primary delay result.
+    start = "            ensureActive()\n            if (time > 0 && isRunning()) {\n                val endpoint = SpeedtestManager.getRemoteIPInfo()"
+    ending = "        }.invokeOnCompletion { cause ->"
+    data = core.read_text(encoding="utf-8")
+    a = data.index(start)
+    b = data.index(ending, a)
+    if "val fullResult = ConnectionTestResult(" not in data[a:b]:
+        raise ValueError("unexpected manual delay result structure")
+    core.write_text(data[:a] + data[b:], encoding="utf-8")
     contract = root / "ui/mobile/main/MainContract.kt"
     replace(contract, "    data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()",
             f"    data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()\n"
@@ -109,6 +100,11 @@ def apply_auto_exit_overlay(src: Path, replace):
                 _noraExit.value = snapshot
             }
             is MainServiceEvent.MeasureDelayResult -> {""")
+    replace(vm, """                if (event.result.ipAddress != null || event.result.country != null) {
+                    noraProbe.acceptExit(event.requestId, route, event.result.ipAddress, event.result.country)
+                    return
+                }""", """                // Only generation-bound native egress may establish exit country.
+                if (event.result.ipAddress != null || event.result.country != null) return""")
     replace(vm, "        if (!running || clearTestingText) noraProbe.reset()",
             "        if (!running || clearTestingText) noraProbe.reset()\n"
             "        if (!running || clearTestingText) _noraExit.value = null")

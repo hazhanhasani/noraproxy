@@ -56,6 +56,28 @@ class NoraAutoExitTest {
         assertFalse(session.claim(current))
     }
 
+    @Test fun nativeResponseMustBeStrictAndUnambiguousWithoutStoringRawIp() {
+        assertEquals("DE", noraNativeExitCountry("""{"ip":"8.8.8.8","country_code":"DE","country":"Germany"}"""))
+        assertEquals("DE", noraNativeExitCountry("""{"query":"1.1.1.1","location":{"country_code":"de"}}"""))
+        assertEquals("FR", noraNativeExitCountry("""{"clientIp":"2606:4700:4700::1111","countryCode":"FR"}"""))
+        for (invalid in listOf(
+            """{"ip":"8.8.8.8","ip":"1.1.1.1","country_code":"DE"}""",
+            """{"ip":"8.8.8.8","query":"1.1.1.1","country_code":"DE"}""",
+            """{"ip":"8.8.8.8","country_code":"DE","countryCode":"IR"}""",
+            """{"ip":"localhost","country_code":"DE"}""",
+            """{"ip":"192.168.1.1","country_code":"DE"}""",
+            """{"ip":"8.8.8.8","country_code":123}""",
+            """{"ip":"8.8.8.8","country_code":"DE"}{}""",
+            """{ip:"8.8.8.8",country_code:"DE"}""",
+            " ".repeat(65537)
+        )) assertNull(noraNativeExitCountry(invalid), invalid.take(70))
+        val session = NoraAutoExitSession()
+        val ticket = session.begin("A")
+        assertTrue(session.claim(ticket))
+        assertEquals("DE", session.completeNative(ticket, """{"ip":"8.8.8.8","country_code":"DE"}""")!!.country)
+        assertNull(session.completeNative(ticket, """{"ip":"1.1.1.1","country_code":"IR"}"""))
+    }
+
     @Test fun resultIsBoundToCurrentGuidAndDoesNotRequireLatency() {
         val session = NoraAutoExitSession()
         val pending = session.begin("A")

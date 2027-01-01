@@ -12,8 +12,8 @@ class NoraRouteSelectorTest {
         val waiting = NoraRouteSelector.homeCountry(iranIngress, true, route, NoraProbeState())
         assertEquals("UNKNOWN", waiting.code)
         assertEquals("🌐", waiting.flag)
-        assertEquals("DE", NoraRouteSelector.homeCountry(iranIngress, true, route, verified).code)
-        assertEquals("IR", NoraRouteSelector.homeCountry(iranIngress, true, route,
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true, route, verified).code)
+        assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true, route,
             verified.copy(exitCountry = "IR")).code)
         assertEquals("UNKNOWN", NoraRouteSelector.homeCountry(iranIngress, true,
             route.copy(groupId = "other"), verified).code)
