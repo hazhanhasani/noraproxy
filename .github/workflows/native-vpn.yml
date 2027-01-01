@@ -592,7 +592,7 @@ jobs:
           set -euo pipefail
           target=upstream/V2rayNG/app/src/androidTest/java/com/v2ray/ang/ui/main
           mkdir -p "$target"
-          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt "$target/"
+          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt "$target/"
           (cd upstream/V2rayNG && ./gradlew --no-daemon :app:assemblePlaystoreDebugAndroidTest)
       - name: Upload test-only subscription instrumentation APK
         if: github.event_name == 'pull_request'
@@ -762,7 +762,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
+        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
@@ -781,7 +781,7 @@ jobs:
           path: debug
           merge-multiple: true
       - name: Download the isolated subscription fixture APK
-        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression'
+        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression'
         uses: actions/download-artifact@v4
         with:
           name: NoraProxy-Refresh-Instrumentation
@@ -843,6 +843,8 @@ jobs:
             python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
           elif [[ "${{ matrix.check }}" == "release-mirror-regression" ]]; then
             python3 -u scripts/nora_release_mirror_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
+          elif [[ "${{ matrix.check }}" == "active-exit-regression" ]]; then
+            python3 -u scripts/nora_active_exit_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           elif [[ "${{ matrix.check }}" == "subscription-refresh-regression" ]]; then
             python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           else
@@ -854,6 +856,14 @@ jobs:
         with:
           name: NoraProxy-Android-Theme-Proof
           path: android-theme-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Keep isolated active-exit UI proof
+        if: always() && matrix.check == 'active-exit-regression'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Active-Exit-UI-Proof
+          path: android-previews/active-exit-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep review images from the empty offline emulator

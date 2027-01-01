@@ -43,7 +43,11 @@ unzip -p "$output" classes.jar > "$tmp/classes.jar"
 javap -classpath "$tmp/classes.jar" libv2ray.CoreController | grep -F 'fetchNoraExitOnce(long, java.lang.String)'
 javap -classpath "$tmp/classes.jar" libv2ray.CoreController | grep -F 'noraExitGeneration()'
 # Resolve the precise module source/notice obligations from the locked graph.
-(cd "$source" && go mod download all && go mod verify && git diff --exit-code -- go.mod go.sum && go list -m -json all) > "$tmp/modules.json"
+# Keep each diagnostic visible and send only the module JSON to the parser.
+(cd "$source" && echo 'Downloading locked module graph' && go mod download all &&
+    echo 'Verifying module bytes' && go mod verify &&
+    echo 'Checking unchanged dependency lock' && git diff --exit-code -- go.mod go.sum &&
+    go list -m -json all > "$tmp/modules.json")
 python3 "$root/scripts/nora_xray_notices.py" "$tmp/modules.json" "$notices"
 cp "$source/LICENSE" "$notices/AndroidLibXrayLite-LICENSE.txt"
 cp "$src/README.md" "$notices/CorrespondingSource.md"

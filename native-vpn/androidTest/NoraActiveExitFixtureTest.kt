@@ -1,0 +1,38 @@
+package com.v2ray.ang.ui.main
+
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.MmkvManager
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Test-only seed, never part of any release APK. The production UI drives connection. */
+@RunWith(AndroidJUnit4::class)
+class NoraActiveExitFixtureTest {
+    @Test fun seedOneSyntheticSocksRoute() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue("No existing profiles may be overwritten", MmkvManager.decodeAllServerList().isEmpty())
+        assertTrue(MmkvManager.decodeSubscriptions().none { it.subscription.url.isNotBlank() })
+        val port = InstrumentationRegistry.getArguments().getString("fixturePort")?.toIntOrNull()
+            ?: error("Missing fixture port")
+        require(port in 1024..65535)
+        val imported = AngConfigManager.importBatchConfig("socks5://127.0.0.1:$port#Exit-QA", "", true)
+        assertEquals(1, imported.first)
+        assertEquals(0, imported.second)
+        val guid = MmkvManager.decodeAllServerList().single()
+        MmkvManager.setSelectServer(guid)
+        assertEquals(guid, MmkvManager.getSelectServer())
+        // Exact immutable public synthetic fixture: no user IP or production
+        // geo endpoint is used in this instrument. Native TLS is unchanged.
+        assertTrue(MmkvManager.encodeSettings(AppConfig.PREF_IP_API_URL,
+            "https://raw.githubusercontent.com/hazhanhasani/noraproxy/b2dcff802228dcf60ffc26705d3be0c82919ba1f/qa/xray-exit/fixture.json"))
+    }
+}
