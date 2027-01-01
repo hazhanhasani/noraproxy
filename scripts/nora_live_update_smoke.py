@@ -482,8 +482,28 @@ def current_release_notice(root, version):
     return update_control(root, "متوجه شدم")
 
 
+def release_notice_diagnostics(root, version):
+    labels = [node.get("text", "") or node.get("content-desc", "")
+              for node in root.iter("node") if node.get("package") == APP]
+    return ",".join(key for key, present in (
+        ("notice_title", any("تغییرات نسخهٔ جدید" in label for label in labels)),
+        ("exact_heading", any("نسخهٔ " in label and contains_exact_version(label, version) for label in labels)),
+        ("ack_text", any("متوجه شدم" in label for label in labels)),
+        ("updater_page", any("نسخه و به‌روزرسانی" in label or "وضعیت نسخه" in label for label in labels)),
+        ("report_dialog", any("بدون ارسال" in label for label in labels)),
+        ("system_success", any(n.get("package") in INSTALLERS and
+            n.get("text", "").strip().lower() in {"app installed", "app updated"} for n in root.iter("node"))),
+        ("system_open", any(n.get("package") in INSTALLERS and
+            n.get("text", "").strip().lower() == "open" for n in root.iter("node"))),
+        ("system_done", any(n.get("package") in INSTALLERS and
+            n.get("text", "").strip().lower() == "done" for n in root.iter("node"))),
+    ) if present) or "none"
+
+
 def await_current_release_notice():
+    observed = set()
     def inspect(root):
+        observed.add(startup_landmarks(root) + ":" + release_notice_diagnostics(root, NEW))
         control = current_release_notice(root, NEW)
         if control is not None:
             return control
@@ -492,7 +512,19 @@ def await_current_release_notice():
         if action is not None and action.get("text") != "متوجه شدم":
             tap(action)
         return None
-    button = until("current_release_notice", inspect, 100)
+    capture("ota-after-launch")
+    try:
+        button = until("current_release_notice", inspect, 100)
+    except AssertionError:
+        capture("ota-notice-timeout")
+        print("First launch notice landmarks:", "|".join(sorted(observed)), flush=True)
+        # Diagnostic only, never convert a failed initial launch into a pass.
+        adb("shell", "am", "force-stop", APP)
+        launch()
+        capture("ota-notice-cold-reopen")
+        root = screen_tree()
+        print("Cold reopen notice landmarks:", startup_landmarks(root), release_notice_diagnostics(root, NEW), flush=True)
+        raise
     capture("ota-current-version-only")
     print("Automatic post-update notice contains only the exact installed release; history is separate.", flush=True)
     tap(button)
