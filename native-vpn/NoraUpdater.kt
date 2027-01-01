@@ -63,6 +63,8 @@ class NoraUpdater(private val context: Context) {
         val compact get() = abis.size == 1
     }
 
+    private data class ReleaseLookup(val release: Release?, val source: NoraReleaseFeed.Source)
+
     // All selection/ownership changes occur on Main. Stale IO completions cannot publish UI state.
     private var candidate: Release? = null
     private var downloaded: File? = null
@@ -156,7 +158,8 @@ class NoraUpdater(private val context: Context) {
         data.value = NoraUpdateState(busy = true, betaEnabled = selected, message = "بررسی نسخه جدید...")
         operation = scope.launch {
             try {
-                val remote = withContext(Dispatchers.IO) { fetchRelease(installedVersion(), selected) }
+                val lookup = withContext(Dispatchers.IO) { fetchRelease(installedVersion(), selected) }
+                val remote = lookup.release
                 if (attempt != generation) return@launch
                 candidate = remote
                 data.value = NoraUpdateState(
@@ -164,8 +167,14 @@ class NoraUpdater(private val context: Context) {
                     available = remote != null, version = remote?.version.orEmpty(),
                     notes = remote?.notes.orEmpty(), sizeBytes = remote?.size ?: 0L,
                     compact = remote?.compact == true,
-                    message = if (remote != null) "نسخه جدید برای دانلود آماده است."
-                    else "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست."
+                    message = when {
+                        lookup.source == NoraReleaseFeed.Source.MIRROR && remote != null ->
+                            "نسخه جدید از فهرست رسمی پشتیبان آماده دانلود است."
+                        lookup.source == NoraReleaseFeed.Source.MIRROR ->
+                            "نسخهٔ جدیدتری در فهرست رسمی پشتیبان یافت نشد؛ بررسی مستقیم GitHub ناموفق بود."
+                        remote != null -> "نسخه جدید برای دانلود آماده است."
+                        else -> "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست."
+                    }
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -324,10 +333,16 @@ class NoraUpdater(private val context: Context) {
         }
     }
 
-    private fun fetchRelease(installed: String, betaEnabled: Boolean): Release? {
-        val releases = JSONArray(readLimited(
-            "https://api.github.com/repos/hazhanhasani/noraproxy/releases?per_page=30", 2_097_152
-        ).toString(Charsets.UTF_8))
+    private fun fetchRelease(installed: String, betaEnabled: Boolean): ReleaseLookup {
+        val feed = NoraReleaseFeed.fetch(
+            { readLimited("https://api.github.com/repos/hazhanhasani/noraproxy/releases?per_page=30", 2_097_152) },
+            { NoraReleaseFeed.readOfficialMirror() },
+        )
+        val payload = feed.bytes.toString(Charsets.UTF_8)
+        val releases = when (feed.source) {
+            NoraReleaseFeed.Source.API -> JSONArray(payload)
+            NoraReleaseFeed.Source.MIRROR -> JSONArray(NoraReleaseFeed.parseMirror(feed.bytes))
+        }
         val entries = (0 until releases.length()).mapNotNull { i ->
             val entry = releases.optJSONObject(i) ?: return@mapNotNull null
             val draft = entry.opt("draft") as? Boolean ?: return@mapNotNull null
@@ -335,11 +350,11 @@ class NoraUpdater(private val context: Context) {
             NoraReleasePolicy.ReleaseTag(entry.optString("tag_name"), prerelease, draft) to entry
         }.toMap()
         val choices = NoraReleasePolicy.updateTags(entries.keys.toList(), installed, betaEnabled)
-        if (choices.isEmpty()) return null
+        if (choices.isEmpty()) return ReleaseLookup(null, feed.source)
         val installedAbis = nativeAbis(context.applicationInfo.sourceDir)
         for (choice in choices) {
             val release = candidateAsset(entries.getValue(choice), choice, installedAbis)
-            if (release != null) return release
+            if (release != null) return ReleaseLookup(release, feed.source)
         }
         error("بستهٔ هم‌نوع با نصب فعلی و دارای اطلاعات اعتبارسنجی پیدا نشد.")
     }
@@ -462,20 +477,8 @@ class NoraUpdater(private val context: Context) {
             if (conn.responseCode == 404) {
                 error("هنوز نسخه رسمی در GitHub Releases منتشر نشده است.")
             }
-            require(conn.responseCode == 200) {
-                "ارتباط با سرور به‌روزرسانی برقرار نشد (HTTP " + conn.responseCode + ")."
-            }
-            conn.inputStream.use { stream ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val n = stream.read(buffer)
-                    if (n == -1) break
-                    output.write(buffer, 0, n)
-                    require(output.size() <= limit) { "پاسخ بیش از حد بزرگ است." }
-                }
-                return output.toByteArray()
-            }
+            if (conn.responseCode != 200) throw NoraReleaseHttpException(conn.responseCode)
+            return NoraReleaseFeed.readBoundedBody(conn, limit)
         } finally { conn.disconnect() }
     }
 
