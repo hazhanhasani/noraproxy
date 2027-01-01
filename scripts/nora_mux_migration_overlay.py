@@ -179,6 +179,26 @@ import java.io.File
         replace(core, anchor, anchor + '''            if (!MmkvManager.ensureNoraMuxMigration()) return ConfigResult(
                 status = false, guid = guid, errorMessage = "Nora legacy Mux migration is pending")
 ''')
+    # The upstream JVM SubscriptionIndexTest uses in-memory MMKV mocks. Model
+    # the newly required durable settings journal, rather than bypassing it or
+    # relaxing any original import/replacement/selection assertions.
+    index_test = app / "src/test/java/com/v2ray/ang/handler/SubscriptionIndexTest.kt"
+    replace(index_test, "    private val profileValues = mutableMapOf<String, String>()\n",
+            "    private val profileValues = mutableMapOf<String, String>()\n"
+            "    private val settingsValues = mutableMapOf<String, String>()\n")
+    replace(index_test, "listOf(main to mainValues, subs to subValues, profiles to profileValues)",
+            "listOf(main to mainValues, subs to subValues, profiles to profileValues, settings to settingsValues)")
+    replace(index_test, "            whenever(storage.allKeys()).thenAnswer { values.keys.toTypedArray() }\n",
+            "            whenever(storage.allKeys()).thenAnswer { values.keys.toTypedArray() }\n"
+            "            whenever(storage.containsKey(any())).thenAnswer { values.containsKey(it.getArgument<String>(0)) }\n")
+    replace(index_test, "        private val settings: MMKV = mock()",
+            "        private val settings: MMKV = nativeSafeMock()")
+    replace(index_test, '        assertEquals(1 to 0, importLink(""))\n',
+            '        assertEquals(1 to 0, importLink(""))\n'
+            '        assertEquals("complete", settingsValues["nora_legacy_mux_migration_v1"])\n')
+    replace(index_test, '        assertEquals(1 to 0, importLink("a"))\n',
+            '        assertEquals(1 to 0, importLink("a"))\n'
+            '        assertEquals("complete", settingsValues["nora_legacy_mux_migration_v1"])\n')
     backup = base / "vm/BackupViewModel.kt"
     replace(backup, "MMKV.backupAllToDirectory(snapshot.absolutePath)", "MmkvManager.backupNoraToDirectory(snapshot.absolutePath)")
     replace(backup, "MMKV.restoreAllFromDirectory(backupDir.absolutePath) <= 0", "!MmkvManager.restoreNoraBackup(backupDir.absolutePath)")
