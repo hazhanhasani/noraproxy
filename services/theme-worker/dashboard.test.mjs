@@ -86,6 +86,7 @@ test('dashboard selection and preview do not mutate public or private rules unti
  fields.priority.value='77';nodes.editor.onsubmit({preventDefault(){}});await settle();
  assert.equal(posts.length,1);assert.equal(posts[0].url,'/admin/api/draft');assert.equal(posts[0].body.version,2);assert.equal(posts[0].body.rules[0].priority,77);assert.equal(posts[0].body.rules[0].asset,rule.asset);assert.equal(posts[0].body.rules[0].effect,'snow');assert.equal(posts[0].body.rules[0].intensity,70);assert.ok(!Object.hasOwn(posts[0].body.rules[0],'light'));assert.ok(!Object.hasOwn(posts[0].body.rules[0],'dark'));
  fields.lightEnabled.checked=true;fields.light.value='#abcdef';fields.lightEnabled.events.change(); fields.intensityEnabled.checked=false;fields.intensityEnabled.events.change();nodes.editor.onsubmit({preventDefault(){}});await settle();assert.equal(posts[1].body.rules[0].light,'ABCDEF');assert.ok(!Object.hasOwn(posts[1].body.rules[0],'intensity'));
+ nodes['new-rule'].onclick();assert.equal(fields.lightEnabled.checked,false);assert.equal(fields.light.disabled,true);assert.equal(fields.intensity.disabled,true);assert.equal(fields.effect.value,'');
 });
 test('asset gallery filters public versus private images without publishing',async()=>{
  const assets=[{digest:'a'.repeat(64),width:300,height:180,bytes:10240,publish_ms:1},{digest:'b'.repeat(64),width:300,height:180,bytes:10240,publish_ms:null}];

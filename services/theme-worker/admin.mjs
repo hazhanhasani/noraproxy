@@ -35,7 +35,7 @@ ${studioStyle}</style><script defer src="/admin/admin.js"></script>
  <label>کشور (اختیاری)<input name="country" placeholder="IR" pattern="[A-Z]{2}" maxlength="2" dir="ltr"></label>
  <label>منطقه (اختیاری)<input name="region" pattern="[a-z0-9-]{1,40}" maxlength="40" dir="ltr"></label>
  <label>شهر (اختیاری)<input name="city" pattern="[a-z0-9-]{1,40}" maxlength="40" dir="ltr"></label>
-${extraEditor}</div><div class="buttons"><button id="save" class="primary" disabled>ذخیرهٔ قاعده در پیش‌نویس</button><button type="reset">قاعدهٔ جدید</button></div></form>
+${extraEditor}</div><div class="buttons"><button id="save" class="primary" disabled>ذخیرهٔ قاعده در پیش‌نویس</button><button id="new-rule" type="button">قاعدهٔ جدید</button></div></form>
 <h3 class="subheading">زمان‌بندی پیش‌نویس</h3><ol id="draft"></ol></section>
 </div><aside class="stack sidebar" aria-label="مدیریت انتشار">
 <section class="module" id="publication"><div class="section-head"><div><h2>کنترل انتشار</h2><p class="hint">تغییرات تنها بعد از انتشار عمومی قابل دریافت هستند.</p></div><span class="chip chip-accent">بررسی نسخه</span></div><div class="summary"><p id="live">در حال بررسی…</p><p id="pending">در حال بررسی…</p></div>
@@ -177,7 +177,7 @@ function simulate(){
  drawStudio(at,candidate);
 }
 editor.elements.namedItem("sceneId").addEventListener("change",syncSelection);
-editor.addEventListener("reset",()=>queueMicrotask(()=>{syncSelection();syncAppearance();}));
+byId("new-rule").onclick=()=>{editor.reset();syncSelection();syncAppearance();};
 for(const key of overrideKeys)editor.elements.namedItem(key+"Enabled").addEventListener("change",syncAppearance);
 byId("sim-clock").value=new Date().toISOString().slice(0,16);
 ${studioJs}
