@@ -1,3 +1,4 @@
+import {studioStyle,studioHtml,extraEditor,studioJs} from './studio.mjs';
 export const adminHtml = `<!doctype html>
 <html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مدیریت تم‌های نورا</title>
@@ -17,7 +18,7 @@ footer{margin-top:1.5rem;color:var(--muted);font-size:.76rem;text-align:center}
 @media (max-width:900px){.hero,.dashboard{grid-template-columns:1fr}.dashboard{gap:1rem}.hero-metrics{grid-template-columns:1fr 1fr}.scene-gallery{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}}
 @media (max-width:475px){main{padding:.75rem}.module{padding:.9rem;border-radius:16px}.topbar{gap:.65rem}.links{width:100%}.links a{flex:1;text-align:center}.scene-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}.metric{padding:.7rem}.entry{align-items:flex-start}.entry-action{width:100%}.buttons button{flex:1}.brand{font-size:.86rem}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-</style><script defer src="/admin/admin.js"></script>
+${studioStyle}</style><script defer src="/admin/admin.js"></script>
 <main>
 <nav class="topbar" aria-label="ناوبری مدیریت"><div class="brand"><span class="brandmark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26" fill="none"><circle cx="13" cy="13" r="9.6" stroke="currentColor" stroke-width="1.5"/><ellipse cx="13" cy="13" rx="4.8" ry="9.6" stroke="currentColor"/><path d="M4 13h18M6.5 8.5h13M6.5 17.5h13" stroke="currentColor"/></svg></span><span>NoraProxy <small>استودیوی تم</small></span></div><div class="links"><a href="#editor">استودیوی صحنه</a><a href="#publication">کنترل انتشار</a><a href="#simulator">پیش‌نمایش</a><a href="/admin/assets">کتابخانهٔ تصاویر</a></div></nav>
 <header class="hero"><article class="intro"><span class="eyebrow">Nora Dynamic Themes</span><h1>استودیوی تم‌های نورا</h1><p class="hint">ظاهر برنامه را با صحنه‌ها، مناسبت‌ها و قواعد زمان‌بندی‌شده مدیریت کنید. اتصال VPN، حساب‌ها و موقعیت کاربران از این پنل قابل دسترسی نیستند.</p></article><aside class="hero-metrics" aria-label="وضعیت تم"><div class="metric"><strong id="active-count">—</strong><span class="mini">قواعد منتشرشده</span></div><div class="metric"><strong id="draft-count">—</strong><span class="mini">قواعد پیش‌نویس</span></div><div class="metric metric-wide"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3m-2.6-6.4-2.2 2.2m-8.4 8.4-2.2 2.2m0-12.8 2.2 2.2m8.4 8.4 2.2 2.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/></svg><div><strong>انتخاب خودکار در دستگاه</strong><span class="mini" id="scene-count">براساس زمان و قواعد معتبر</span></div></div></aside></header>
@@ -34,14 +35,8 @@ footer{margin-top:1.5rem;color:var(--muted);font-size:.76rem;text-align:center}
  <label>کشور (اختیاری)<input name="country" placeholder="IR" pattern="[A-Z]{2}" maxlength="2" dir="ltr"></label>
  <label>منطقه (اختیاری)<input name="region" pattern="[a-z0-9-]{1,40}" maxlength="40" dir="ltr"></label>
  <label>شهر (اختیاری)<input name="city" pattern="[a-z0-9-]{1,40}" maxlength="40" dir="ltr"></label>
-</div><div class="buttons"><button id="save" class="primary" disabled>ذخیرهٔ قاعده در پیش‌نویس</button><button type="reset">قاعدهٔ جدید</button></div></form>
+${extraEditor}</div><div class="buttons"><button id="save" class="primary" disabled>ذخیرهٔ قاعده در پیش‌نویس</button><button type="reset">قاعدهٔ جدید</button></div></form>
 <h3 class="subheading">زمان‌بندی پیش‌نویس</h3><ol id="draft"></ol></section>
-<section class="module" id="simulator"><div class="section-head"><div><h2>آزمایشگاه پیش‌نمایش</h2><p class="hint">پیش‌نمایش ثابت از تصویر پایه یا تصویر عمومی قاعده؛ نه تصویری از اتصال یا نتیجهٔ واقعی دستگاه.</p></div><span class="chip">شبیه‌ساز محلی</span></div><div class="fields">
-<label>زمان شبیه‌سازی (UTC)<input id="sim-clock" type="datetime-local" dir="ltr"></label>
-<label>کشور<input maxlength="2" id="sim-country" dir="ltr"></label>
-<label>منطقه<input maxlength="40" id="sim-region" dir="ltr"></label>
-<label>شهر<input maxlength="40" id="sim-city" dir="ltr"></label>
-</div><figure class="preview-card"><img id="preview-image" alt="تصویر نمونهٔ صحنهٔ انتخابی" width="320" height="180"><figcaption class="preview-info"><strong id="preview-title">—</strong><output id="scene-preview" aria-live="polite"></output></figcaption></figure><p class="mini-app">محدودهٔ واردشده فقط در مرورگر پردازش می‌شود؛ هیچ موقعیت کاربری به سرور ارسال نمی‌گردد.</p></section>
 </div><aside class="stack sidebar" aria-label="مدیریت انتشار">
 <section class="module" id="publication"><div class="section-head"><div><h2>کنترل انتشار</h2><p class="hint">تغییرات تنها بعد از انتشار عمومی قابل دریافت هستند.</p></div><span class="chip chip-accent">بررسی نسخه</span></div><div class="summary"><p id="live">در حال بررسی…</p><p id="pending">در حال بررسی…</p></div>
  <button id="publish" class="primary" disabled style="width:100%">انتشار پیش‌نویس</button>
@@ -51,7 +46,7 @@ footer{margin-top:1.5rem;color:var(--muted);font-size:.76rem;text-align:center}
  <div class="danger-zone"><h3>کنترل اضطراری</h3><p class="hint">صحنهٔ داخلی نورا پس از توقف قواعد آنلاین باقی می‌ماند.</p><button id="disable" class="danger" disabled>توقف همهٔ قواعد آنلاین</button></div></section>
 <section class="module"><div class="section-head"><h2>قواعد منتشرشده</h2><span class="chip">فعال در نسخه</span></div><p class="hint">مطابقت در دستگاه با زمان و محدودهٔ هر کاربر سنجیده می‌شود.</p><ul id="active"></ul></section>
 <section class="module"><h2>تاریخچهٔ نسخه‌ها</h2><p class="hint">بازیابی به شکل نسخهٔ امضاشدهٔ جدید است.</p><ol id="history"></ol></section>
-</aside></div><footer>NoraProxy · مدیریت تم‌های پویا · زمان‌ها به UTC نمایش داده می‌شوند</footer></main>`;
+</aside></div>${studioHtml}<footer>NoraProxy · مدیریت تم‌های پویا · زمان‌ها به UTC نمایش داده می‌شوند</footer></main>`;
 
 export const adminJs = `"use strict";
 const byId=(s)=>document.getElementById(s);
@@ -81,7 +76,26 @@ const status=(s)=>{byId("status").textContent=s;};
 const make=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
 const utc=(s)=>s?new Date(s+"Z").toISOString():"";
 const badge={publish:"فوری",scheduled:"زمان‌بندی‌شده",rollback:"بازگشت",disable:"توقف اضطراری",renew:"تجدید اعتبار"};
-const fields=["id","sceneId","priority","startsAt","endsAt","country","region","city"];
+const fields=["id","sceneId","priority","startsAt","endsAt","country","region","city","light","dark","effect","intensity","weather","asset"];
+const overrideKeys=["light","dark","intensity"];
+function syncAppearance(){
+ for(const key of overrideKeys)editor.elements.namedItem(key).disabled=!editor.elements.namedItem(key+"Enabled").checked;
+ byId("strength").textContent=fa(editor.elements.namedItem("intensity").value);
+}
+function editRule(item){
+ editor.reset();
+ for(const key of fields){
+  const field=editor.elements.namedItem(key);
+  if(overrideKeys.includes(key))editor.elements.namedItem(key+"Enabled").checked=Object.hasOwn(item,key);
+  if(Object.hasOwn(item,key)){
+   if(key==="asset" && /^[a-f0-9]{64}$/.test(item.asset) && !Array.from(field.options).some(o=>o.value===item.asset)){
+    const o=make("option",item.asset.slice(0,9)+" · تصویر قاعده");o.value=item.asset;field.append(o);
+   }
+   field.value=key.endsWith("At")?item[key].slice(0,16):["light","dark"].includes(key)?"#"+item[key]:item[key];
+  }
+ }
+ syncAppearance();syncSelection();editor.elements.namedItem("id").focus();
+}
 const messages={invalid_input:"داده‌ها معتبر نیستند. زمان‌ها و اولویت را بررسی کنید.",stale_version:"پیش‌نویس جای دیگری تغییر کرده است؛ آخرین نسخه بارگذاری می‌شود.",unavailable:"سرویس یا امضاکننده در دسترس نیست. هیچ تغییر نامعتبری منتشر نشد."};
 function updateButtons(){
   for(const id of ["publish","schedule-save","disable","save"])byId(id).disabled=!current||busy;
@@ -113,7 +127,7 @@ async function refresh(){
  for(const item of [...current.draft].sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt))){
    const {li,actions}=entry(sceneLabel(item.sceneId)+" · "+item.id,make("code",item.startsAt+" — "+item.endsAt));
    li.prepend(thumb(item));
-   const edit=make("button","ویرایش");edit.type="button";edit.onclick=()=>{for(const key of fields)editor.elements.namedItem(key).value=key.endsWith("At")?item[key].slice(0,16):(item[key]??"");syncSelection();editor.elements.namedItem("id").focus();};
+   const edit=make("button","ویرایش");edit.type="button";edit.onclick=()=>editRule(item);
    const remove=make("button","حذف از پیش‌نویس");remove.type="button";remove.onclick=()=>{if(confirm("قاعده از پیش‌نویس حذف شود؟"))action("draft",{rules:current.draft.filter(x=>x.id!==item.id)});};
    actions.append(edit,remove);d.append(li);
  }
@@ -127,16 +141,19 @@ async function action(op,body={}){
    const r=await fetch("/admin/api/"+op,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:current.version,...body})});
    const result=await r.json();
    if(!r.ok){status(messages[result.error]??"عملیات انجام نشد.");if(r.status===409)await refresh();return;}
-   await refresh();status("تغییر با موفقیت ثبت شد.");
+   await refresh();status(result.onRead?"تغییر ثبت شد. زمان‌بندی در نخستین دریافت پس از موعد اعمال می‌شود.":"تغییر با موفقیت ثبت شد.");
  }catch{status("پاسخ تأیید نشد؛ پیش از تکرار، وضعیت تازه را بررسی کنید.");}
  finally{busy=false;updateButtons();}
 }
 editor.onsubmit=(event)=>{
  event.preventDefault();if(!current||busy)return;
  const f=new FormData(editor), rule={};
- const previous=current.draft.find(r=>r.id===f.get("id"));
- for(const key of ["light","dark","effect","intensity","weather","asset"])if(previous&&Object.hasOwn(previous,key))rule[key]=previous[key];
- for(const key of fields){const s=f.get(key);if(s!==""&&s!==null)rule[key]=key.endsWith("At")?utc(s):key==="priority"?Number(s):s;}
+ for(const key of fields){
+  const input=editor.elements.namedItem(key);
+  if(input.disabled)continue;
+  const s=f.get(key);
+  if(s!==""&&s!==null)rule[key]=key.endsWith("At")?utc(s):["priority","intensity"].includes(key)?Number(s):["light","dark"].includes(key)?s.slice(1).toUpperCase():s;
+ }
  action("draft",{rules:[...current.draft.filter(r=>r.id!==rule.id),rule]});
 };
 byId("publish").onclick=()=>{if(confirm("این پیش‌نویس عمومی شود؟"))action("publish");};
@@ -152,14 +169,19 @@ function simulate(){
    dimensions.every(k=>!r[k]||r[k]===byId("sim-"+k).value))
    .sort((a,b)=>b.priority-a.priority||(a.id<b.id?-1:a.id>b.id?1:0))[0];
  const scene=candidate?.sceneId??"nora";
- const out=byId("scene-preview");
+ const out=byId("draft-preview-status");
  out.textContent=candidate?"قاعدهٔ منطبق: "+candidate.id+" · اولویت "+fa(candidate.priority):"قاعده‌ای منطبق نیست؛ صحنهٔ پایه به کار می‌رود.";
  byId("preview-title").textContent=sceneLabel(scene);
  const image=byId("preview-image");image.onerror=()=>{image.onerror=null;image.src=art(validScene(scene)?scene:"nora");};
  const src=imageFor(candidate,scene);if(image.getAttribute("src")!==src)image.src=src;
+ drawStudio(at,candidate);
 }
 editor.elements.namedItem("sceneId").addEventListener("change",syncSelection);
-editor.addEventListener("reset",()=>queueMicrotask(syncSelection));
+editor.addEventListener("reset",()=>queueMicrotask(()=>{syncSelection();syncAppearance();}));
+for(const key of overrideKeys)editor.elements.namedItem(key+"Enabled").addEventListener("change",syncAppearance);
+byId("sim-clock").value=new Date().toISOString().slice(0,16);
+${studioJs}
+syncAppearance();
 for(const item of simIds)byId("sim-"+item).addEventListener("input",simulate);
 refresh().then(()=>status("آماده")).catch(()=>status("دسترسی یا سرویس تأیید نشد."));
 `;

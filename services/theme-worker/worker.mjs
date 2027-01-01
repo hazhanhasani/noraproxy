@@ -139,7 +139,12 @@ async function mutate(req,env,url,action) {
     if(!old) return json({error:'not_found'},404);
     result=await release(env,row,JSON.parse(old.rules),'rollback',now);
   }
-  return result?.meta?.changes===1 ? json({ok:true}) : json({error:'stale_version'},409);
+  if(result?.meta?.changes!==1) return json({error:'stale_version'},409);
+  if(action!=='draft' && env.THEME_PUBLISHER){
+    try { await env.THEME_PUBLISHER.getByName('nora-schedule-v1').arm(); }
+    catch { return json({ok:true,onRead:true}); }
+  }
+  return json({ok:true});
 }
 
 export default {

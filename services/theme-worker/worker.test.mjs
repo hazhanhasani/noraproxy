@@ -109,3 +109,22 @@ test('overlapping writes cannot promote different data under one revision',async
  assert.equal(state.revision,1);
  assert.equal(state.history.length,1);
 });
+
+test('owner publication actions arm the deployed scheduler, but draft and stale actions do not',async()=>{
+ const {call,env}=await setup();
+ let arms=0;
+ env.THEME_PUBLISHER={getByName(name){assert.equal(name,'nora-schedule-v1');return {async arm(){arms++}};}};
+ assert.equal((await call('/admin/api/draft',{version:0,rules:[rule]})).status,200);
+ assert.equal(arms,0);
+ assert.equal((await call('/admin/api/schedule',{version:1,publishAt:new Date(Date.now()+60000).toISOString()})).status,200);
+ assert.equal(arms,1);
+ assert.equal((await call('/admin/api/cancel',{version:1})).status,409);
+ assert.equal(arms,1);
+ assert.equal((await call('/admin/api/cancel',{version:2})).status,200);
+ assert.equal(arms,2);
+ env.THEME_PUBLISHER={getByName(){return {async arm(){throw Error('intermittent alarm failure')}};}};
+ const res=await call('/admin/api/publish',{version:3});
+ assert.equal(res.status,200);
+ assert.deepEqual(await res.json(),{ok:true,onRead:true});
+ assert.equal((await call('/v1/themes/manifest.json')).status,200);
+});
