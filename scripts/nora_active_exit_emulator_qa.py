@@ -33,13 +33,28 @@ def choose_named_location(name):
     exact("لوکیشن‌ها")
     # The real route list may extend below the quality card. Scroll, never
     # change MMKV or restart the app to manufacture a successful selection.
-    for _ in range(5):
-        matches = [bounds for text, bounds in screen() if text == name]
+    for attempt in range(6):
+        assert current_foreground() == APP + "/com.v2ray.ang.ui.mobile.main.MainActivity", (
+            "Location choice left the real app foreground")
+        nodes = screen()
+        matches = [bounds for text, bounds in nodes if text == name]
         if matches:
             tap(matches[-1])
             return
-        adb("shell", "input", "swipe", "540", "1900", "540", "650", "350")
+        if attempt == 5:
+            break
+        # The emulator can keep a 1920px physical viewport even when wm size
+        # requests 2340px. A fixed y=1900 lands on Android's HOME gesture bar.
+        rects = [tuple(map(int, re.findall(r"\d+", b))) for _, b in nodes]
+        rects = [r for r in rects if len(r) == 4 and r[2]>r[0] and r[3]>r[1]]
+        assert rects, "Location choice lost the app layout"
+        left, top, right, bottom = max(rects, key=lambda r: (r[2]-r[0])*(r[3]-r[1]))
+        x = str((left+right)//2)
+        start = str(top + (bottom-top)*7//10)
+        end = str(top + (bottom-top)*3//10)
+        adb("shell", "input", "swipe", x, start, x, end, "400")
         time.sleep(.5)
+    failure_context()
     raise AssertionError("Missing individual selectable location: " + name)
 
 
