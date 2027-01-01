@@ -1,0 +1,101 @@
+name: Hiddify isolated Android JNI QA
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hiddify-android-bridge-qa.yml'
+      - 'qa/hiddify-android/**'
+      - 'tests/test_hiddify_android_bridge_qa.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hiddify-android-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-android-bridge:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate isolated QA scope
+        run: python3 -m unittest discover -s tests -p test_hiddify_android_bridge_qa.py -v
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '9.5.0'
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
+      - name: Verify the exact official AAR and generate disposable TLS identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 \
+            https://github.com/hiddify/hiddify-core/releases/download/v6.4.0/hiddify-lib-android.tar.gz \
+            -o "$RUNNER_TEMP/hiddify-core-android.tar.gz"
+          mkdir -p qa/hiddify-android/app/libs qa/hiddify-android/app/src/androidTest/assets
+          python3 - "$RUNNER_TEMP/hiddify-core-android.tar.gz" <<'PY'
+          import sys
+          from pathlib import Path
+          from scripts.hiddify_640_candidate import ANDROID_SHA, verify_sha256, extract_exact_member, inspect_android_aar
+          archive = Path(sys.argv[1])
+          target = Path("qa/hiddify-android/app/libs/hiddify-core.aar")
+          verify_sha256(archive, ANDROID_SHA)
+          extract_exact_member(archive, "./hiddify-core.aar", target, 300_000_000)
+          assert "x86_64" in inspect_android_aar(target)
+          PY
+          ASSETS=qa/hiddify-android/app/src/androidTest/assets
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Nora isolated fixture' \
+            -addext 'extendedKeyUsage=clientAuth' -addext 'basicConstraints=critical,CA:TRUE' \
+            -keyout "$RUNNER_TEMP/nora-qa-client.key" -out "$ASSETS/client.pem" >/dev/null 2>&1
+          openssl pkcs12 -export -in "$ASSETS/client.pem" -inkey "$RUNNER_TEMP/nora-qa-client.key" \
+            -name nora-qa-local -passout pass:local-test -out "$ASSETS/client.p12"
+      - name: Build only the isolated debug fixture
+        working-directory: qa/hiddify-android
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Test JNI and mTLS on disposable Android 15 (no VPN)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-hiddify-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora-hiddify-bridge --package "$image" --force --path "$ANDROID_AVD_HOME/nora-hiddify-bridge.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-hiddify-bridge.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-hiddify-bridge.ini"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0
+          adb start-server
+          emulator -avd nora-hiddify-bridge -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swangle -camera-back none -camera-front none > "$RUNNER_TEMP/hiddify-emulator.log" 2>&1 &
+          pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -50 "$RUNNER_TEMP/hiddify-emulator.log" || true; fi; kill "$pid" || true; exit "$rc"' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+          adb install qa/hiddify-android/app/build/outputs/apk/debug/app-debug.apk
+          adb install qa/hiddify-android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class app.noraproxy.hiddifyqa.NativeBridgeTest app.noraproxy.hiddifyqa.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/hiddify-bridge-result.txt"
+          grep -F 'OK (1 test)' "$RUNNER_TEMP/hiddify-bridge-result.txt"
+          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$RUNNER_TEMP/hiddify-bridge-result.txt"
