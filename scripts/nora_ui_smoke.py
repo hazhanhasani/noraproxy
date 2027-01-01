@@ -28,6 +28,17 @@ def adb(*args, binary=False):
         except subprocess.CalledProcessError as error:
             # Never log a dumpsys payload or a profile passed to am. Replay reads only.
             if not read_only or attempt == 2 or (error.returncode != 255 and b"offline" not in error.stderr):
+                # Reverse contains only synthetic loopback ports in this disposable
+                # fixture. Preserve a bounded, non-payload diagnostic category.
+                if args[0] == "reverse":
+                    stderr = error.stderr.lower()
+                    reason = next((name for pattern, name in (
+                        (b"offline", "device offline"), (b"closed", "transport closed"),
+                        (b"address already in use", "port occupied"), (b"cannot bind", "bind refused"),
+                        (b"device not found", "device unavailable"), (b"permission denied", "denied"),
+                    ) if pattern in stderr), "unclassified")
+                    raise AssertionError("ADB reverse failed (" + reason + ", exit " +
+                                         str(error.returncode) + ")") from None
                 raise AssertionError("Android command failed during " + args[0]) from None
             print("ADB interrupted a read, waiting for the same disposable emulator.")
             subprocess.run([*prefix, "wait-for-device"], timeout=25, check=True)

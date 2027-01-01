@@ -6,6 +6,7 @@ import sys
 import time
 
 from nora_active_exit_fixture import peer
+from nora_active_exit_resume import resume_existing
 from nora_ui_smoke import APP, adb, capture, decline_reports, find, launch, screen, screen_tree
 from nora_emulator_network import prepare_network
 
@@ -36,11 +37,30 @@ def allow_vpn():
             return
 
 
-def failure_context():
-    # Keep only the foreground component identifier and expected label booleans.
-    # This fixture has no personal data; do not dump arbitrary log/intent payloads.
+def foreground_components():
+    # Keep only the foreground component identifier, not arbitrary intents.
     info = adb("shell", "dumpsys", "activity", "activities")
-    components = re.findall(r"(?:topResumedActivity|mResumedActivity):?[^\n]*? ([A-Za-z0-9._]+/[A-Za-z0-9._$]+)", info)
+    return re.findall(r"(?:topResumedActivity|mResumedActivity):?[^\n]*? ([A-Za-z0-9._]+/[A-Za-z0-9._$]+)", info)
+
+
+def current_foreground():
+    components = foreground_components()
+    return components[0] if components else None
+
+
+def processes():
+    # Assert health of the real UI process AND the independently running VPN daemon.
+    result = []
+    for package in (APP, APP + ":daemon"):
+        values = adb("shell", "pidof", package).split()
+        assert len(values) == 1 and values[0].isdigit(), "missing or ambiguous app/daemon process"
+        result.append(values[0])
+    return tuple(result)
+
+
+def failure_context():
+    # This fixture has no personal data; do not dump arbitrary log/intent payloads.
+    components = foreground_components()
     capture("active-exit-failure")
     labels = [label for label, _ in screen()]
     print("Foreground activity:", components[:3], "connect marker:", "اتصال NoraProxy" in labels,
@@ -106,9 +126,14 @@ def run(debug, test_apk):
             find("خروجی: آلمان")
             verify_unchanged(fixture, 1)
             exact("خانه")
-            adb("shell","input","keyevent","KEYCODE_HOME")
-            launch()
+            original_processes = processes()
+            def check_peer():
+                assert fixture.counts[0] == 1, "HOME/resume caused another actual lookup"
+            resume_existing(current_foreground, processes,
+                            lambda: adb("shell","input","keyevent","KEYCODE_HOME"),
+                            launch, check_peer)
             await_exit(fixture, 1)
+            assert processes() == original_processes, "resume restarted app or daemon"
             verify_unchanged(fixture, 1)
             print("Navigation and ordinary resume preserved first exit:", fixture.counts, flush=True)
             exact("قطع اتصال NoraProxy")
