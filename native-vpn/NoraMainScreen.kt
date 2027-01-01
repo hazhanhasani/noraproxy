@@ -419,17 +419,17 @@ fun MainScreen(
     }
     // Upstream SelectServer always calls restartService, even if disconnected.
     // Keep the selected GUID persisted without starting the VPN prematurely.
-    val selectActualServer: (String) -> Unit = { guid ->
+    val selectActualServer: (String) -> Boolean = select@{ guid ->
+        if (guid.isBlank()) return@select false
         val state = mainViewModel.uiState.value
-        if (NoraSelectionPolicy.shouldChange(state.selectedGuid, guid)) {
-            if (NoraSelectionPolicy.mustRestart(state.isRunning)) {
-                if (mainViewModel.beginNoraHandoff(manual = true)) {
-                    onAction(MainAction.SelectServer(guid))
-                }
-            } else {
-                mainViewModel.updateSelectedGuid(guid)
-            }
+        if (!NoraSelectionPolicy.shouldChange(state.selectedGuid, guid)) return@select true
+        if (NoraSelectionPolicy.mustRestart(state.isRunning)) {
+            if (!mainViewModel.beginNoraHandoff(manual = true)) return@select false
+            onAction(MainAction.SelectServer(guid))
+        } else {
+            mainViewModel.updateSelectedGuid(guid)
         }
+        true
     }
     LaunchedEffect(appState.selectedGroupId) {
         selectedCountry = routePreferences.getString(
@@ -923,24 +923,31 @@ fun MainScreen(
         if (group == appState.selectedGroupId) recentRouteGuids = next
     }
     fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
-        if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
+        // The exact GUID identifies a config. A concurrent GeoIP label update is
+        // not a different server; use the current row rather than an old label.
+        val currentRoute = route?.let { requested ->
+            routeSnapshot?.singleOrNull { it.launchable && it.guid == requested.guid }
+        }
+        if (currentRoute != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
             !NativeSession.state.value.active && !mainViewModel.noraPower.state.value.pending &&
             !mainViewModel.noraPermissionPending.value && !mainViewModel.isLoading.value &&
             refreshedRoutes == NoraForegroundSubscriptions.routeReplacements.value &&
-            routeSnapshot?.any { it.launchable && it.guid == route.guid && it.countryCode == route.countryCode } == true &&
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
+            // Do not save an apparent selection if the native handoff was not admitted.
+            if (!selectActualServer(currentRoute.guid)) {
+                Toast.makeText(context, "تعویض مسیر آغاز نشد؛ دوباره تلاش کنید", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            val currentCountry = if (manualServer) currentRoute.countryCode else country
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
-            selectedCountry = country
-            pinnedRouteGuid = route.guid.takeIf { country != null || manualServer }
+            selectedCountry = currentCountry
+            pinnedRouteGuid = currentRoute.guid.takeIf { currentCountry != null || manualServer }
             manualRoutePinned = manualServer
-            if (manualServer) recordRecentRoute(appState.selectedGroupId, route.guid)
-            NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, country,
-                route.guid.takeIf { manualServer })
-            // This goes through MainActivity.setSelectServer -> ViewModel/MMKV.
-            // The activity restarts the native service if already running.
+            if (manualServer) recordRecentRoute(appState.selectedGroupId, currentRoute.guid)
+            NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, currentCountry,
+                currentRoute.guid.takeIf { manualServer })
             tunnelControls.selection = null
-            selectActualServer(route.guid)
             tab = NoraTab.Home
             return true
         }

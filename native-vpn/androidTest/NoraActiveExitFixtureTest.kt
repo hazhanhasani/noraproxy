@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 /** Test-only seed, never part of any release APK. The production UI drives connection. */
 @RunWith(AndroidJUnit4::class)
 class NoraActiveExitFixtureTest {
-    @Test fun seedOneSyntheticSocksRoute() {
+    @Test fun seedTwoSyntheticSocksRoutes() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals("app.noraproxy", app.packageName)
         assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
@@ -30,10 +30,17 @@ class NoraActiveExitFixtureTest {
         val port = InstrumentationRegistry.getArguments().getString("fixturePort")?.toIntOrNull()
             ?: error("Missing fixture port")
         require(port in 1024..65535)
-        val imported = AngConfigManager.importBatchConfig("socks5://127.0.0.1:$port#Exit-QA", "", true)
-        assertEquals(1, imported.first)
+        val otherPort = InstrumentationRegistry.getArguments().getString("otherFixturePort")?.toIntOrNull()
+            ?: error("Missing second fixture port")
+        require(otherPort in 1024..65535 && otherPort != port)
+        val imported = AngConfigManager.importBatchConfig(
+            "socks5://127.0.0.1:$port#Exit-QA-A\nsocks5://127.0.0.1:$otherPort#Exit-QA-B", "", true)
+        assertEquals(2, imported.first)
         assertEquals(0, imported.second)
-        val guid = MmkvManager.decodeAllServerList().single()
+        val profiles = MmkvManager.decodeAllServerList()
+        assertEquals(2, profiles.size)
+        val guid = profiles.single { MmkvManager.decodeServerConfig(it)?.remarks == "Exit-QA-A" }
+        assertTrue(profiles.any { MmkvManager.decodeServerConfig(it)?.remarks == "Exit-QA-B" })
         MmkvManager.setSelectServer(guid)
         assertEquals(guid, MmkvManager.getSelectServer())
         // Exact immutable public synthetic fixture: no user IP or production

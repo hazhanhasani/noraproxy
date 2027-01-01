@@ -244,17 +244,20 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("chooseRoute(route, route.countryCode, manualServer = true)", self.ui)
         selection = self.ui.split("fun chooseRoute(", 1)[1].split("val brand =", 1)[0]
         self.assertIn("canChooseRoute && !NoraForegroundSubscriptions.running.value", selection)
-        self.assertIn("it.guid == route.guid && it.countryCode == route.countryCode", selection)
+        self.assertIn("routeSnapshot?.singleOrNull { it.launchable && it.guid == requested.guid }", selection)
+        self.assertIn("refreshedRoutes == NoraForegroundSubscriptions.routeReplacements.value", selection)
+        self.assertIn("mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId", selection)
+        self.assertLess(selection.index("selectActualServer(currentRoute.guid)"), selection.index("NoraRoutePreferences.save("))
         start = self.ui.index("val ready = withTimeoutOrNull")
         read = self.ui.index("NoraRouteSelector.load(groupId, launchableOnly = true)", start)
         self.assertIn("return@launch", self.ui[self.ui.index("if (ready == null)", start):read])
         self.assertIn("NoraForegroundSubscriptions.mutateProfiles", self.ui[start:read])
 
     def test_location_tap_pins_the_visible_guid_until_native_start(self):
-        for needle in ("chooseRoute(route, route.countryCode, manualServer = true)", "pinnedRouteGuid = route.guid",
+        for needle in ("chooseRoute(route, route.countryCode, manualServer = true)", "pinnedRouteGuid = currentRoute.guid",
                        "NoraRouteSelector.forConnection(routes, country, pinnedGuid)",
                        "mainViewModel.updateSelectedGuid(route.guid)", "manualServer = true",
-                       "route.guid.takeIf { manualServer }"):
+                       "currentRoute.guid.takeIf { manualServer }"):
             self.assertIn(needle, self.ui)
 
     def test_diagnostics_and_real_status_are_in_user_reachable_surfaces(self):

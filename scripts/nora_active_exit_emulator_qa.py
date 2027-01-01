@@ -11,6 +11,7 @@ from nora_ui_smoke import APP, adb, capture, decline_reports, find, launch, scre
 from nora_emulator_network import prepare_network
 
 FIXTURE_PORT = 39191
+OTHER_FIXTURE_PORT = 39192
 
 
 def tap(bounds):
@@ -26,6 +27,20 @@ def exact(label):
             return
         time.sleep(.5)
     raise AssertionError("Missing real UI control: " + label)
+
+
+def choose_named_location(name):
+    exact("لوکیشن‌ها")
+    # The real route list may extend below the quality card. Scroll, never
+    # change MMKV or restart the app to manufacture a successful selection.
+    for _ in range(5):
+        matches = [bounds for text, bounds in screen() if text == name]
+        if matches:
+            tap(matches[-1])
+            return
+        adb("shell", "input", "swipe", "540", "1900", "540", "650", "350")
+        time.sleep(.5)
+    raise AssertionError("Missing individual selectable location: " + name)
 
 
 def allow_vpn():
@@ -106,23 +121,26 @@ def run(debug, test_apk):
     adb("install", str(debug))
     adb("install", str(test_apk))
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
-    with peer() as fixture:
+    with peer() as fixture, peer() as other:
         adb("reverse", f"tcp:{FIXTURE_PORT}", f"tcp:{fixture.server_address[1]}")
+        adb("reverse", f"tcp:{OTHER_FIXTURE_PORT}", f"tcp:{other.server_address[1]}")
         try:
             runners = [line.split()[0].removeprefix("instrumentation:")
                        for line in adb("shell","pm","list","instrumentation").splitlines()
                        if line.startswith("instrumentation:") and line.endswith("(target="+APP+")")]
             assert len(runners) == 1
             r = adb("shell","am","instrument","-w","-e","class",
-                    "com.v2ray.ang.ui.main.NoraActiveExitFixtureTest#seedOneSyntheticSocksRoute",
-                    "-e","fixturePort",str(FIXTURE_PORT),runners[0])
+                    "com.v2ray.ang.ui.main.NoraActiveExitFixtureTest#seedTwoSyntheticSocksRoutes",
+                    "-e","fixturePort",str(FIXTURE_PORT),"-e","otherFixturePort",str(OTHER_FIXTURE_PORT),runners[0])
             print(r, flush=True)
             assert "OK (1 test)" in r and "FAILURES!!!" not in r
             adb("shell","am","force-stop",APP)
             launch()
             decline_reports()
-            if any("بدون موقعیت" in label for label, _ in screen()):
-                find("بدون موقعیت", tap=True)
+            choose_named_location("Exit-QA-A")
+            find("Exit-QA-A")
+            verify_unchanged(fixture, 0)
+            verify_unchanged(other, 0)
             exact("اتصال NoraProxy")
             await_exit(fixture, 1)
             assert_ad_still_pending()
@@ -152,20 +170,39 @@ def run(debug, test_apk):
             assert not any("خروجی: آلمان" in label for label,_ in screen())
             verify_unchanged(fixture, 1)
             print("Disconnected; original exit cleared:", fixture.counts, flush=True)
-            # Same config, new genuine connection => exactly one new lookup.
+            # Explicit selection while stopped must remain possible without a process
+            # restart, and must not start a VPN until the user presses Connect.
+            app_pid = adb("shell", "pidof", APP).strip()
+            choose_named_location("Exit-QA-B")
+            find("اتصال NoraProxy")
+            find("Exit-QA-B")
+            assert adb("shell", "pidof", APP).strip() == app_pid
+            verify_unchanged(fixture, 1)
+            verify_unchanged(other, 0)
             exact("اتصال NoraProxy")
+            await_exit(other, 1)
+            find("Exit-QA-B")
+            print("Stopped selection changed the actual subsequent route without restarting Nora.", flush=True)
+            # Switch to a distinct config while already connected. Never manually
+            # disconnect or send another Connect command to hide a broken handoff.
+            choose_named_location("Exit-QA-A")
             await_exit(fixture, 2)
-            capture("active-exit-second")
+            find("Exit-QA-A")
+            assert adb("shell", "pidof", APP).strip() == app_pid
+            verify_unchanged(other, 1)
+            capture("active-exit-switched")
             exact("قطع اتصال NoraProxy")
             find("اتصال NoraProxy")
             verify_unchanged(fixture, 2)
-            print("Actual Nora UI verified exit twice for two genuine connections; navigation/resume never repeated it. Fixed peer counts:",fixture.counts,flush=True)
+            verify_unchanged(other, 1)
+            print("Actual Nora UI switched a connected route and changed a stopped selection; separate peer counts:", fixture.counts, other.counts, flush=True)
         finally:
             try:
                 capture("active-exit-final")
             finally:
                 adb("shell","am","force-stop",APP)
                 adb("reverse","--remove",f"tcp:{FIXTURE_PORT}")
+                adb("reverse","--remove",f"tcp:{OTHER_FIXTURE_PORT}")
 
 
 if __name__ == "__main__":
