@@ -174,6 +174,16 @@ class NoraRefreshFixtureTest {
             assertEquals("Returning to running app triggered another refresh", expected, socketState(port))
             modelAt(Stage.RESUMED) === vm
         }
+        // The existing locations tab must still expose the cached list after each resume.
+        // Re-selecting an already-selected tab is not part of the app-switch journey.
+        try {
+            await("cached individual locations after returning") { hasCachedLocations(visibleNodes()) }
+        } catch (failure: AssertionError) {
+            val window = instrumentation.uiAutomation.rootInActiveWindow?.packageName
+            val labels = visibleNodes().map { it.label }.take(35)
+            throw AssertionError("Resumed UI window=$window labels=$labels socket=${socketState(port)} " +
+                "pings=${pingConnections(port)}", failure)
+        }
         val deadline = SystemClock.elapsedRealtime() + 3_000
         do {
             assertEquals("Returning to running app triggered another refresh", expected, socketState(port))
@@ -275,7 +285,6 @@ class NoraRefreshFixtureTest {
         assertEquals("Navigation duplicated refresh", 1 to 1, socketState(port))
         // App switch (not task removal or process death) must never be treated as a cold entry.
         repeat(2) { verifyBackgroundReturn(port, 1 to 1) }
-        clickVisible("لوکیشن‌ها")
         await("cached individual locations after returning") { hasCachedLocations(visibleNodes()) }
         // The last distinct config remains directly searchable, not hidden behind a country card.
         searchLocation("Local-155")
