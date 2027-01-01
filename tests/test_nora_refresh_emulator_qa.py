@@ -34,7 +34,9 @@ class RefreshEmulatorSequenceTest(unittest.TestCase):
         for counts in ((1, 1), (2, 1), (3, 2)):
             with self.subTest(counts=counts), self.assertRaises(AssertionError):
                 self.driver.verify_completed_fixture(Mock(counts=counts))
-        self.driver.verify_completed_fixture(Mock(counts=(2, 2)))
+        with self.assertRaisesRegex(AssertionError, "ping"):
+            self.driver.verify_completed_fixture(Mock(counts=(2, 2), ping_connections=0))
+        self.driver.verify_completed_fixture(Mock(counts=(2, 2), ping_connections=1))
 
     def test_driver_runs_a_fresh_native_ui_instrumentation_after_seed(self):
         self.driver.adb.return_value = "OK (1 test)"

@@ -8,6 +8,12 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.v2ray.ang.ui.mobile.main.MainActivity
+import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
@@ -110,20 +116,46 @@ class NoraRefreshFixtureTest {
         }
     }
 
-    private fun socketState(port: Int): Pair<Int, Int> {
-        val connection = URL("http://127.0.0.1:$port/qa-state")
+    private fun fixtureState(port: Int, path: String): String {
+        require(path in setOf("qa-state", "qa-ping"))
+        val connection = URL("http://127.0.0.1:$port/$path")
             .openConnection(Proxy.NO_PROXY) as HttpURLConnection
         connection.connectTimeout = 1_000
         connection.readTimeout = 1_000
         connection.instanceFollowRedirects = false
         try {
             assertEquals(200, connection.responseCode)
-            val counts = connection.inputStream.bufferedReader(Charsets.US_ASCII).use { it.readText() }.split(",")
-            assertEquals(2, counts.size)
-            return counts[0].toInt() to counts[1].toInt()
+            return connection.inputStream.bufferedReader(Charsets.US_ASCII).use { it.readText() }
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun socketState(port: Int): Pair<Int, Int> {
+        val counts = fixtureState(port, "qa-state").split(",")
+        assertEquals(2, counts.size)
+        return counts[0].toInt() to counts[1].toInt()
+    }
+
+    private fun pingConnections(port: Int) = fixtureState(port, "qa-ping").toInt()
+
+    private fun currentModel(): MainViewModel {
+        var vm: MainViewModel? = null
+        instrumentation.runOnMainSync {
+            vm = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().singleOrNull()?.noraModel()
+        }
+        return checkNotNull(vm) { "MainActivity is not resumed" }
+    }
+
+    private fun modelEvidence(vm: MainViewModel): String {
+        val assets = runBlocking { withTimeoutOrNull(100) { vm.awaitNoraAssets(); true } ?: false }
+        return "assets=$assets available=${NoraVisits.available()} busy=${NoraVisits.busy.value} " +
+            "refresh=${NoraForegroundSubscriptions.running.value} profiles=${NoraForegroundSubscriptions.hasPingProfiles()} " +
+            "testing=${vm.uiState.value.isTesting} progress=${vm.noraGlobalPingProgress.value} " +
+            "completed=${vm.noraGlobalPingCompletedAtMs.value != null} timeout=${vm.noraGlobalPingTimedOut.value} " +
+            "power=${vm.noraPower.state.value.pending} permission=${vm.noraPermissionPending.value} " +
+            "switching=${vm.noraSessionClock.value.isSwitching}"
     }
 
     private fun hasCachedLocations(rows: List<VisibleNode>): Boolean =
@@ -204,10 +236,29 @@ class NoraRefreshFixtureTest {
         verifyCachedSubscription()
         clickVisible("لوکیشن‌ها")
         await("cached locations after manual cancellation") { hasCachedLocations(visibleNodes()) }
+        assertEquals("Entry or refresh unexpectedly measured a route", 0, pingConnections(port))
+        val vm = currentModel()
+        val previousCompleted = vm.noraGlobalPingCompletedAtMs.value
+        val before = modelEvidence(vm)
         clickVisible(ping)
-        await("manual ping state") {
-            visibleNodes().any { row -> listOf("در حال سنجش؛ نمایش آخرین نتیجه", "آخرین سنجش:",
-                "سنجش متوقف شد").any { it in row.label } }
+        var uiSeen = false
+        var modelSeen = false
+        val startedAt = SystemClock.elapsedRealtime()
+        try {
+            await("manual ping starts real TCP measurement and shows progress", 24_000) {
+                val rows = visibleNodes()
+                uiSeen = uiSeen || rows.any { row ->
+                    listOf("در حال سنجش؛ نمایش آخرین نتیجه", "آخرین سنجش:", "پیشرفت سنجش:",
+                        "توقف").any { it in row.label }
+                }
+                modelSeen = modelSeen || vm.noraGlobalPingProgress.value != null ||
+                    vm.noraGlobalPingCompletedAtMs.value != previousCompleted
+                assertEquals("Manual ping caused another subscription request", 2 to 2, socketState(port))
+                pingConnections(port) > 0 && uiSeen && modelSeen
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("Manual ping evidence: before=[$before] after=[${modelEvidence(vm)}] " +
+                "ui=$uiSeen model=$modelSeen tcp=${pingConnections(port)} elapsed=${SystemClock.elapsedRealtime() - startedAt}", failure)
         }
         val deadline = SystemClock.elapsedRealtime() + 3_000
         do {

@@ -6,6 +6,7 @@ saved data. Client cancellation is observed at the socket, not guessed from UI.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import select
+from socketserver import BaseRequestHandler, TCPServer
 import threading
 import time
 
@@ -18,6 +19,7 @@ class SlowSubscription:
         self._stop = threading.Event()
         self._requests = 0
         self._aborts = 0
+        self._ping_connections = 0
         fixture = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -28,10 +30,11 @@ class SlowSubscription:
 
             def do_GET(self):
                 self.close_connection = True
-                if self.path == "/qa-state":
+                if self.path in ("/qa-state", "/qa-ping"):
                     # Test-only, localhost-only read of real socket events. The
                     # native UI driver can distinguish cancellation from timeout.
-                    body = ",".join(map(str, fixture.counts)).encode("ascii")
+                    body = (",".join(map(str, fixture.counts)) if self.path == "/qa-state"
+                            else str(fixture.ping_connections)).encode("ascii")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/plain")
                     self.send_header("Content-Length", str(len(body)))
@@ -71,9 +74,34 @@ class SlowSubscription:
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
 
+        class PingPeer(BaseRequestHandler):
+            def handle(self):
+                # Record only a TCP accept, never read or log payloads.
+                with fixture._changed:
+                    fixture._ping_connections += 1
+                    fixture._changed.notify_all()
+
+        self._ping_server = TCPServer(("127.0.0.1", 0), PingPeer)
+        self._ping_thread = threading.Thread(target=self._ping_server.serve_forever,
+                                             kwargs={"poll_interval": 0.05}, daemon=True)
+
+
     @property
     def address(self):
         return self._server.server_address
+
+    @property
+    def ping_address(self):
+        return self._ping_server.server_address
+
+    @property
+    def ping_connections(self):
+        with self._changed:
+            return self._ping_connections
+
+    def wait_for_ping(self, timeout):
+        with self._changed:
+            return self._changed.wait_for(lambda: self._ping_connections > 0, timeout)
 
     @property
     def counts(self):
@@ -95,6 +123,7 @@ class SlowSubscription:
 
     def __enter__(self):
         self._thread.start()
+        self._ping_thread.start()
         return self
 
     def __exit__(self, *_):
@@ -102,3 +131,6 @@ class SlowSubscription:
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(timeout=2)
+        self._ping_server.shutdown()
+        self._ping_server.server_close()
+        self._ping_thread.join(timeout=2)

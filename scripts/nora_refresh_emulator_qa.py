@@ -40,6 +40,7 @@ def seed(test_apk, device_port):
 
 def verify_completed_fixture(fixture):
     require(fixture.counts == (2, 2), "Expected two actual subscription requests and two closed sockets")
+    require(fixture.ping_connections > 0, "Manual ping never reached the synthetic TCP peer")
 
 
 def run(test_apk):
@@ -57,8 +58,14 @@ def run(test_apk):
     find("افزودن اشتراک")
     adb("shell", "am", "force-stop", APP)
     with SlowSubscription() as fixture:
-        adb("reverse", f"tcp:{device_port}", f"tcp:{fixture.address[1]}")
+        reverse_ports = []
         try:
+            adb("reverse", f"tcp:{device_port}", f"tcp:{fixture.address[1]}")
+            reverse_ports.append(device_port)
+            # The first synthetic VLESS route already uses 42000. Let the real
+            # endpoint survey connect to this independent, payload-free peer.
+            adb("reverse", "tcp:42000", f"tcp:{fixture.ping_address[1]}")
+            reverse_ports.append(42000)
             runner = seed(test_apk, device_port)
             adb("shell", "am", "force-stop", APP)
             # Instrumentation starts the actual MainActivity in a fresh process;
@@ -68,7 +75,8 @@ def run(test_apk):
             print("Cold refresh kept cached routes visible; both cancellations closed real sockets; manual ping stayed separate.", flush=True)
         finally:
             adb("shell", "am", "force-stop", APP)
-            adb("reverse", "--remove", f"tcp:{device_port}")
+            for port in reverse_ports:
+                adb("reverse", "--remove", f"tcp:{port}")
 
 
 if __name__ == "__main__":
