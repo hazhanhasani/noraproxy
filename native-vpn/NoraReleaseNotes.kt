@@ -152,7 +152,8 @@ internal fun NoraUpdateCard(
                 Column(Modifier.weight(1f)) {
                     Text(betaLabel, color = colors.onSurface,
                         style = MaterialTheme.typography.titleSmall)
-                    Text("پیش‌فرض خاموش است. نصب بتا به تأیید شما نیاز دارد.",
+                    Text(if (state.betaEnabled) "دریافت بتا روشن است؛ نصب با تأیید شما."
+                        else "دریافت بتا خاموش است؛ فقط نسخهٔ پایدار.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = state.betaEnabled, onCheckedChange = null, enabled = !state.installing && !state.installPresented)

@@ -108,6 +108,21 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog.predecessor_lanes("0.4.1")
 
+    def test_041_beta2_reuses_exact_current_published_stable_and_beta1(self):
+        lanes = catalog.predecessor_lanes("0.4.1-beta.2")
+        self.assertEqual(lanes[:2], catalog.predecessor_lanes("0.4.1-beta.1")[:2])
+        self.assertEqual([(x.version, x.version_code, x.full, x.sha256) for x in lanes[2:]], [
+            ("0.4.1-beta.1", 4000263, True, "cb4df73e7b04780b8c0c7337f6e1d938fefdcd5c865691cee280847b8f85d834"),
+            ("0.4.1-beta.1", 4000263, False, "58a2bc5ce102c5389ef60ec385351ce21fb0df9590aea8b481dbbf4c2fc2354b"),
+        ])
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for name in gate.apk_names("0.4.1-beta.2"):
+                (folder / name).write_bytes(name.encode())
+            document = gate.create_proof("a" * 40, "1234", "0.4.1-beta.2", folder)
+            self.assertEqual(document["signed_predecessors"], [x.proof_identity() for x in lanes])
+            gate.verify_proof(document, "a" * 40, "1234", "0.4.1-beta.2", folder)
+
     def test_beta_same_run_proof_requires_every_exact_signed_artifact(self):
         version = "0.4.0-beta.1"
         with tempfile.TemporaryDirectory() as work:

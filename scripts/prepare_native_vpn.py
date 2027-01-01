@@ -359,6 +359,7 @@ def prepare():
         ("native-vpn/NoraTvUpdateActivity.kt", "java/com/v2ray/ang/ui/tv/updates/TvCheckUpdateActivity.kt"),
         ("native-vpn/NoraReleaseNotes.kt", "java/com/v2ray/ang/ui/main/NoraReleaseNotes.kt"),
         ("native-vpn/NoraReleasePolicy.kt", "java/com/v2ray/ang/ui/main/NoraReleasePolicy.kt"),
+        ("native-vpn/NoraReleaseFeed.kt", "java/com/v2ray/ang/ui/main/NoraReleaseFeed.kt"),
         ("native-vpn/NoraProfileFormats.kt", "java/com/v2ray/ang/ui/main/NoraProfileFormats.kt"),
         ("native-vpn/NoraConnectionTools.kt", "java/com/v2ray/ang/ui/main/NoraConnectionTools.kt"),
         ("native-vpn/NoraVisuals.kt", "java/com/v2ray/ang/ui/main/NoraVisuals.kt"),
@@ -471,7 +472,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraReleaseFeedTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -532,8 +533,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 767', 'versionCode = 262')
-    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.4.1-beta.1"')
+    replace(gradle, 'versionCode = 767', 'versionCode = 263')
+    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.4.1-beta.2"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -1033,7 +1034,7 @@ tasks.withType<Test>().configureEach {
 """)
     apply_visit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.4.1-beta.1 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
+    print("Prepared NoraProxy v0.4.1-beta.2 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()
