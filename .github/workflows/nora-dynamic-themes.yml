@@ -17,7 +17,7 @@ permissions:
 jobs:
   portable:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,3 +31,20 @@ jobs:
           python3 -m unittest discover -s design/nora-dynamic-themes -p 'test_*.py'
           python3 -m unittest discover -s tests -p 'test_nora_themeqa.py'
           python3 -m unittest discover -s tests -p 'test_nora_theme_motion_lifecycle.py'
+      - name: Review the real theme studio in desktop and mobile Chrome
+        run: |
+          set -eu
+          python3 -m pip install --quiet "playwright==1.51.0"
+          node services/theme-worker/dashboard-fixture.mjs &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8217/admin >/dev/null && break; sleep 1; done
+          python3 services/theme-worker/dashboard_browser.py
+      - name: Save synthetic-data studio review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nora-Theme-Studio-Visual-QA
+          path: theme-studio-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
