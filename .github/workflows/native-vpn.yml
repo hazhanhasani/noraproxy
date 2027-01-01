@@ -57,6 +57,7 @@ on:
       - "scripts/nora_refresh_emulator_qa.py"
       - "scripts/nora_refresh_fixture.py"
       - "tests/test_nora_refresh_fixture.py"
+      - "tests/test_nora_refresh_emulator_qa.py"
       - "scripts/nora_emulator_tunnels.py"
       - "scripts/nora_theme_emulator_qa.py"
       - "tests/test_nora_theme_emulator_qa.py"
@@ -192,6 +193,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_nora_physical_release_gate.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_design_contract.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_refresh_fixture.py' -v
+          python3 -m unittest discover -s tests -p 'test_nora_refresh_emulator_qa.py' -v
           python3 -m unittest discover -s tests -p 'test_nora_theme_emulator_qa.py' -v
           python3 -m py_compile scripts/telegram_release.py scripts/enable_release_signing.py scripts/prepare_native_vpn.py
           python3 -m unittest discover -s tests -p 'test_signing_overlay.py' -v

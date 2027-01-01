@@ -77,11 +77,34 @@ def cached_locations(require_refresh):
                 and (not require_refresh or any(CANCEL in label for label in labels))):
             if require_refresh:
                 require(enabled_control(tree, PING) is None, "Ping admitted while refresh is running")
-                require(enabled_control(tree, CANCEL), "Cancellation control is not enabled")
-            return
+                bounds = enabled_control(tree, CANCEL)
+                require(bounds, "Cancellation control is not enabled")
+                # The verified cancel bounds belong to this same hierarchy.
+                # A second uiautomator dump can outlive the 15 s HTTP deadline.
+                return bounds
+            return None
         time.sleep(0.25)
     raise AssertionError("Saved 156 routes and location row were not visible during refresh" if require_refresh
                          else "Saved 156 routes disappeared after cancellation")
+
+
+def cancel_live_refresh(fixture, attempt, bounds):
+    require(fixture.counts == (attempt, attempt - 1),
+            "Subscription socket closed or duplicated before cancellation")
+    tap(bounds)
+    require(fixture.wait_for_aborts(attempt, timeout=5),
+            "Cancel did not close the live subscription socket")
+    print(f"Cancelled live subscription request {attempt}.", flush=True)
+
+
+def cached_subscription_after_cancel():
+    # A timeout also closes TCP. Distinguish it from user cancellation:
+    # cancellation restores the previous group state, not the failure state.
+    nodes = find(CACHE_COUNT + " کانفیگ")
+    failed = ("دریافت اشتراک ناموفق", "پاسخ ناقص یا ناسازگار بود",
+              "کانفیگ قابل استفاده پیدا نشد", "آخرین تلاش ناموفق بود")
+    require(not any(marker in label for label, _ in nodes for marker in failed),
+            "Subscription failed instead of cancelling")
 
 
 def seed(test_apk, device_port):
@@ -120,21 +143,20 @@ def run(test_apk):
         try:
             seed(test_apk, device_port)
             adb("shell", "am", "force-stop", APP)
-            launch()
+            launch(settle=0)
             require(fixture.wait_for_requests(1, timeout=8), "Cold app entry did not fetch the subscription")
             tab("لوکیشن‌ها")
-            cached_locations(require_refresh=True)
-            tap(await_control(CANCEL, timeout=5))
-            require(fixture.wait_for_aborts(1, timeout=5), "Cancel did not close the live subscription socket")
+            cancel_live_refresh(fixture, 1, cached_locations(require_refresh=True))
             cached_locations(require_refresh=False)
             require(fixture.counts == (1, 1), "Navigation or cancellation duplicated refresh traffic")
             await_control(PING)
             tab("اشتراک")
-            find(CACHE_COUNT + " کانفیگ")
+            cached_subscription_after_cancel()
             tap(await_control(REFRESH_ALL))
             require(fixture.wait_for_requests(2, timeout=8), "Manual refresh did not start a second request")
-            tap(await_control(CANCEL, timeout=6))
-            require(fixture.wait_for_aborts(2, timeout=5), "Manual cancellation did not close its socket")
+            cancel_live_refresh(fixture, 2, await_control(CANCEL, timeout=6))
+            await_control(REFRESH_ALL)
+            cached_subscription_after_cancel()
             tab("لوکیشن‌ها")
             cached_locations(require_refresh=False)
             tap(await_control(PING))

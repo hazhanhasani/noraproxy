@@ -130,14 +130,15 @@ def beta_switch(checked, tap=False):
         time.sleep(1)
     raise AssertionError(f"Android Beta switch or its persisted state did not become {checked}")
 
-def launch():
+def launch(settle=3):
     # The application ID is Nora's but the activity retains its upstream namespace.
     component = APP + "/com.v2ray.ang.ui.mobile.main.MainActivity"
     result = adb("shell", "am", "start", "-W", "-n", component,
                  "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
     if "Error:" in result:
         raise AssertionError(result)
-    time.sleep(3)
+    if settle:
+        time.sleep(settle)
 
 
 def install(*flags):
