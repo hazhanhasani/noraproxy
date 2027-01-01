@@ -40,3 +40,14 @@ class CatalogActions(unittest.TestCase):
         self.assertIn('hasCachedLocations(visibleNodes())', returning)
         after_return = source.split('repeat(2) { verifyBackgroundReturn(port, 1 to 1) }', 1)[1].split('searchLocation("Local-155")', 1)[0]
         self.assertNotIn('clickVisible("لوکیشن‌ها")', after_return)
+
+    def test_navigation_timeout_reports_real_window_and_controls(self):
+        from pathlib import Path
+        source = (Path(__file__).resolve().parents[1] / 'native-vpn/androidTest/NoraRefreshFixtureTest.kt').read_text()
+        action = source.split('private fun clickVisible', 1)[1].split('private fun fixtureState', 1)[0]
+        self.assertIn('rootInActiveWindow', action)
+        self.assertIn('visibleNodes()', action)
+        self.assertIn('catch (failure: AssertionError)', action)
+        self.assertIn('throw AssertionError', action)
+        self.assertIn('window=', action)
+        self.assertIn('clickable=', action)

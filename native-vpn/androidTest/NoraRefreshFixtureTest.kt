@@ -111,10 +111,23 @@ class NoraRefreshFixtureTest {
     }
 
     private fun clickVisible(title: String) {
-        await("enabled $title") {
-            val node = control(visibleNodes(), title) ?: return@await false
-            click(node, title)
-            true
+        var evidence = ""
+        try {
+            await("enabled $title") {
+                val rows = visibleNodes()
+                val node = control(rows, title)
+                if (node == null) {
+                    val root = instrumentation.uiAutomation.rootInActiveWindow
+                    evidence = "window=${root?.packageName} class=${root?.className} " +
+                        "matching=${rows.filter { title in it.label }.map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}" }} " +
+                        "controls=${rows.takeLast(28).map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}" }}"
+                    return@await false
+                }
+                click(node, title)
+                true
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("Navigation $title: $evidence", failure)
         }
     }
 
