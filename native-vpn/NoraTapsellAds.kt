@@ -145,11 +145,15 @@ class NoraTapsellAds(private val activity: Activity?) {
      * Disconnects and Android system navigation are never gated by advertising.
      */
     fun onVpnConnected(): Unit = onMain {
-        if (!configured || stopped || showing) return@onMain
+        if (stopped || showing) return@onMain
+        val fixture = NoraAdFixture.enabled(activity)
+        if (!configured && !fixture) return@onMain
+        val ownActivity = activity ?: return@onMain
+        if (!fixture && (ownActivity.isFinishing || ownActivity.isDestroyed || !ownActivity.hasWindowFocus())) return@onMain
         val adId = readyAd
         readyAd = null
-        if (adId.isNullOrBlank() ||
-            SystemClock.elapsedRealtime() - readyAt > MAX_AD_AGE_MS) {
+        if (!fixture && (adId.isNullOrBlank() ||
+            SystemClock.elapsedRealtime() - readyAt > MAX_AD_AGE_MS)) {
             preload() // Missing inventory: don't freeze the screen.
             return@onMain
         }
@@ -163,10 +167,16 @@ class NoraTapsellAds(private val activity: Activity?) {
                 finishAd()
             }
         }.also { main.postDelayed(it, SHOW_WATCHDOG_MS) }
+        if (fixture) {
+            // Debug emulator only: simulate the SDK never delivering onAdClosed.
+            // Same presentation state and watchdog; no SDK call or impression.
+            NoraAdFixture.pending()
+            return@onMain
+        }
         try {
             Tapsell.showInterstitialAd(
-                adId,
-                requireNotNull(activity),
+                requireNotNull(adId),
+                ownActivity,
                 object : AdStateListener.Interstitial {
                     override fun onAdImpression() = onMain {
                         if (!stopped && generation == adGeneration) {
@@ -197,6 +207,7 @@ class NoraTapsellAds(private val activity: Activity?) {
         showTimeout = null
         showing = false
         _blocking.value = false
+        NoraAdFixture.released(activity)
         ++adGeneration
         preload()
     }
@@ -232,6 +243,7 @@ class NoraTapsellAds(private val activity: Activity?) {
         showTimeout = null
         readyAd = null
         loading = false
+        if (showing) NoraAdFixture.released(activity)
         showing = false
         _blocking.value = false
     }

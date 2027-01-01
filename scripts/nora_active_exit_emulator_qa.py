@@ -83,6 +83,13 @@ def await_exit(fixture, count):
     raise AssertionError("Active exit not verified in actual UI; fixed peer counts=" + str(fixture.counts))
 
 
+def assert_ad_still_pending():
+    # Only the debug-only fixture tag; no external ad events or arbitrary logs.
+    events = adb("shell", "logcat", "-d", "-s", "NoraAdFixture:I", "*:S")
+    matches = re.findall(r"synthetic completion (pending|released)", events)
+    assert matches and matches[-1] == "pending", "synthetic missing ad completion not active"
+
+
 def verify_unchanged(fixture, expected):
     for _ in range(3):
         time.sleep(.6)
@@ -118,6 +125,7 @@ def run(debug, test_apk):
                 find("بدون موقعیت", tap=True)
             exact("اتصال NoraProxy")
             await_exit(fixture, 1)
+            assert_ad_still_pending()
             capture("active-exit-first")
             print("First real connection exit verified:", fixture.counts, flush=True)
             # Switch ordinary tabs, HOME/resume, verify the observed exit
@@ -136,8 +144,11 @@ def run(debug, test_apk):
             assert processes() == original_processes, "resume restarted app or daemon"
             verify_unchanged(fixture, 1)
             print("Navigation and ordinary resume preserved first exit:", fixture.counts, flush=True)
+            assert_ad_still_pending()
             exact("قطع اتصال NoraProxy")
             find("اتصال NoraProxy")
+            assert_ad_still_pending()
+            print("Actual VPN disconnect succeeded while synthetic advertising completion was still missing.", flush=True)
             assert not any("خروجی: آلمان" in label for label,_ in screen())
             verify_unchanged(fixture, 1)
             print("Disconnected; original exit cleared:", fixture.counts, flush=True)

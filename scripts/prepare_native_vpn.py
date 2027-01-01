@@ -480,6 +480,12 @@ def prepare():
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / from_name, to)
 
+    # Fixture implementation is compiled only into its matching build type.
+    for variant, name in (("debug", "NoraAdFixtureDebug.kt"), ("release", "NoraAdFixtureRelease.kt")):
+        target = APP / "src" / variant / "java/com/v2ray/ang/ui/main/NoraAdFixture.kt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "native-vpn" / name, target)
+
     apply_settings_overlay(SRC / "java/com/v2ray/ang/ui/mobile/SettingsActivity.kt")
 
     # Keep real advanced profile UI on the current group, not page zero.

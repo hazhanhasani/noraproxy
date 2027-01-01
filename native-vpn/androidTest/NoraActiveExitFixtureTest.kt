@@ -22,6 +22,9 @@ class NoraActiveExitFixtureTest {
         assertFalse("Instrumentation must not make live ad requests", BuildConfig.NORA_TAPSELL_ENABLED)
         assertTrue("No commercial placement in debug", BuildConfig.NORA_TAPSELL_INTERSTITIAL_ZONE_ID.isEmpty())
         assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        // Debug variant only; no advertising SDK completion or impression occurs.
+        assertTrue(app.getSharedPreferences("nora_ad_fixture", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("simulate_missing_ad_completion", true).commit())
         assertTrue("No existing profiles may be overwritten", MmkvManager.decodeAllServerList().isEmpty())
         assertTrue(MmkvManager.decodeSubscriptions().none { it.subscription.url.isNotBlank() })
         val port = InstrumentationRegistry.getArguments().getString("fixturePort")?.toIntOrNull()

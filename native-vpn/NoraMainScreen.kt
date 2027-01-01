@@ -189,6 +189,8 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val tapsell = remember(context) { NoraTapsellAds(context.noraActivity()) }
+    // Only defer competing automatic presentation/recovery while an ad is showing.
+    // Never let a missing SDK completion callback disable explicit VPN controls.
     val adShowing by tapsell.blocking.collectAsStateWithLifecycle()
     DisposableEffect(tapsell) {
         tapsell.start()
@@ -816,7 +818,7 @@ fun MainScreen(
         return appVisible && live.isRunning && !live.isTesting && !live.selectedGuid.isNullOrBlank() &&
             !powerPending && !mainViewModel.noraPower.state.value.pending &&
             !advancedProfilesVisible && !networkBusy && !NoraForegroundSubscriptions.running.value &&
-            !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
+            !mainViewModel.noraSessionClock.value.isSwitching &&
             networkTransport != "unknown"
     }
     val probeEnabled = canProbeActive() && !appState.isTesting && !sessionClock.isSwitching
@@ -909,7 +911,7 @@ fun MainScreen(
         tunnel.active -> "برای تغییر مسیر، ابتدا تونل فعلی را قطع کنید."
         syncingGroups -> "اشتراک‌ها در حال به‌روزرسانی‌اند. پس از پایان، سرور را انتخاب کنید."
         sessionClock.isSwitching -> "در حال تعویض مسیر. پس از پایان، دوباره انتخاب کنید."
-        powerPending || adShowing -> "منتظر پایان عملیات اتصال بمانید."
+        powerPending -> "منتظر پایان عملیات اتصال بمانید."
         groupSwitchBusy || groupBusy || loading || routesLoading -> "در حال آماده‌سازی فهرست سرورها…"
         else -> null
     }
@@ -959,7 +961,7 @@ fun MainScreen(
             NativeSession.stop(context)
         } else if (nativeRow != null && !powerPending && !appState.isRunning) {
             tunnelControls.confirming = nativeRow
-        } else if (!powerPending && !adShowing && !groupSwitchBusy && !groupBusy &&
+        } else if (!powerPending && !groupSwitchBusy && !groupBusy &&
             !mainViewModel.noraPermissionPending.value && !mainViewModel.noraPower.state.value.pending &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
             mainViewModel.noraPower.clearIssue()
@@ -1040,7 +1042,7 @@ fun MainScreen(
 
     val openAdvancedProfiles = {
         val state = mainViewModel.uiState.value
-        if (!powerPending && !adShowing && !groupBusy && !groupSwitchBusy &&
+        if (!powerPending && !groupBusy && !groupSwitchBusy &&
             !NoraForegroundSubscriptions.running.value && !networkBusy &&
             !state.isTesting && !mainViewModel.isLoading.value && !sessionClock.isSwitching) {
             advancedProfilesVisible = true
@@ -1211,7 +1213,7 @@ fun MainScreen(
                         phase = connectionPhase,
                         diagnosticIssue = reportIssue,
                         onOpenDiagnostics = { showDiagnostics = true },
-                        waiting = powerPending || adShowing || groupSwitchBusy || groupBusy,
+                        waiting = powerPending || groupSwitchBusy || groupBusy,
                         loadingRoutes = nativeRow == null && routesLoading && !appState.isRunning,
                         hasUsableRoutes = tunnelRows.isNotEmpty() || launchableRoutes.isNotEmpty(),
                         routeMode = nativeRow?.kind?.label ?: when {
