@@ -29,6 +29,7 @@ with sync_playwright() as pw:
             page.wait_for_timeout(100)
         assert images_ready, page.evaluate("() => Array.from(document.querySelectorAll('img')).filter(img=>!img.complete || !img.naturalWidth).map(img=>img.getAttribute('src'))")
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert page.evaluate("() => Array.from(document.querySelectorAll('.scene-card img')).every(i=>Math.abs(i.clientWidth/i.clientHeight-16/9)<0.06)")
         page.locator('#sim-clock').fill('2027-01-01T12:00')
         assert page.locator('#preview-image').get_attribute('src') == '/admin/scene-preview/winter'
         # Real canvas rendering and retained deployed controls, not a static placeholder.

@@ -106,3 +106,8 @@ test('graphical studio retains all deployed editor and simulator capabilities',(
  assert.match(adminJs,/result\.onRead/);
  assert.match(adminJs,/drawStudio\(at,candidate\)/);
 });
+
+test('scene previews fit their native landscape aspect rather than fixed image height',()=>{
+ assert.match(adminHtml,/\.scene-card img\{[^}]*height:auto[^}]*aspect-ratio:16\/9/);
+ assert.match(adminHtml,/\.preview-card img\{[^}]*height:auto[^}]*aspect-ratio:16\/9/);
+});
