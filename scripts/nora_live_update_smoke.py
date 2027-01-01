@@ -371,6 +371,41 @@ def exact_beta_offer(tree):
                for label in (n.get("text", ""), n.get("content-desc", "")))
 
 
+def exact_stable_offer(tree):
+    return any(contains_exact_version(label, NEW) and "نسخهٔ جدید نورا منتشر شد" in label
+               and "آزمایشی" not in label
+               for n in tree.iter("node") if n.get("package") == APP
+               for label in (n.get("text", ""), n.get("content-desc", "")))
+
+
+def await_exact_stable():
+    observed = set()
+    retried = False
+    def inspect(root):
+        nonlocal retried
+        labels = [n.get("text", "") or n.get("content-desc", "")
+                  for n in root.iter("node") if n.get("package") == APP]
+        if any("نسخهٔ آزمایشی نورا منتشر شد" in label for label in labels):
+            raise AssertionError("stable_channel_offered_beta")
+        if beta_checked_state(root) is True:
+            raise AssertionError("beta_unexpectedly_enabled")
+        if exact_stable_offer(root):
+            return True
+        status = offered_state(root)
+        observed.add(status)
+        if "checking" not in status and not retried:
+            control = update_control(root, "بررسی نسخهٔ جدید")
+            if control is not None:
+                retried = True
+                tap(control)
+        return None
+    try:
+        until("exact_public_stable_not_currently_offered", inspect, 135)
+    except AssertionError as exc:
+        capture("ota-stable-failure")
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
 def offered_state(root):
     labels = [node.get("text", "") or node.get("content-desc", "")
               for node in root.iter("node") if node.get("package") == APP]
@@ -672,38 +707,47 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
     reveal_setting("به‌روزرسانی برنامه")
     find("نسخه و به‌روزرسانی")
     print("Updater page opened; checking visible opt-in and exact release.", flush=True)
+    stable_target = "-beta." not in NEW
     opt = until("opt_in_switch", beta_switch_ui)
     root = screen_tree()
     checked = beta_checked_state(root)
-    if checked is not False and (checked is not None or require_explicit_baseline_state):
+    if checked is not False and (checked is not None or (require_explicit_baseline_state and not stable_target)):
         capture("ota-switch-evidence")
         print("Initial switch accessibility landmarks:", switch_diagnostics(root), "state:", checked, flush=True)
         raise AssertionError("beta_on_by_default_or_not_observable")
-    assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
-    # Prove a completed network check, not an idle/default UI or an HTTP error.
-    # Entry may already have launched the check; never tap a disabled control.
-    root = screen_tree()
-    if not stable_feed_confirmed(root) and "checking" not in offered_state(root):
-        tap(app_control("بررسی نسخهٔ جدید", "stable_check"))
-    await_stable_feed()
-    print("Stable feed completed successfully without offering the published Beta.", flush=True)
-    opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
-    root = screen_tree()
-    checked = beta_checked_state(root)
-    if checked is not False and (checked is not None or require_explicit_baseline_state):
-        capture("ota-switch-evidence")
-        print("Initial switch accessibility landmarks:", switch_diagnostics(root), "state:", checked, flush=True)
-        raise AssertionError("beta_on_by_default_or_not_observable")
-    capture("ota-opt-out")
-    tap(opt)
-    # Signed release preferences are intentionally not readable via run-as.
-    # Observable proof is the exact prerelease appearing only after the tap.
-    await_exact_beta()
-    print("Explicit opt-in displayed the exact public Beta.", flush=True)
-    capture("ota-opt-in")
+    if stable_target:
+        # A fresh signed baseline has never enabled Beta. Older stable builds
+        # may not expose switch semantics. Require the exact *stable* offer,
+        # never touch the toggle, reject any visible Beta or enabled switch.
+        await_exact_stable()
+        print("Stable feed displayed the exact public stable update without opting into Beta.", flush=True)
+        capture("ota-stable-offer")
+    else:
+        assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
+        # Prove a completed network check, not an idle/default UI or an HTTP error.
+        # Entry may already have launched the check; never tap a disabled control.
+        root = screen_tree()
+        if not stable_feed_confirmed(root) and "checking" not in offered_state(root):
+            tap(app_control("بررسی نسخهٔ جدید", "stable_check"))
+        await_stable_feed()
+        print("Stable feed completed successfully without offering the published Beta.", flush=True)
+        opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
+        root = screen_tree()
+        checked = beta_checked_state(root)
+        if checked is not False and (checked is not None or require_explicit_baseline_state):
+            capture("ota-switch-evidence")
+            print("Initial switch accessibility landmarks:", switch_diagnostics(root), "state:", checked, flush=True)
+            raise AssertionError("beta_on_by_default_or_not_observable")
+        capture("ota-opt-out")
+        tap(opt)
+        # Signed release preferences are intentionally not readable via run-as.
+        # Observable proof is the exact prerelease appearing only after the tap.
+        await_exact_beta()
+        print("Explicit opt-in displayed the exact public Beta.", flush=True)
+        capture("ota-opt-in")
     tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
     install = app_control("نصب به‌روزرسانی", "download_or_validation", 260)
-    print("Nora downloaded and verified the exact offered Beta; the real Install control is ready.", flush=True)
+    print("Nora downloaded and verified the exact offered release; the real Install control is ready.", flush=True)
     tap(install)
     def first_handoff(root):
         continuation = pending_continue(root)
@@ -742,7 +786,7 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
         if after[0] == NEW:
             assert after[1:] == before[1:], "installation_identity_changed"
             assert installed_digest() == expected, "wrong_successor_installed_bytes"
-            print(f"Public {OLD} {lane} opted into Beta, downloaded and installed exact public {NEW} through Android confirmation; original install identity retained.", flush=True)
+            print(f"Public {OLD} {lane} downloaded and installed exact public {NEW} through Android confirmation; original install identity retained.", flush=True)
             launch()
             if require_current_notice:
                 await_current_release_notice()
@@ -755,8 +799,9 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
             print("Retained switch accessibility landmarks:", switch_diagnostics(root), flush=True)
             checked = beta_checked_state(root)
             assert checked is not None, "beta_opt_in_retention_not_observable"
-            assert checked is True, "beta_opt_in_not_retained"
-            print("Beta opt-in remained enabled after update and app reopen.", flush=True)
+            assert checked is (not stable_target), "selected_update_channel_not_retained"
+            print("Beta remained disabled after stable upgrade." if stable_target else
+                  "Beta opt-in remained enabled after update and app reopen.", flush=True)
             return
         if reason := known_error(screen_tree()):
             raise AssertionError("post_confirmation:" + reason)

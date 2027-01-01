@@ -236,3 +236,18 @@ class CurrentPublicProofTest(unittest.TestCase):
           <node package="app.noraproxy" class="android.widget.Switch"
           enabled="true" checkable="true" checked="false" bounds="[150,40][210,110]"/></node>''')
         self.assertIsNone(smoke.beta_checked_state(tree))
+
+class StableOfferTest(unittest.TestCase):
+    def test_exact_stable_offer_never_accepts_beta_or_foreign_version(self):
+        from xml.etree import ElementTree as ET
+        def tree(label):
+            node = ET.Element("node", package="app.noraproxy", text=label)
+            root = ET.Element("hierarchy"); root.append(node)
+            return root
+        with patch.object(smoke, "NEW", "0.4.1"):
+            self.assertTrue(smoke.exact_stable_offer(tree("نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱")))
+            for label in ("نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱-beta٫۳", "نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱۰",
+                          "نسخهٔ آزمایشی نورا منتشر شد: ۰٫۴٫۱", "۰٫۴٫۱"):
+                self.assertFalse(smoke.exact_stable_offer(tree(label)))
+            self.assertFalse(smoke.exact_stable_offer(ET.fromstring(
+                '<hierarchy><node package="other" text="نسخهٔ جدید نورا منتشر شد: 0.4.1"/></hierarchy>')))
