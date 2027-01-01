@@ -389,7 +389,6 @@ fun MainScreen(
     var manualRoutePinned by key(appState.selectedGroupId) {
         rememberSaveable { mutableStateOf(pinnedRouteGuid != null) }
     }
-    var countryServerPicker by key(appState.selectedGroupId) { rememberSaveable { mutableStateOf<String?>(null) } }
     val refreshedRoutes by NoraForegroundSubscriptions.routeReplacements.collectAsStateWithLifecycle()
     LaunchedEffect(refreshedRoutes, syncingGroups) {
         if (!syncingGroups && refreshedRoutes.isNotEmpty()) {
@@ -412,14 +411,8 @@ fun MainScreen(
             if (pinnedRouteGuid != null) pinnedRouteGuid = next
         }
     }
-    var recentCountry by remember {
-        mutableStateOf(routePreferences.getString("recent_country:" + appState.selectedGroupId, null))
-    }
-    var recentCountries by remember {
-        mutableStateOf(
-            routePreferences.getString("recent_countries:" + appState.selectedGroupId, "")
-                .orEmpty().split(",").filter { it.isNotBlank() }.distinct().take(12)
-        )
+    var recentRouteGuids by remember(appState.selectedGroupId) {
+        mutableStateOf(NoraRoutePreferences.recent(routePreferences, appState.selectedGroupId))
     }
     // Upstream SelectServer always calls restartService, even if disconnected.
     // Keep the selected GUID persisted without starting the VPN prematurely.
@@ -439,12 +432,6 @@ fun MainScreen(
         selectedCountry = routePreferences.getString(
             "preferred_country:" + appState.selectedGroupId, null
         )
-        recentCountry = routePreferences.getString(
-            "recent_country:" + appState.selectedGroupId, null
-        )
-        recentCountries = routePreferences.getString(
-            "recent_countries:" + appState.selectedGroupId, ""
-        ).orEmpty().split(",").filter { it.isNotBlank() }.distinct().take(12)
     }
     var refreshTick by remember { mutableIntStateOf(0) }
     // Preparation belongs to this screen. A dispatched command survives activity recreation.
@@ -541,8 +528,33 @@ fun MainScreen(
     val favoritePrefs = remember(context) {
         context.getSharedPreferences("nora_location_favorites", android.content.Context.MODE_PRIVATE)
     }
-    var favoriteCountries by remember {
-        mutableStateOf(favoritePrefs.getStringSet("country_codes", emptySet())?.toSet() ?: emptySet())
+    var favoriteGuids by remember {
+        mutableStateOf(NoraRoutePreferences.favorites(routePreferences))
+    }
+    // Existing country bookmarks become one exact route each, not hundreds of favorites.
+    // Keep an unmatched legacy country until a saved route verifies that ingress.
+    LaunchedEffect(launchableRoutes, appState.selectedGroupId, syncingGroups, refreshedRoutes) {
+        if (syncingGroups) return@LaunchedEffect
+        val group = appState.selectedGroupId
+        val pendingFavorite = favoritePrefs.getStringSet("country_codes", emptySet())?.toSet().orEmpty()
+        val matchedFavorite = NoraRouteSelector.legacyRouteIds(launchableRoutes, pendingFavorite)
+        val currentFavorite = NoraRoutePreferences.favorites(routePreferences)
+        fun currentGuid(id: String) = NoraSelectionPolicy.replacement(refreshedRoutes, group, id) ?: id
+        favoriteGuids = currentFavorite + matchedFavorite.values.map(::currentGuid)
+        if (matchedFavorite.isNotEmpty()) {
+            NoraRoutePreferences.saveFavorites(routePreferences, favoriteGuids)
+            favoritePrefs.edit().putStringSet("country_codes", pendingFavorite - matchedFavorite.keys).apply()
+        }
+        val pendingRecent = routePreferences.getString("recent_countries:$group", "").orEmpty()
+            .split(",").filter { it.isNotBlank() }.distinct()
+        val matchedRecent = NoraRouteSelector.legacyRouteIds(launchableRoutes, pendingRecent)
+        recentRouteGuids = (NoraRoutePreferences.recent(routePreferences, group) +
+            matchedRecent.values.map(::currentGuid)).distinct().take(12)
+        if (matchedRecent.isNotEmpty()) {
+            NoraRoutePreferences.saveRecent(routePreferences, group, recentRouteGuids)
+            routePreferences.edit().putString("recent_countries:$group",
+                pendingRecent.filterNot { it in matchedRecent }.joinToString(",")).apply()
+        }
     }
     var locationQuery by rememberSaveable { mutableStateOf("") }
     var locationTab by rememberSaveable { mutableStateOf(NoraLocationTab.All) }
@@ -556,33 +568,30 @@ fun MainScreen(
     LaunchedEffect(protocolOptions, routesLoading) {
         if (!routesLoading && protocolFilter !in protocolOptions) protocolFilter = ""
     }
-    val toggleFavorite: (String) -> Unit = { code ->
-        if (!code.startsWith("UNKNOWN:")) {
-            val next = if (code in favoriteCountries) favoriteCountries - code
-                else favoriteCountries + code
-            favoriteCountries = next
-            favoritePrefs.edit().putStringSet("country_codes", next.toSet()).apply()
+    val toggleFavorite: (String) -> Unit = { guid ->
+        // Do not race a refresh which is replacing stored profile identities.
+        if (!NoraForegroundSubscriptions.running.value &&
+            refreshedRoutes == NoraForegroundSubscriptions.routeReplacements.value) {
+            val current = NoraRoutePreferences.favorites(routePreferences)
+            val next = if (guid in current) current - guid else current + guid
+            NoraRoutePreferences.saveFavorites(routePreferences, next)
+            favoriteGuids = next
         }
     }
-    // Apply filters to every route before grouping. The dialog uses the same matches
-    // and order as the cards, even when Smart Core prefers a slower, stable server.
-    val routesByCountry = remember(
-        launchableRoutes, locationQuery, favoriteCountries, locationTab, qualityFilter, recentCountries,
+    val routeTitles = remember(launchableRoutes) { NoraRouteSelector.locationTitles(launchableRoutes) }
+    // Search and filters run on every exact profile. Sorting does not collapse ingress countries.
+    val visibleLocations = remember(
+        launchableRoutes, locationQuery, favoriteGuids, locationTab, qualityFilter, recentRouteGuids,
         listOrder, protocolFilter, evidenceFilter
     ) {
-        val groups = NoraRouteSelector.searchLocations(
-            launchableRoutes, locationQuery, favoriteCountries,
+        val matches = NoraRouteSelector.searchLocations(
+            launchableRoutes, locationQuery, favoriteGuids,
             locationTab == NoraLocationTab.Favorites, preserveOrder = true, quality = qualityFilter, includeProtocol = true
-        ).asSequence().filter {
+        ).filter {
             evidenceFilter.matches(it) && (protocolFilter.isBlank() || it.protocol == protocolFilter) &&
-                (locationTab != NoraLocationTab.Recent || it.countryCode in recentCountries)
-        }.groupBy { it.locationGroup }
-        listOrder.arrange(groups)
-    }
-    val visibleLocations = remember(routesByCountry, pinnedRouteGuid) {
-        routesByCountry.values.map { matches ->
-            matches.firstOrNull { it.guid == pinnedRouteGuid } ?: matches.first()
+                (locationTab != NoraLocationTab.Recent || it.guid in recentRouteGuids)
         }
+        listOrder.arrange(matches)
     }
     val identity = remember(nodes) { nodes.joinToString("|") { it.guid } }
     var subscriptions by remember { mutableStateOf<List<SubscriptionCache>>(emptyList()) }
@@ -902,6 +911,12 @@ fun MainScreen(
         else -> null
     }
     val canChooseRoute = routeBlock == null
+    fun recordRecentRoute(group: String, guid: String) {
+        val previous = NoraRoutePreferences.recent(routePreferences, group)
+        val next = (listOf(guid) + previous.filterNot { it == guid }).take(12)
+        NoraRoutePreferences.saveRecent(routePreferences, group, next)
+        if (group == appState.selectedGroupId) recentRouteGuids = next
+    }
     fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
         if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
             !NativeSession.state.value.active && !mainViewModel.noraPower.state.value.pending &&
@@ -911,23 +926,10 @@ fun MainScreen(
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
-            if (selectedCountry != null && selectedCountry != country) {
-                recentCountry = selectedCountry
-                routePreferences.edit().putString(
-                    "recent_country:" + appState.selectedGroupId, selectedCountry
-                ).apply()
-            }
             selectedCountry = country
             pinnedRouteGuid = route.guid.takeIf { country != null || manualServer }
             manualRoutePinned = manualServer
-            if (country != null && !country.startsWith("UNKNOWN:")) {
-                recentCountries = (listOf(country) +
-                    recentCountries.filterNot { it == country }).take(12)
-                routePreferences.edit().putString(
-                    "recent_countries:" + appState.selectedGroupId,
-                    recentCountries.joinToString(",")
-                ).apply()
-            }
+            if (manualServer) recordRecentRoute(appState.selectedGroupId, route.guid)
             NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, country,
                 route.guid.takeIf { manualServer })
             // This goes through MainActivity.setSelectServer -> ViewModel/MMKV.
@@ -1093,6 +1095,7 @@ fun MainScreen(
                             selectedCountry = null
                             NoraRoutePreferences.save(routePreferences, mainViewModel.uiState.value.selectedGroupId,
                                 null, action.guid)
+                            recordRecentRoute(mainViewModel.uiState.value.selectedGroupId, action.guid)
                             tunnelControls.selection = null
                             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
                         }
@@ -1103,7 +1106,7 @@ fun MainScreen(
             NoraChanges(
                 canDisplay = appVisible && !showReportConsent && !adShowing && !showDiagnostics &&
                     !powerPending && !permissionPending && !subscriptionImportVisible && !editorVisible &&
-                    configDetails == null && deletingGroup == null && countryServerPicker == null,
+                    configDetails == null && deletingGroup == null,
                 manual = browseChanges, onClose = { browseChanges = false }
             )
             if (showReportConsent && reportDestination != null && !adShowing && !showDiagnostics &&
@@ -1160,19 +1163,6 @@ fun MainScreen(
                         settingsPage = NoraSettingsPage.Reports
                     }),
                     onDismiss = { showDiagnostics = false }
-                )
-            }
-            countryServerPicker?.let { countryCode ->
-                NoraCountryServersDialog(
-                    options = routesByCountry[countryCode].orEmpty(),
-                    selectedGuid = pinnedRouteGuid ?: appState.selectedGuid,
-                    blockedReason = routeBlock,
-                    onDismiss = { countryServerPicker = null },
-                    onChoose = { route ->
-                        if (chooseRoute(route, route.countryCode, manualServer = true)) {
-                            countryServerPicker = null
-                        }
-                    }
                 )
             }
             BackHandler(enabled = tab != NoraTab.Home, onBack = navigateBack)
@@ -1455,22 +1445,21 @@ fun MainScreen(
                                             }, amber, Modifier.clip(corner).background(surface))
                                     } else {
                                         NoraSubscriptionEmpty("لوکیشنی پیدا نشد",
-                                            if (locationTab == NoraLocationTab.Favorites && favoriteCountries.isEmpty())
-                                                "برای ذخیرهٔ یک کشور، ستارهٔ کنار آن را بزن."
-                                            else if (locationTab == NoraLocationTab.Recent && recentCountries.isEmpty())
+                                            if (locationTab == NoraLocationTab.Favorites && favoriteGuids.isEmpty())
+                                                "برای ذخیرهٔ هر سرور، ستارهٔ کنار آن را بزن."
+                                            else if (locationTab == NoraLocationTab.Recent && recentRouteGuids.isEmpty())
                                                 "هنوز لوکیشنی انتخاب نکرده‌ای."
                                             else "جست‌وجو یا فیلترها را تغییر بده.")
                                     }
                                 }
                             }
                             items(visibleLocations,
-                                key = { it.countryCode },
-                                contentType = { "location" }) { country ->
-                                val alternatives = routesByCountry[country.locationGroup].orEmpty()
-                                val label = country.displayName.ifBlank { "سرور بدون نام" }
+                                key = { "location-" + it.guid },
+                                contentType = { "location" }) { route ->
+                                val label = routeTitles[route.guid] ?: route.displayName.ifBlank { "سرور بدون نام" }
                                 val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
                                 val quality = routeHealthHistory.quality(
-                                    appState.selectedGroupId, effectiveTransport, country.guid,
+                                    appState.selectedGroupId, effectiveTransport, route.guid,
                                     System.currentTimeMillis()
                                 )
                                 val measuredLabel = if (quality?.isReliable == true) {
@@ -1479,35 +1468,25 @@ fun MainScreen(
                                         " · بی‌پاسخ ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
                                         (quality.jitterMs?.let { persianNumber(it.toString()) + "ms" } ?: "نامشخص")
                                 } else when {
-                                    country.guid == pinnedRouteGuid && manualRoutePinned -> "انتخاب دستی"
-                                    country.guid == pinnedRouteGuid -> "انتخاب شما"
-                                    country.latencyMs > 0L -> "پاسخ مسیر دریافت شد"
-                                    country.latencyMs < 0L -> "بی‌پاسخ"
+                                    route.guid == pinnedRouteGuid && manualRoutePinned -> "انتخاب دستی"
+                                    route.guid == pinnedRouteGuid -> "انتخاب شما"
+                                    route.latencyMs > 0L -> "پاسخ مسیر دریافت شد"
+                                    route.latencyMs < 0L -> "بی‌پاسخ"
                                     appState.isTesting -> "در انتظار سنجش"
                                     else -> "سنجش نشده"
                                 }
                                 Column(Modifier.animateItem()) {
-                                    NoraLocationCard(country.flag, NoraRouteSelector.ingressLabel(country),
-                                        listOf(country.protocol, label).filter { it.isNotBlank() }.joinToString(" · "), country.latencyMs,
-                                        selectedCountry == country.countryCode &&
-                                            (pinnedRouteGuid == null || alternatives.any { it.guid == pinnedRouteGuid }),
+                                    NoraLocationCard(route.flag, label,
+                                        listOf(route.protocol, NoraRouteSelector.ingressLabel(route)).filter { it.isNotBlank() }.joinToString(" · "),
+                                        route.latencyMs, nativeRow == null &&
+                                            (selectedCountry != null || pinnedRouteGuid != null) &&
+                                            (pinnedRouteGuid ?: preferredRoute?.guid) == route.guid,
                                         enabled = canChooseRoute, compact = true,
-                                        evidence = country.geoLabel(), detail = measuredLabel,
-                                        onFavorite = if (country.countryCode.startsWith("UNKNOWN:")) null
-                                            else { { toggleFavorite(country.countryCode) } },
-                                        favorite = country.countryCode in favoriteCountries) {
-                                        if (manualRoutePinned && country.guid == pinnedRouteGuid) {
-                                            chooseRoute(country, country.countryCode, manualServer = true)
-                                        } else chooseRoute(country, country.countryCode)
-                                    }
-                                    if (alternatives.size > 1) {
-                                        TextButton(onClick = { countryServerPicker = country.locationGroup },
-                                            enabled = canChooseRoute) {
-                                            Text((if (evidenceFilter == NoraEvidenceFilter.All && qualityFilter == NoraQualityFilter.All && locationQuery.isBlank() && protocolFilter.isEmpty())
-                                                "همهٔ سرورها" else "سرورهای منطبق") +
-                                                " (" + persianNumber(alternatives.size.toString()) + ")",
-                                                color = light, fontSize = 12.sp)
-                                        }
+                                        evidence = route.geoLabel(), estimatedIngress = route.endpoint?.country != null,
+                                        detail = measuredLabel,
+                                        onFavorite = { toggleFavorite(route.guid) }, favoriteEnabled = !syncingGroups,
+                                        favorite = route.guid in favoriteGuids) {
+                                        chooseRoute(route, route.countryCode, manualServer = true)
                                     }
                                 }
                             }
@@ -3261,64 +3240,14 @@ private fun NoraDiagnosticsDialog(
 }
 
 @Composable
-private fun NoraCountryServersDialog(
-    options: List<NoraNode>,
-    selectedGuid: String?,
-    blockedReason: String?,
-    onDismiss: () -> Unit,
-    onChoose: (NoraNode) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = surface,
-        title = { NoraSectionTitle(R.drawable.nora_tab_locations, options.firstOrNull()?.let(NoraRouteSelector::ingressLabel) ?: "سرورهای این لوکیشن") },
-        text = {
-            val recommended = options.firstOrNull()
-            if (blockedReason != null) {
-                Text(blockedReason, color = amber)
-            } else if (recommended == null) {
-                Text("فهرست تغییر کرده است؛ دوباره لوکیشن را انتخاب کنید.")
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(options, key = { it.guid }) { route ->
-                        val selected = selectedGuid == route.guid
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) noraTone(0xFF202C47, 0xFFDEE7FB) else surface2)
-                                .selectable(selected = selected,
-                                    role = Role.RadioButton, onClick = { onChoose(route) })
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(route.displayName.ifBlank { "سرور بدون نام" },
-                                    fontSize = 13.sp, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis)
-                                if (route.guid == recommended.guid && route.latencyMs > 0L) {
-                                    Text("مسیر پیشنهادی", color = green, fontSize = 11.sp)
-                                }
-                            }
-                            Text(noraConfigDelay(route.latencyMs),
-                                color = if (route.latencyMs > 0L) green else muted, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("بستن", color = light) } }
-    )
-}
-
-@Composable
 private fun NoraLocationCard(
     emoji: String, title: String, subtitle: String,
     delay: Long?, selected: Boolean, enabled: Boolean, compact: Boolean = false,
     onFavorite: (() -> Unit)? = null,
     favorite: Boolean = false,
+    favoriteEnabled: Boolean = true,
     evidence: String? = null,
+    estimatedIngress: Boolean = false,
     detail: String? = null,
     onClick: () -> Unit
 ) {
@@ -3356,7 +3285,7 @@ private fun NoraLocationCard(
                 color = if (selected) cyan else muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             evidence?.let {
-                Text(it, color = if (onFavorite == null) amber else cyan, fontSize = 11.sp,
+                Text(it, color = if (estimatedIngress) cyan else amber, fontSize = 11.sp,
                     fontWeight = FontWeight.Medium, lineHeight = 17.sp)
             }
             detail?.let { Text(it, color = muted, fontSize = 11.sp, lineHeight = 17.sp) }
@@ -3366,7 +3295,7 @@ private fun NoraLocationCard(
             Box(
                 modifier = Modifier.size(48.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onFavorite)
+                    .clickable(enabled = favoriteEnabled, role = Role.Button, onClick = onFavorite)
                     .semantics {
                         contentDescription = if (favorite)
                             "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها"

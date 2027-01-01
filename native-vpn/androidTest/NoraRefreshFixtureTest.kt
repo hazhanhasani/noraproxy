@@ -1,7 +1,9 @@
 package com.v2ray.ang.ui.main
 
+import android.accessibilityservice.AccessibilityService
 import android.content.pm.ApplicationInfo
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityNodeInfo
@@ -139,13 +141,47 @@ class NoraRefreshFixtureTest {
 
     private fun pingConnections(port: Int) = fixtureState(port, "qa-ping").toInt()
 
-    private fun currentModel(): MainViewModel {
+    private fun modelAt(stage: Stage): MainViewModel? {
         var vm: MainViewModel? = null
         instrumentation.runOnMainSync {
-            vm = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            vm = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage)
                 .filterIsInstance<MainActivity>().singleOrNull()?.noraModel()
         }
-        return checkNotNull(vm) { "MainActivity is not resumed" }
+        return vm
+    }
+
+    private fun currentModel(): MainViewModel =
+        checkNotNull(modelAt(Stage.RESUMED)) { "MainActivity is not resumed" }
+
+    private fun launchMain() {
+        val command = "am start -n app.noraproxy/com.v2ray.ang.ui.mobile.main.MainActivity " +
+            "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        val launchResult = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText() }
+        assertFalse("Unable to start main activity", "Error:" in launchResult)
+    }
+
+    private fun verifyBackgroundReturn(port: Int, expected: Pair<Int, Int>) {
+        val vm = currentModel()
+        val pings = pingConnections(port)
+        assertTrue("HOME action did not run",
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+        await("same main activity stopped, not finished") { modelAt(Stage.STOPPED) === vm }
+        assertEquals("Unexpected background HTTP request", expected, socketState(port))
+        launchMain()
+        await("same main ViewModel resumed") {
+            assertEquals("Returning to running app triggered another refresh", expected, socketState(port))
+            modelAt(Stage.RESUMED) === vm
+        }
+        val deadline = SystemClock.elapsedRealtime() + 3_000
+        do {
+            assertEquals("Returning to running app triggered another refresh", expected, socketState(port))
+            assertEquals("Returning to running app launched another real ping", pings, pingConnections(port))
+            assertFalse("Returning to running app started an automatic ping", vm.uiState.value.isTesting)
+            assertFalse("Returning to running app started an automatic refresh", NoraForegroundSubscriptions.running.value)
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
     }
 
     private fun modelEvidence(vm: MainViewModel): String {
@@ -159,7 +195,26 @@ class NoraRefreshFixtureTest {
     }
 
     private fun hasCachedLocations(rows: List<VisibleNode>): Boolean =
-        rows.any { count in it.label } && rows.any { "کشور نامشخص" in it.label }
+        rows.any { "$count لوکیشن" == it.label } && rows.any { "کشور نامشخص" in it.label }
+
+    private fun searchLocation(query: String) {
+        await("editable location search") {
+            val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+            fun editable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                if (node.isVisibleToUser && node.isEnabled && node.isEditable &&
+                    node.packageName?.toString() == "app.noraproxy") return node
+                for (index in 0 until node.childCount) {
+                    node.getChild(index)?.let { editable(it) }?.let { return it }
+                }
+                return null
+            }
+            val field = editable(root) ?: return@await false
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+            }
+            field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+    }
 
     private fun closeLiveRequest(port: Int, attempt: Int, node: AccessibilityNodeInfo) {
         assertEquals("Socket must be open before user taps cancel", attempt to (attempt - 1), socketState(port))
@@ -193,14 +248,8 @@ class NoraRefreshFixtureTest {
         assertEquals(156, MmkvManager.decodeServerList(group).size)
         assertEquals("http://127.0.0.1:$port/subscription", MmkvManager.decodeSubscription(group)?.url)
         assertEquals(0 to 0, socketState(port))
-        // No shell hierarchy dump or fixed launch sleep. Start the genuine
-        // main Activity; the application's foreground lifecycle initiates refresh.
-        val command = "am start -n app.noraproxy/com.v2ray.ang.ui.mobile.main.MainActivity " +
-            "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
-        val launchResult = ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand(command)
-        ).bufferedReader().use { it.readText() }
-        assertFalse("Unable to start main activity", "Error:" in launchResult)
+        // A genuine cold Activity launch starts the first refresh.
+        launchMain()
         clickVisible("لوکیشن‌ها")
         // Track the exact labels seen in a single accessibility snapshot.
         var evidence = ""
@@ -224,6 +273,20 @@ class NoraRefreshFixtureTest {
             hasCachedLocations(rows) && control(rows, ping) != null
         }
         assertEquals("Navigation duplicated refresh", 1 to 1, socketState(port))
+        // App switch (not task removal or process death) must never be treated as a cold entry.
+        repeat(2) { verifyBackgroundReturn(port, 1 to 1) }
+        clickVisible("لوکیشن‌ها")
+        await("cached individual locations after returning") { hasCachedLocations(visibleNodes()) }
+        // The last distinct config remains directly searchable, not hidden behind a country card.
+        searchLocation("Local-155")
+        await("exact config and individual result count") {
+            val rows = visibleNodes()
+            rows.any { it.label == "۱ لوکیشن" } && rows.any { it.label == "Local-155" }
+        }
+        searchLocation("")
+        await("all individual routes restored") { hasCachedLocations(visibleNodes()) }
+        assertEquals("Searching triggered network work", 1 to 1, socketState(port))
+        assertEquals("Searching triggered real ping", 0, pingConnections(port))
         clickVisible("اشتراک")
         verifyCachedSubscription()
         clickVisible(refresh)

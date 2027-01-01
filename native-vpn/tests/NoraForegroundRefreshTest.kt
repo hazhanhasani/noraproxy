@@ -129,19 +129,19 @@ class NoraForegroundRefreshTest {
         assertEquals("next writer", gate.mutate { "next writer" })
     }
 
-    @Test fun entryFollowsAppVisibilityInsteadOfAClockOrAScreen() {
+    @Test fun entryIsConsumedAcrossBackgroundAndReturn() {
         val gate = NoraVisitGate()
         assertTrue(gate.start(main = true))
         assertFalse(gate.start(main = false)) // settings
-        assertFalse(gate.stop(recreating = false, awaitingResult = true))
+        assertFalse(gate.stop(recreating = false))
         assertFalse(gate.start(main = true))
-        assertFalse(gate.stop(recreating = false, awaitingResult = false))
-        assertFalse(gate.stop(recreating = true, awaitingResult = false))
+        assertFalse(gate.stop(recreating = false))
+        assertFalse(gate.stop(recreating = true))
         assertFalse(gate.start(main = true))
-        assertTrue(gate.stop(recreating = false, awaitingResult = true)) // document picker
+        assertTrue(gate.stop(recreating = false)) // document picker
         assertFalse(gate.start(main = true))
-        assertTrue(gate.stop(recreating = false, awaitingResult = false))
-        assertTrue(gate.start(main = true)) // genuine return even inside 30 seconds
+        assertTrue(gate.stop(recreating = false))
+        assertFalse(gate.start(main = true)) // app was backgrounded, not closed
         assertFalse(gate.start(main = true)) // second multi-window activity
     }
 
@@ -149,10 +149,35 @@ class NoraForegroundRefreshTest {
         val gate = NoraVisitGate()
         assertFalse(gate.start(main = false))
         assertTrue(gate.start(main = true))
-        assertFalse(gate.stop(false, false))
-        assertTrue(gate.stop(false, false))
-        assertFalse(gate.stop(false, false))
+        assertFalse(gate.stop(false))
+        assertTrue(gate.stop(false))
+        assertFalse(gate.stop(false))
+        assertFalse(gate.start(main = true))
+    }
+
+    @Test fun onlyExplicitlyFinishingLastMainActivityResetsSession() {
+        val gate = NoraVisitGate()
+        gate.created(main = true)
         assertTrue(gate.start(main = true))
+        assertTrue(gate.stop(recreating = false))
+        gate.destroyed(main = true, finishing = false, recreating = false) // OS recreation
+        gate.created(main = true)
+        assertFalse(gate.start(main = true))
+        assertFalse(gate.stop(recreating = true))
+        gate.destroyed(main = true, finishing = false, recreating = true)
+        gate.created(main = true)
+        assertFalse(gate.start(main = true))
+        gate.created(main = true)
+        assertFalse(gate.start(main = true))
+        assertFalse(gate.stop(recreating = false))
+        gate.destroyed(main = true, finishing = true, recreating = false)
+        assertTrue(gate.stop(recreating = false))
+        assertFalse(gate.start(main = true)) // other live MainActivity kept session
+        assertTrue(gate.stop(recreating = false))
+        gate.destroyed(main = true, finishing = true, recreating = false)
+        gate.created(main = true)
+        assertTrue(gate.start(main = true)) // new explicit launch
+        assertTrue(NoraVisitGate().start(main = true)) // process restarted
     }
 
     @Test fun cancelOnBackgroundReleasesAdmissionAndSkipsThePendingPing() = runBlocking {
@@ -193,19 +218,19 @@ class NoraForegroundRefreshTest {
         if (gate.start(true)) run(NoraRequest.Entry)
         repeat(5) {
             gate.start(false)
-            gate.stop(false, false)
-            gate.stop(true, false)
+            gate.stop(false)
+            gate.stop(true)
             if (gate.start(true)) run(NoraRequest.Entry)
         }
-        gate.stop(false, true)
+        gate.stop(false)
         if (gate.start(true)) run(NoraRequest.Entry)
         assertEquals(listOf("update", "ping"), calls)
         run(NoraRequest.Update)
         assertEquals(listOf("update", "ping", "update"), calls)
         run(NoraRequest.Ping)
-        gate.stop(false, false)
+        gate.stop(false)
         if (gate.start(true)) run(NoraRequest.Entry)
-        assertEquals(listOf("update", "ping", "update", "ping", "update", "ping"), calls)
+        assertEquals(listOf("update", "ping", "update", "ping"), calls)
     }
 
     @Test fun cancellationDuringUpdatePreventsChainedMeasurement() = runBlocking {

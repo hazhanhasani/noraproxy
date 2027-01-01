@@ -55,21 +55,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
-internal enum class NoraListOrder(val label: String) {
-    Smart("پیش‌فرض"), Ping("کمترین پینگ"), Name("نام کشور"), Count("تعداد سرور");
-
-    fun arrange(groups: Map<String, List<NoraNode>>): Map<String, List<NoraNode>> {
-        if (this == Smart) return groups
-        val entries = groups.entries.filter { it.value.isNotEmpty() }
-        return when (this) {
-            Smart -> groups
-            Ping -> NoraRouteSelector.rank(entries.flatMap { it.value }).groupBy { it.locationGroup }
-            Name -> entries.sortedBy { it.value.first().countryName }.associate { it.toPair() }
-            Count -> entries.sortedByDescending { it.value.size }.associate { it.toPair() }
-        }
-    }
-}
-
 internal enum class NoraGroupFilter(val label: String) {
     All("همه"), Attention("نیازمند بررسی"), Remote("اشتراک آنلاین"), Local("محلی"), Disabled("غیرفعال");
 
@@ -113,9 +98,6 @@ internal enum class NoraEvidenceFilter(val label: String) {
         Unknown -> node.endpoint?.country == null
     }
 }
-
-internal val NoraNode.locationGroup: String
-    get() = if (countryCode.startsWith("UNKNOWN:")) "UNKNOWN" else countryCode
 
 internal fun NoraNode.geoLabel() = when {
     endpoint?.country != null -> if (endpoint.dnsMs == null) "برآورد GeoIP" else "برآورد DNS و GeoIP"

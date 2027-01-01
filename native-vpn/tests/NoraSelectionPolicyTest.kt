@@ -20,6 +20,11 @@ class NoraSelectionPolicyTest {
         assertNull(NoraSelectionPolicy.rekeyCountry(null, "old", "new"))
     }
 
+    @Test fun bookmarkRekeyPreservesOrderAndDeduplicatesOnlyExactProfiles() {
+        assertEquals(listOf("a2", "b", "unchanged"), NoraSelectionPolicy.rekeyRouteIds(
+            listOf("a", "b", "a2", "unchanged"), mapOf("a" to "a2")))
+    }
+
     @Test fun offlineSelectionPersistsWithoutAttemptingToStartVpn() {
         assertTrue(NoraSelectionPolicy.shouldChange("server-a", "server-b"))
         assertFalse(NoraSelectionPolicy.mustRestart(false))

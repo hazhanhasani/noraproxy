@@ -21,6 +21,26 @@ internal data class NoraNode(
     val endpoint: NoraEndpoint? = null
 )
 
+internal enum class NoraListOrder(val label: String) {
+    Smart("پیش‌فرض"), Ping("کمترین پینگ"), Name("نام کشور"), Count("تعداد سرور");
+
+    fun arrange(routes: List<NoraNode>): List<NoraNode> {
+        val entries = NoraRouteSelector.locationsInOrder(routes)
+        return when (this) {
+            Smart -> entries
+            Ping -> NoraRouteSelector.rank(entries)
+            Name -> entries.sortedBy { it.countryName }
+            Count -> {
+                val counts = entries.groupingBy { it.locationGroup }.eachCount()
+                entries.sortedByDescending { counts.getValue(it.locationGroup) }
+            }
+        }
+    }
+}
+
+internal val NoraNode.locationGroup: String
+    get() = if (countryCode.startsWith("UNKNOWN:")) "UNKNOWN" else countryCode
+
 internal enum class NoraQualityFilter(val label: String) {
     All("همه"), Fast("تا ۱۵۰ ms"), Usable("۱۵۱ تا ۳۵۰ ms"), Slow("بیش از ۳۵۰ ms"),
     NoResponse("بی‌پاسخ"), Unmeasured("سنجش نشده");
@@ -205,7 +225,7 @@ internal object NoraRouteSelector {
 
     /**
      * Searches local country labels and ISO aliases. Never fetches the network
-     * or inspects private proxy credentials. Filtering and favorites never override measured latency order.
+     * or inspects private proxy credentials. Favorites are keyed by exact profile GUID; filtering never overrides measured latency order.
      */
     internal fun searchLocations(
         locations: List<NoraNode>,
@@ -220,6 +240,8 @@ internal object NoraRouteSelector {
         val term = searchKey(raw)
         val flagCode = if (raw.isNotEmpty() && raw.codePointAt(0) in 0x1F1E6..0x1F1FF)
             identify(raw).code.takeUnless { it.startsWith("UNKNOWN:") } else null
+        // A flag in a provider's remark is searchable as a label. It is not GeoIP evidence.
+        val queriedFlag = flagCode?.let(::flag)
         // Resolve matching aliases once per query instead of re-running every
         // country regex for every visible server. This matters with large
         // subscriptions and frequent search-as-you-type recompositions.
@@ -228,8 +250,9 @@ internal object NoraRouteSelector {
                 pattern.key == term || (term.length >= 3 && pattern.key.contains(term))
             }.map { it.country.code }.toSet()
         val filtered = locations.filter { node ->
-            quality.matches(node) && (!favoritesOnly || node.countryCode in favorites) &&
-                (flagCode == null || node.countryCode == flagCode) &&
+            quality.matches(node) && (!favoritesOnly || node.guid in favorites) &&
+                (flagCode == null || node.countryCode == flagCode ||
+                    (queriedFlag != null && node.displayName.contains(queriedFlag))) &&
                 when {
                     raw.isEmpty() -> true
                     term.isEmpty() -> flagCode != null || node.displayName.contains(raw)
@@ -294,9 +317,25 @@ internal object NoraRouteSelector {
             it.launchable && it.guid == pinnedGuid && (countryCode == null || it.countryCode == countryCode)
         }
 
-    /** First item per country when the caller already supplied an adaptive ranking. */
+    /** Keep every launchable configuration, not just the first route for an ingress country. */
     fun locationsInOrder(nodes: List<NoraNode>): List<NoraNode> =
-        nodes.filter { it.launchable }.distinctBy { it.countryCode }
+        nodes.filter { it.launchable }.distinctBy { it.guid }
+
+    /** Number identical display labels for disambiguation, stable across list sorting. */
+    fun locationTitles(nodes: List<NoraNode>): Map<String, String> =
+        locationsInOrder(nodes).groupBy { it.displayName.ifBlank { "سرور بدون نام" } }
+            .flatMap { (label, matches) ->
+                matches.sortedBy { it.guid }.mapIndexed { index, route ->
+                    val suffix = (index + 1).toString().map { '۰' + (it - '0') }.joinToString("")
+                    route.guid to if (matches.size == 1) label else "$label ($suffix)"
+                }
+            }.toMap()
+
+    /** Migrate each old country bookmark to at most one exact, currently visible route. */
+    fun legacyRouteIds(nodes: List<NoraNode>, countries: Iterable<String>): Map<String, String> =
+        countries.mapNotNull { code ->
+            nodes.firstOrNull { it.launchable && it.countryCode == code }?.let { code to it.guid }
+        }.toMap()
 
     fun bestInOrder(nodes: List<NoraNode>, countryCode: String?): NoraNode? =
         nodes.firstOrNull { it.launchable && (countryCode == null || it.countryCode == countryCode) }
@@ -311,5 +350,5 @@ internal object NoraRouteSelector {
     }
 
     fun locations(nodes: List<NoraNode>): List<NoraNode> =
-        rank(nodes.filter { it.launchable }).distinctBy { it.countryCode }
+        locationsInOrder(rank(nodes))
 }

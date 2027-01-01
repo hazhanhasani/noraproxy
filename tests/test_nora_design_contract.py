@@ -81,7 +81,7 @@ class NoraDesignContractTest(unittest.TestCase):
             "val homeCountry = NoraRouteSelector.homeCountry(displayedRoute, appState.isRunning,",
             "locationFlag = homeCountry.flag",
             "else homeCountry.name",
-            "NoraRouteSelector.ingressLabel(country)",
+            "NoraRouteSelector.ingressLabel(route)",
             "سنجش خروجی",
             "NoraVisits.request(mainViewModel, NoraRequest.Update",
             "NoraImportRouter.classify",
@@ -179,8 +179,8 @@ class NoraDesignContractTest(unittest.TestCase):
             '"کیفیت سرورهای گروه"',
             "NoraRouteSelector.searchLocations",
             "preserveOrder = true, quality = qualityFilter",
-            "routesByCountry.values.map { matches ->",
-            "matches.firstOrNull { it.guid == pinnedRouteGuid } ?: matches.first()",
+            "listOrder.arrange(matches)",
+            'key = { "location-" + it.guid }',
         ):
             self.assertIn(expected, self.ui)
         for expected in (
@@ -189,6 +189,19 @@ class NoraDesignContractTest(unittest.TestCase):
             "route.latencyMs in 151L..350L",
         ):
             self.assertIn(expected, self.selector)
+
+    def test_location_screen_never_collapses_configs_by_ingress_country(self):
+        listing = self.ui.split("val visibleLocations = remember(", 1)[1].split("val identity =", 1)[0]
+        cards = self.ui.split("items(visibleLocations,", 1)[1].split("NoraTab.Subscription ->", 1)[0]
+        self.assertNotIn("groupBy", listing)
+        self.assertIn("listOrder.arrange(matches)", listing)
+        self.assertIn('key = { "location-" + it.guid }', cards)
+        self.assertIn("NoraRouteSelector.ingressLabel(route)", cards)
+        self.assertIn("chooseRoute(route, route.countryCode, manualServer = true)", cards)
+        self.assertIn("route.guid in favoriteGuids", cards)
+        self.assertIn("recentRouteGuids", listing)
+        self.assertNotIn("alternatives", cards)
+        self.assertNotIn("countryServerPicker", self.ui)
 
     def test_ping_uses_fresh_native_results_without_blanketing_saved_latencies(self):
         for needle in (
@@ -227,17 +240,20 @@ class NoraDesignContractTest(unittest.TestCase):
         self.assertIn("call.timeout().deadlineNanoTime(subscriptionDeadline)", overlay)
 
     def test_route_picker_waits_for_selection_and_refresh(self):
-        self.assertIn("if (chooseRoute(route, route.countryCode, manualServer = true)) {\n                            countryServerPicker = null", self.ui)
+        self.assertIn("chooseRoute(route, route.countryCode, manualServer = true)", self.ui)
+        selection = self.ui.split("fun chooseRoute(", 1)[1].split("val brand =", 1)[0]
+        self.assertIn("canChooseRoute && !NoraForegroundSubscriptions.running.value", selection)
+        self.assertIn("it.guid == route.guid && it.countryCode == route.countryCode", selection)
         start = self.ui.index("val ready = withTimeoutOrNull")
         read = self.ui.index("NoraRouteSelector.load(groupId, launchableOnly = true)", start)
         self.assertIn("return@launch", self.ui[self.ui.index("if (ready == null)", start):read])
         self.assertIn("NoraForegroundSubscriptions.mutateProfiles", self.ui[start:read])
 
     def test_location_tap_pins_the_visible_guid_until_native_start(self):
-        for needle in ("chooseRoute(country, country.countryCode)", "pinnedRouteGuid = route.guid",
+        for needle in ("chooseRoute(route, route.countryCode, manualServer = true)", "pinnedRouteGuid = route.guid",
                        "NoraRouteSelector.forConnection(routes, country, pinnedGuid)",
                        "mainViewModel.updateSelectedGuid(route.guid)", "manualServer = true",
-                       "همهٔ سرورها"):
+                       "route.guid.takeIf { manualServer }"):
             self.assertIn(needle, self.ui)
 
     def test_diagnostics_and_real_status_are_in_user_reachable_surfaces(self):

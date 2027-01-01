@@ -20,10 +20,21 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import java.lang.ref.WeakReference
 
-/** An entry is consumed by the first main activity, irrespective of how long the user was away. */
+/** Visibility controls cancellation; an app session controls one-time automatic work. */
 internal class NoraVisitGate {
     private var started = 0
     private var consumed = false
+    private var mainActivities = 0
+
+    fun created(main: Boolean) { if (main) mainActivities++ }
+
+    fun destroyed(main: Boolean, finishing: Boolean, recreating: Boolean) {
+        if (!main || mainActivities == 0) return
+        mainActivities--
+        // An explicitly finished last main activity starts a new session next time.
+        // Backgrounding, transient system recreation and rotation do not.
+        if (mainActivities == 0 && finishing && !recreating) consumed = false
+    }
 
     fun start(main: Boolean): Boolean {
         started++
@@ -33,9 +44,8 @@ internal class NoraVisitGate {
     }
 
     /** Rotation keeps both the visit and the ViewModel's in-flight work. */
-    fun stop(recreating: Boolean, awaitingResult: Boolean): Boolean {
+    fun stop(recreating: Boolean): Boolean {
         if (started == 0 || --started > 0 || recreating) return false
-        if (!awaitingResult) consumed = false
         return true
     }
 }
@@ -81,9 +91,6 @@ internal object NoraVisits : Application.ActivityLifecycleCallbacks {
     @Volatile private var generation = 0L
     @Volatile private var visible = false
     var pingTransport = "unknown"
-    private var picker = WeakReference<Activity>(null)
-
-    fun launchingResult(activity: Activity) { picker = WeakReference(activity) }
 
     override fun onActivityStarted(activity: Activity) {
         visible = true
@@ -96,7 +103,7 @@ internal object NoraVisits : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityStopped(activity: Activity) {
-        if (!gate.stop(activity.isChangingConfigurations, picker.get() === activity)) return
+        if (!gate.stop(activity.isChangingConfigurations)) return
         visible = false
         cancelVisitWork()
         pingTransport = "unknown"
@@ -118,13 +125,15 @@ internal object NoraVisits : Application.ActivityLifecycleCallbacks {
         if (visible && NoraForegroundSubscriptions.running.value) cancelVisitWork()
     }
 
-    override fun onActivityResumed(activity: Activity) {
-        if (picker.get() === activity) picker.clear()
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityCreated(activity: Activity, state: Bundle?) {
+        gate.created(activity is MainActivity)
     }
-    override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
-    override fun onActivityDestroyed(activity: Activity) = Unit
+    override fun onActivityDestroyed(activity: Activity) {
+        gate.destroyed(activity is MainActivity, activity.isFinishing, activity.isChangingConfigurations)
+    }
 
     fun token(): Long = generation.also { checkToken(it) }
     fun checkToken(token: Long) {
