@@ -1,9 +1,19 @@
 package com.v2ray.ang.ui.main
 
 import android.content.pm.ApplicationInfo
+import android.graphics.Rect
+import android.os.SystemClock
+import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.v2ray.ang.ui.mobile.main.MainActivity
+import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
@@ -12,6 +22,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
 
 /** Separate test APK only. Never staged into main or release sources. */
 @RunWith(AndroidJUnit4::class)
@@ -50,5 +63,208 @@ class NoraRefreshFixtureTest {
         assertEquals(156, MmkvManager.decodeServerList(group).size)
         MmkvManager.encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, group)
         assertEquals(group, MmkvManager.decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, ""))
+    }
+
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val count = "۱۵۶"
+    private val cancel = "لغو به‌روزرسانی"
+    private val ping = "پینگ"
+    private val refresh = "به‌روزرسانی همه"
+
+    private data class VisibleNode(val label: String, val click: AccessibilityNodeInfo?, val bottom: Int)
+    private fun visibleNodes(): List<VisibleNode> {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
+        val rows = mutableListOf<VisibleNode>()
+        fun walk(node: AccessibilityNodeInfo, ancestor: AccessibilityNodeInfo?) {
+            val control = if (!node.isEnabled) null else if (node.isClickable) node else ancestor
+            if (node.packageName?.toString() == "app.noraproxy" && node.isVisibleToUser) {
+                val bounds = Rect().also { node.getBoundsInScreen(it) }
+                for (label in listOfNotNull(node.text?.toString(), node.contentDescription?.toString())) {
+                    rows += VisibleNode(label, control, bounds.bottom)
+                }
+            }
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let { walk(it, control) }
+            }
+        }
+        walk(root, null)
+        return rows
+    }
+
+    private fun await(description: String, timeoutMs: Long = 8_000, probe: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        do {
+            if (probe()) return
+            SystemClock.sleep(80)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        fail("Timed out: $description")
+    }
+
+    private fun control(rows: List<VisibleNode>, title: String): AccessibilityNodeInfo? =
+        rows.filter { it.label == title && it.click != null }.maxByOrNull { it.bottom }?.click
+
+    private fun click(node: AccessibilityNodeInfo, title: String) {
+        assertTrue("Real accessibility action failed: $title",
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun clickVisible(title: String) {
+        await("enabled $title") {
+            val node = control(visibleNodes(), title) ?: return@await false
+            click(node, title)
+            true
+        }
+    }
+
+    private fun fixtureState(port: Int, path: String): String {
+        require(path in setOf("qa-state", "qa-ping"))
+        val connection = URL("http://127.0.0.1:$port/$path")
+            .openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        connection.connectTimeout = 1_000
+        connection.readTimeout = 1_000
+        connection.instanceFollowRedirects = false
+        try {
+            assertEquals(200, connection.responseCode)
+            return connection.inputStream.bufferedReader(Charsets.US_ASCII).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun socketState(port: Int): Pair<Int, Int> {
+        val counts = fixtureState(port, "qa-state").split(",")
+        assertEquals(2, counts.size)
+        return counts[0].toInt() to counts[1].toInt()
+    }
+
+    private fun pingConnections(port: Int) = fixtureState(port, "qa-ping").toInt()
+
+    private fun currentModel(): MainViewModel {
+        var vm: MainViewModel? = null
+        instrumentation.runOnMainSync {
+            vm = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().singleOrNull()?.noraModel()
+        }
+        return checkNotNull(vm) { "MainActivity is not resumed" }
+    }
+
+    private fun modelEvidence(vm: MainViewModel): String {
+        val assets = runBlocking { withTimeoutOrNull(100) { vm.awaitNoraAssets(); true } ?: false }
+        return "assets=$assets available=${NoraVisits.available()} busy=${NoraVisits.busy.value} " +
+            "refresh=${NoraForegroundSubscriptions.running.value} profiles=${NoraForegroundSubscriptions.hasPingProfiles()} " +
+            "testing=${vm.uiState.value.isTesting} progress=${vm.noraGlobalPingProgress.value} " +
+            "completed=${vm.noraGlobalPingCompletedAtMs.value != null} timeout=${vm.noraGlobalPingTimedOut.value} " +
+            "power=${vm.noraPower.state.value.pending} permission=${vm.noraPermissionPending.value} " +
+            "switching=${vm.noraSessionClock.value.isSwitching}"
+    }
+
+    private fun hasCachedLocations(rows: List<VisibleNode>): Boolean =
+        rows.any { count in it.label } && rows.any { "کشور نامشخص" in it.label }
+
+    private fun closeLiveRequest(port: Int, attempt: Int, node: AccessibilityNodeInfo) {
+        assertEquals("Socket must be open before user taps cancel", attempt to (attempt - 1), socketState(port))
+        click(node, cancel)
+        await("real socket closure $attempt", 5_000) { socketState(port) == (attempt to attempt) }
+    }
+
+    private fun verifyCachedSubscription() {
+        await("cached group and restored pre-refresh status") {
+            val rows = visibleNodes()
+            val ready = control(rows, refresh) != null
+            val cached = rows.any { "$count کانفیگ" in it.label }
+            if (!ready || !cached) return@await false
+            val failed = listOf("دریافت اشتراک ناموفق", "پاسخ ناقص یا ناسازگار بود",
+                "کانفیگ قابل استفاده پیدا نشد", "آخرین تلاش ناموفق بود")
+            assertFalse("Subscription failed instead of cancelling",
+                rows.any { row -> failed.any { it in row.label } })
+            true
+        }
+    }
+
+    @Test fun exerciseLiveRefresh() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val port = InstrumentationRegistry.getArguments().getString("fixturePort")?.toIntOrNull()
+            ?: error("Missing fixture port")
+        require(port in 1024..65535)
+        val group = "6a4fa171-7ae4-455f-893d-a93088b92816"
+        assertEquals(156, MmkvManager.decodeServerList(group).size)
+        assertEquals("http://127.0.0.1:$port/subscription", MmkvManager.decodeSubscription(group)?.url)
+        assertEquals(0 to 0, socketState(port))
+        // No shell hierarchy dump or fixed launch sleep. Start the genuine
+        // main Activity; the application's foreground lifecycle initiates refresh.
+        val command = "am start -n app.noraproxy/com.v2ray.ang.ui.mobile.main.MainActivity " +
+            "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        val launchResult = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText() }
+        assertFalse("Unable to start main activity", "Error:" in launchResult)
+        clickVisible("لوکیشن‌ها")
+        // Track the exact labels seen in a single accessibility snapshot.
+        var evidence = ""
+        try {
+            await("156 cached routes and active cancellation during first request", 12_000) {
+                val rows = visibleNodes()
+                val action = control(rows, cancel)
+                val saved = hasCachedLocations(rows)
+                val socket = socketState(port)
+                evidence = "cached=$saved cancel=${action != null} ping=${control(rows, ping) != null} socket=$socket"
+                if (!saved || action == null || socket != (1 to 0)) return@await false
+                assertNull("Ping must be disabled while refresh is running", control(rows, ping))
+                closeLiveRequest(port, 1, action)
+                true
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("Cold refresh UI evidence: $evidence", failure)
+        }
+        await("cached locations and available ping after cancellation") {
+            val rows = visibleNodes()
+            hasCachedLocations(rows) && control(rows, ping) != null
+        }
+        assertEquals("Navigation duplicated refresh", 1 to 1, socketState(port))
+        clickVisible("اشتراک")
+        verifyCachedSubscription()
+        clickVisible(refresh)
+        await("manual refresh opened a second live socket") {
+            val action = control(visibleNodes(), cancel)
+            if (action == null || socketState(port) != (2 to 1)) return@await false
+            closeLiveRequest(port, 2, action)
+            true
+        }
+        verifyCachedSubscription()
+        clickVisible("لوکیشن‌ها")
+        await("cached locations after manual cancellation") { hasCachedLocations(visibleNodes()) }
+        assertEquals("Entry or refresh unexpectedly measured a route", 0, pingConnections(port))
+        val vm = currentModel()
+        val previousCompleted = vm.noraGlobalPingCompletedAtMs.value
+        val before = modelEvidence(vm)
+        clickVisible(ping)
+        var uiSeen = false
+        var modelSeen = false
+        val startedAt = SystemClock.elapsedRealtime()
+        try {
+            await("manual ping starts real TCP measurement and shows progress", 24_000) {
+                val rows = visibleNodes()
+                uiSeen = uiSeen || rows.any { row ->
+                    listOf("در حال سنجش؛ نمایش آخرین نتیجه", "آخرین سنجش:", "پیشرفت سنجش:",
+                        "توقف").any { it in row.label }
+                }
+                modelSeen = modelSeen || vm.noraGlobalPingProgress.value != null ||
+                    vm.noraGlobalPingCompletedAtMs.value != previousCompleted
+                assertEquals("Manual ping caused another subscription request", 2 to 2, socketState(port))
+                pingConnections(port) > 0 && uiSeen && modelSeen
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("Manual ping evidence: before=[$before] after=[${modelEvidence(vm)}] " +
+                "ui=$uiSeen model=$modelSeen tcp=${pingConnections(port)} elapsed=${SystemClock.elapsedRealtime() - startedAt}", failure)
+        }
+        val deadline = SystemClock.elapsedRealtime() + 3_000
+        do {
+            assertEquals("Manual ping caused another subscription request", 2 to 2, socketState(port))
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        assertEquals(156, MmkvManager.decodeServerList(group).size)
     }
 }

@@ -22,6 +22,35 @@ class SlowSubscriptionTest(unittest.TestCase):
                 self.assertTrue(fixture.wait_for_aborts(attempt, timeout=2))
             self.assertEqual(fixture.counts, (2, 2))
 
+    def test_state_endpoint_observes_live_and_closed_sockets_without_counting_probes(self):
+        from urllib.request import urlopen
+        with SlowSubscription(interval=0.02) as fixture:
+            state = f"http://127.0.0.1:{fixture.address[1]}/qa-state"
+            with urlopen(state, timeout=2) as response:
+                self.assertEqual(response.read(), b"0,0")
+            with socket.create_connection(fixture.address, timeout=2) as client:
+                client.sendall(b"GET /subscription HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                self.assertTrue(fixture.wait_for_requests(1, timeout=2))
+                with urlopen(state, timeout=2) as response:
+                    self.assertEqual(response.read(), b"1,0")
+                client.shutdown(socket.SHUT_RDWR)
+            self.assertTrue(fixture.wait_for_aborts(1, timeout=2))
+            with urlopen(state, timeout=2) as response:
+                self.assertEqual(response.read(), b"1,1")
+
+    def test_ping_peer_counts_real_tcp_connection_separately(self):
+        from urllib.request import urlopen
+        with SlowSubscription(interval=0.02) as fixture:
+            self.assertEqual(fixture.ping_address[0], "127.0.0.1")
+            state = f"http://127.0.0.1:{fixture.address[1]}/qa-ping"
+            with urlopen(state, timeout=2) as response:
+                self.assertEqual(response.read(), b"0")
+            with socket.create_connection(fixture.ping_address, timeout=2):
+                self.assertTrue(fixture.wait_for_ping(timeout=2))
+            with urlopen(state, timeout=2) as response:
+                self.assertGreaterEqual(int(response.read()), 1)
+            self.assertEqual(fixture.counts, (0, 0))
+
     def test_unrelated_path_is_rejected_without_counting_a_refresh(self):
         with SlowSubscription(interval=0.02) as fixture:
             with socket.create_connection(fixture.address, timeout=2) as client:
