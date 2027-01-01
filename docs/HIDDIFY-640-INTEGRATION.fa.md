@@ -28,3 +28,9 @@
 7. **انتشار:** بتای اندروید مستقل پس از تست CI و ارتقای واقعی Full/Lite؛ هیچ نسخهٔ پایدار بدون تأیید رگرسیون و rollback. هزینهٔ جدید یا سرویس پولی لازم نیست.
 
 این سند و script نقطهٔ آغاز فنی هستند، نه ادعای parity کامل.
+
+## مسیر آزمون واقعی محلی و قرارداد Android
+
+آزمون جداگانهٔ `scripts/hiddify_640_loopback.py` از همان باینری رسمی SHA-256 ثبت‌شده، برای VLESS/Trojan/Hysteria2/TUIC/AnyTLS پنج جفت سرویس/کلاینت فقط روی 127.0.0.1 می‌سازد. TLS گواهی موقت و مورد اعتماد همان کلاینت دارد، هیچ مسیر پشتیبان مستقیم در کلاینت و هیچ TUN، سرویس VPN یا دسترسی بیرونی وجود ندارد. پاسخ دقیق origin و رد گذرواژه/شناسه اشتباه باید در runner واقعی اثبات شوند. هر ۱۵ پیکربندی با `scheck` باینری پین‌شده پذیرفته شد؛ اجرای محلی سرویس به دلیل منع netlink در محیط توسعه ناموفق بود، نه اثبات خطای پروتکل. آزمون GitHub خواندنی جداگانه برای اجرای بدون sudo آماده است. این هنوز اتصال Android یا Windows نیست.
+
+بررسی سورس دقیق `platform/ffi/platform.go` و `platform/ffi/core.go` (commit 6eb98df): رابط بومی `SetupWithPlatform` سپس `Start(configPath, configContent)`، `CancelStart`، `Stop` و `Close(mode)` دارد. `OpenTun` و `AutoDetectInterfaceControl(fd)` باید در Android به همان مالک VpnService با حفاظت سوکت و مالکیت روشن fd متصل شوند؛ تنظیم DNS و همه مسیرهای IPv4/IPv6، استثناها، MTU و بسته‌های مجاز/ممنوع از TunOptions نگاشت می‌شوند. اعلان شبکه تنها از طریق InterfaceUpdateListener و lifecycle همان سرویس. مطابق قرارداد سورس، ConnectionListener **نباید** داخل callback عملیات هسته را فراخوانی کند (Stop منتظر callback می‌ماند)؛ callback باید رویداد غیرمسدودکننده به state machine منتقل کند. Shell/Bridge/AutoRedirect اختیاری در Android فعال نمی‌شوند؛ خطاها fail-closed، هیچ مجوز یا قابلیت جدیدی بدون نیاز واقعی افزوده نمی‌شود. موتور فعلی Xray و انتخاب دقیق پروفایل باقی می‌ماند، تا آزمون Android این هسته در محصول فعال نخواهد شد.
