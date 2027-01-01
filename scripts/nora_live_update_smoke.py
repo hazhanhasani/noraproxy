@@ -500,10 +500,39 @@ def release_notice_diagnostics(root, version):
     ) if present) or "none"
 
 
+class PostInstallOpen:
+    """An OS install may return to Launcher after am start. Retry only before
+    any actual app UI was visible, never after observing a missing notice."""
+    launchers = {"com.google.android.apps.nexuslauncher", "com.android.launcher3"}
+
+    def __init__(self):
+        self.visible = False
+        self.retried = False
+
+    def retry(self, root):
+        packages = {n.get("package") for n in root.iter("node") if n.get("package")}
+        if APP in packages:
+            self.visible = True
+        if self.visible or self.retried or not packages.intersection(self.launchers):
+            return False
+        # A foreign foreground page/installer must not be dismissed. System
+        # status/navigation bars may coexist with the genuine launcher.
+        if packages - self.launchers - {"com.android.systemui"}:
+            return False
+        self.retried = True
+        return True
+
+
 def await_current_release_notice():
     observed = set()
+    opened = PostInstallOpen()
     def inspect(root):
         observed.add(startup_landmarks(root) + ":" + release_notice_diagnostics(root, NEW))
+        if opened.retry(root):
+            assert identity()[0] == NEW, "installed_version_changed"
+            print("Android returned to launcher before any app UI opened; launching the newly installed app once.", flush=True)
+            launch()
+            return None
         control = current_release_notice(root, NEW)
         if control is not None:
             return control

@@ -215,6 +215,20 @@ class CurrentPublicProofTest(unittest.TestCase):
         tree.find(".//node[@text='دریافت بتا خاموش است؛ فقط نسخهٔ پایدار.']").set("bounds", "[10,500][140,550]")
         self.assertIsNone(smoke.beta_checked_state(tree))
 
+    def test_post_install_open_retry_only_on_observed_launcher_before_any_app_ui(self):
+        launcher = self.tree('<node package="com.google.android.apps.nexuslauncher"/>')
+        installer = self.tree('<node package="com.google.android.packageinstaller"/>')
+        app = self.tree('<node package="app.noraproxy" text="افزودن اشتراک"/>')
+        tracker = smoke.PostInstallOpen()
+        self.assertFalse(tracker.retry(installer))
+        self.assertTrue(tracker.retry(launcher))
+        self.assertFalse(tracker.retry(launcher))
+        tracker = smoke.PostInstallOpen()
+        self.assertFalse(tracker.retry(app))
+        self.assertFalse(tracker.retry(launcher))
+        tracker = smoke.PostInstallOpen()
+        self.assertFalse(tracker.retry(self.tree('<node package="com.android.settings"/><node package="com.android.launcher3"/>')))
+
     def test_conflicting_switches_are_not_proof(self):
         tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
           content-desc="دریافت نسخههای آزمایشی (بتا)"><node package="app.noraproxy" class="android.widget.Switch"
