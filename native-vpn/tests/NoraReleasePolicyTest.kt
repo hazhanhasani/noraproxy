@@ -26,11 +26,29 @@ class NoraReleasePolicyTest {
         assertTrue(NoraReleasePolicy.shouldShow("0.2.9", "0.2.10", 100, 120))
     }
 
-    @Test fun skippedVersionsAreReadNewestFirst() {
+    @Test fun skippedVersionsShowOnlyTheInstalledRelease() {
         val all = listOf("0.2.10", "0.2.9", "0.2.11", "0.2.12", "future")
-        assertEquals(listOf("0.2.11", "0.2.10"), NoraReleasePolicy.changes(all, "0.2.9", "0.2.11"))
+        assertEquals(listOf("0.2.11"), NoraReleasePolicy.changes(all, "0.2.9", "0.2.11"))
         assertEquals(listOf("0.2.11"), NoraReleasePolicy.changes(all, null, "0.2.11-dev"))
         assertEquals(emptyList<String>(), NoraReleasePolicy.changes(all, "0.2.11", "0.2.11"))
+        assertEquals(emptyList<String>(), NoraReleasePolicy.changes(all, "0.2.11-dev", "0.2.11-dev"))
+        assertEquals(listOf("0.2.11"), NoraReleasePolicy.changes(all, "0.2.11-dev", "0.2.11"))
+        assertEquals(emptyList<String>(), NoraReleasePolicy.changes(all, "0.2.12", "0.2.11"))
+        // Missing exact notes must never fall back to another release.
+        assertEquals(emptyList<String>(), NoraReleasePolicy.changes(all, "0.2.9", "0.2.15"))
+        val beta = listOf("0.4.0", "0.4.1-beta.1", "0.4.1-beta.2", "0.4.1-beta.3", "0.4.1")
+        assertEquals(listOf("0.4.1-beta.3"), NoraReleasePolicy.changes(beta, "0.4.0", "0.4.1-beta.3"))
+        assertEquals(listOf("0.4.1"), NoraReleasePolicy.changes(beta, "0.4.1-beta.1", "0.4.1"))
+        assertEquals(listOf("0.4.1-beta.3"), NoraReleasePolicy.changes(beta, "0.4.0", "0.4.1-beta.3-dev"))
+    }
+
+    @Test fun explicitHistoryStillContainsOlderReleasesWithoutFutureVersions() {
+        val all = listOf("0.4.0", "0.4.1-beta.1", "0.4.1-beta.2", "0.4.1", "0.4.2", "unknown", "0.4.0")
+        assertEquals(listOf("0.4.1-beta.2", "0.4.1-beta.1", "0.4.0"),
+            NoraReleasePolicy.history(all, "0.4.1-beta.2-dev"))
+        assertEquals(listOf("0.4.1", "0.4.1-beta.2", "0.4.1-beta.1", "0.4.0"),
+            NoraReleasePolicy.history(all, "0.4.1"))
+        assertTrue(NoraReleasePolicy.history(all, "invalid").isEmpty())
     }
 
     @Test fun findVersionOrFeatureFromEitherKeyboard() {
