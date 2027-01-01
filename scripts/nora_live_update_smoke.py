@@ -297,13 +297,39 @@ def beta_checked_state(root):
     # New production updater renders the actual selected channel in this
     # row. It is valid user-visible evidence even when Compose merges Switch
     # semantics. Never accept a summary elsewhere or a conflict with a Switch.
-    for n in row.iter("node"):
+    def bounds(n):
+        rect = tuple(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+        return rect if len(rect) == 4 and rect[2] > rect[0] and rect[3] > rect[1] else None
+
+    # In the actual Compose row the title and status are adjacent Text
+    # children. A split accessibility tree can expose them as siblings.
+    # Restrict that evidence to the same immediate, compact clickable row.
+    scope = row
+    parent = parents.get(row)
+    title_rect = bounds(row)
+    parent_rect = bounds(parent) if parent is not None else None
+    if (parent is not None and parent.get("package") == APP
+            and parent.get("enabled") == "true" and parent.get("clickable") == "true"
+            and title_rect and parent_rect and parent_rect[3] - parent_rect[1] <= 4 * (title_rect[3] - title_rect[1])
+            and parent_rect[0] <= title_rect[0] <= title_rect[2] <= parent_rect[2]
+            and parent_rect[1] <= title_rect[1] <= title_rect[3] <= parent_rect[3]):
+        scope = parent
+
+    def normalized(label):
+        return " ".join(label.replace("\u200c", "").split())
+
+    for n in scope.iter("node"):
         if n.get("package") != APP:
             continue
+        if scope is not row and n is not row and n is not scope:
+            rect = bounds(n)
+            if not rect or not (parent_rect[0] <= rect[0] <= rect[2] <= parent_rect[2]
+                                and parent_rect[1] <= rect[1] <= rect[3] <= parent_rect[3]):
+                continue
         for label in (n.get("text", ""), n.get("content-desc", "")):
-            if "دریافت بتا روشن است؛ نصب با تأیید شما." in label:
+            if normalized("دریافت بتا روشن است؛ نصب با تأیید شما.") in normalized(label):
                 observed.add("true")
-            if "دریافت بتا خاموش است؛ فقط نسخهٔ پایدار." in label:
+            if normalized("دریافت بتا خاموش است؛ فقط نسخهٔ پایدار.") in normalized(label):
                 observed.add("false")
     return next(iter(observed)) == "true" if len(observed) == 1 else None
 
@@ -311,14 +337,27 @@ def beta_checked_state(root):
 def switch_diagnostics(root):
     # No raw UI text; only fixed accessibility attribute categories.
     row = beta_switch_ui(root)
+    parents = {child: parent for parent in root.iter() for child in parent}
     summaries = []
     for n in root.iter("node"):
-        if n.get("package") != APP or (n is not row and n.get("class") != "android.widget.Switch" and n.get("checkable") != "true"):
+        if n.get("package") != APP:
             continue
-        def flag(key):
-            return n.get(key) if n.get(key) in ("true", "false") else "missing"
-        summaries.append(("title" if n is row else "switch", flag("checkable"), flag("checked"), flag("enabled")))
-    return str(summaries[:12])
+        labels = " ".join(n.get(key, "") for key in ("text", "content-desc"))
+        marker = "title" if n is row else (
+            "summary_on" if "دریافت بتا روشن است" in labels else
+            "summary_off" if "دریافت بتا خاموش است" in labels else
+            "switch" if n.get("class") == "android.widget.Switch" or n.get("checkable") == "true" else None)
+        if marker is None:
+            continue
+        def flag(node, key):
+            return node.get(key) if node is not None and node.get(key) in ("true", "false") else "missing"
+        def rect(node):
+            raw = node.get("bounds", "") if node is not None else ""
+            return raw if re.fullmatch(r"\[\d+,\d+\]\[\d+,\d+\]", raw) else "missing"
+        p = parents.get(n)
+        summaries.append((marker, flag(n,"checkable"), flag(n,"checked"), flag(n,"enabled"), rect(n),
+                          flag(p,"clickable"), rect(p), p is parents.get(row)))
+    return str(summaries[:16])
 
 
 def contains_exact_version(label, version):
@@ -573,8 +612,12 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
     find("نسخه و به‌روزرسانی")
     print("Updater page opened; checking visible opt-in and exact release.", flush=True)
     opt = until("opt_in_switch", beta_switch_ui)
-    if (checked := beta_checked_state(screen_tree())) is not None or require_explicit_baseline_state:
-        assert checked is False, "beta_on_by_default_or_not_observable"
+    root = screen_tree()
+    checked = beta_checked_state(root)
+    if checked is not False and (checked is not None or require_explicit_baseline_state):
+        capture("ota-switch-evidence")
+        print("Initial switch accessibility landmarks:", switch_diagnostics(root), "state:", checked, flush=True)
+        raise AssertionError("beta_on_by_default_or_not_observable")
     assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
     # Prove a completed network check, not an idle/default UI or an HTTP error.
     # Entry may already have launched the check; never tap a disabled control.
@@ -584,8 +627,12 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
     await_stable_feed()
     print("Stable feed completed successfully without offering the published Beta.", flush=True)
     opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
-    if (checked := beta_checked_state(screen_tree())) is not None or require_explicit_baseline_state:
-        assert checked is False, "beta_on_by_default_or_not_observable"
+    root = screen_tree()
+    checked = beta_checked_state(root)
+    if checked is not False and (checked is not None or require_explicit_baseline_state):
+        capture("ota-switch-evidence")
+        print("Initial switch accessibility landmarks:", switch_diagnostics(root), "state:", checked, flush=True)
+        raise AssertionError("beta_on_by_default_or_not_observable")
     capture("ota-opt-out")
     tap(opt)
     # Signed release preferences are intentionally not readable via run-as.

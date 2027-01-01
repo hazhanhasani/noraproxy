@@ -206,6 +206,15 @@ class CurrentPublicProofTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             smoke.current_release_notice(self.tree(title+'<node package="app.noraproxy" text="نسخهٔ ۰٫۴٫۱-beta٫۳۰"/>'+confirm), "0.4.1-beta.3")
 
+    def test_sibling_summary_within_same_immediate_toggle_row_is_evidence(self):
+        tree = self.tree('''<node package="app.noraproxy" enabled="true" clickable="true" bounds="[10,40][210,130]">
+          <node package="app.noraproxy" enabled="true" text="دریافت نسخههای آزمایشی (بتا)" bounds="[10,40][140,75]"/>
+          <node package="app.noraproxy" enabled="true" text="دریافت بتا خاموش است؛ فقط نسخهٔ پایدار." bounds="[10,80][140,125]"/>
+          </node>''')
+        self.assertIs(smoke.beta_checked_state(tree), False)
+        tree.find(".//node[@text='دریافت بتا خاموش است؛ فقط نسخهٔ پایدار.']").set("bounds", "[10,500][140,550]")
+        self.assertIsNone(smoke.beta_checked_state(tree))
+
     def test_conflicting_switches_are_not_proof(self):
         tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
           content-desc="دریافت نسخههای آزمایشی (بتا)"><node package="app.noraproxy" class="android.widget.Switch"
