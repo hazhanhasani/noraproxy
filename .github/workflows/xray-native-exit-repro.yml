@@ -1,0 +1,104 @@
+name: Xray active exit four-ABI reproducibility (QA only)
+on:
+  push:
+    branches: [test/android-xray-active-exit-aar]
+    paths:
+      - '.github/workflows/xray-native-exit-repro.yml'
+      - 'qa/xray-exit/native/**'
+permissions:
+  contents: read
+concurrency:
+  group: xray-exit-repro-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rebuild:
+    if: github.repository == 'hazhanhasani/noraproxy'
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [a, b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+      MOBILE_VERSION: v0.0.0-20261117202452-47699113848a
+      UPSTREAM: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+          path: xray-upstream
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
+      - name: Rebuild exact tested source and verify four native architectures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s qa/xray-exit/native -p test_abi_manifest.py -v
+          test "$(git -C xray-upstream rev-parse HEAD)" = "$UPSTREAM"
+          (cd xray-upstream && echo '847ea212809db83359836b8011f9078bae275fbaa1e42f6b4bc1a7c3d8e35887  go.mod' | sha256sum --check && echo 'bf487366a5abeca5255cf7bf9370a7f4017604d698f013c55579aef47d163eca  go.sum' | sha256sum --check)
+          cp qa/xray-exit/native/nora_exit{,_test}.go xray-upstream/
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1])),end="")' qa/xray-exit/native/controller-v26.12.11.patch.json > "$RUNNER_TEMP/controller.patch"
+          git -C xray-upstream apply --check "$RUNNER_TEMP/controller.patch"
+          git -C xray-upstream apply "$RUNNER_TEMP/controller.patch"
+          ORIGINAL="$RUNNER_TEMP/official-xray/libv2ray.aar"
+          mkdir -p "$(dirname "$ORIGINAL")" "$RUNNER_TEMP/nora-repro"
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.11/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.11 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
+          python3 qa/xray-exit/native/stage_assets.py "$ORIGINAL" xray-upstream
+          sdkmanager --install 'ndk;29.0.14206865'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go install "golang.org/x/mobile/cmd/gomobile@$MOBILE_VERSION"
+          go install "golang.org/x/mobile/cmd/gobind@$MOBILE_VERSION"
+          mkdir -p "$(go env GOPATH)/pkg/gomobile"
+          (cd xray-upstream && go mod download && go mod verify && go test -mod=readonly -run '^TestNoraExit' -count=1 -v . && gomobile bind -v -target=android/arm,android/arm64,android/386,android/amd64 -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o "$RUNNER_TEMP/nora-repro/libv2ray.aar" . && git diff --exit-code -- go.mod go.sum)
+          AAR="$RUNNER_TEMP/nora-repro/libv2ray.aar"
+          python3 qa/xray-exit/native/stage_assets.py "$ORIGINAL" xray-upstream --rebuilt "$AAR"
+          unzip -p "$AAR" classes.jar > "$RUNNER_TEMP/nora-classes.jar"
+          javap -classpath "$RUNNER_TEMP/nora-classes.jar" libv2ray.CoreController | grep -F 'fetchNoraExitOnce(long, java.lang.String)'
+          javap -classpath "$RUNNER_TEMP/nora-classes.jar" libv2ray.CoreController | grep -F 'noraExitGeneration()'
+          python3 qa/xray-exit/native/abi_manifest.py manifest "$AAR" "$ORIGINAL" "$RUNNER_TEMP/controller.patch" qa/xray-exit/native/nora_exit.go "$RUNNER_TEMP/nora-repro/manifest.json" "$UPSTREAM" "Go 1.27.5; mobile $MOBILE_VERSION; NDK 29.0.14206865; Android API 24"
+          cat "$RUNNER_TEMP/nora-repro/manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xray-exit-repro-${{ matrix.lane }}
+          path: ${{ runner.temp }}/nora-repro/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.lane == 'a'
+        with:
+          name: xray-exit-unsigned-four-abi-candidate
+          path: ${{ runner.temp }}/nora-repro/libv2ray.aar
+          if-no-files-found: error
+          retention-days: 3
+  compare:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xray-exit-repro-*
+          path: proof
+      - run: python3 qa/xray-exit/native/abi_manifest.py compare proof/xray-exit-repro-a/manifest.json proof/xray-exit-repro-b/manifest.json
