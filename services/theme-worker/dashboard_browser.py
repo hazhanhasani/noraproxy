@@ -29,8 +29,49 @@ with sync_playwright() as pw:
             page.wait_for_timeout(100)
         assert images_ready, page.evaluate("() => Array.from(document.querySelectorAll('img')).filter(img=>!img.complete || !img.naturalWidth).map(img=>img.getAttribute('src'))")
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert page.evaluate("() => Array.from(document.querySelectorAll('.scene-card img')).every(i=>Math.abs(i.clientWidth/i.clientHeight-16/9)<0.06)")
         page.locator('#sim-clock').fill('2027-01-01T12:00')
         assert page.locator('#preview-image').get_attribute('src') == '/admin/scene-preview/winter'
+        # Real canvas rendering and retained deployed controls, not a static placeholder.
+        canvas = page.locator('#phone')
+        first = canvas.evaluate("canvas=>canvas.toDataURL()")
+        assert len(first) > 5000
+        page.locator('#sim-mode').select_option('light')
+        assert canvas.evaluate("canvas=>canvas.toDataURL()") != first
+        mode = canvas.evaluate("canvas=>canvas.toDataURL()")
+        page.locator('#sim-weather').select_option('snow')
+        assert canvas.evaluate("canvas=>canvas.toDataURL()") != mode
+        page.locator('#sim-place').select_option('sanandaj')
+        assert page.locator('#sim-country').input_value() == 'IR'
+        assert page.locator('#sim-city').input_value() == 'sanandaj'
+        assert page.locator('#chosen').inner_text().strip()
+        month = page.locator('#monthLabel').inner_text()
+        page.locator('#next').click()
+        assert page.locator('#monthLabel').inner_text() != month
+        page.locator('#prev').click()
+        assert page.locator('#monthLabel').inner_text() == month
+        assert page.locator('#month button').count() >= 28
+        # Round-trip existing override fields, including absence (no default inflation).
+        page.locator('#draft .entry').filter(has_text='custom-sample').get_by_role('button',name='ویرایش').click()
+        assert page.locator('input[name=lightEnabled]').is_checked()
+        assert page.locator('input[name=darkEnabled]').is_checked()
+        assert page.locator('input[name=intensityEnabled]').is_checked()
+        assert page.locator('input[name=light]').input_value().lower() == '#abcdef'
+        assert page.locator('input[name=dark]').input_value().lower() == '#112233'
+        assert page.locator('input[name=intensity]').input_value() == '73'
+        assert page.locator('select[name=effect]').input_value() == 'petals'
+        assert page.locator('select[name=weather]').input_value() == 'hide'
+        page.locator('#draft .entry').filter(has_text='winter-sample').get_by_role('button',name='ویرایش').click()
+        assert not page.locator('input[name=lightEnabled]').is_checked()
+        assert page.locator('input[name=light]').is_disabled()
+        assert page.locator('input[name=intensity]').is_disabled()
+        assert page.locator('select[name=effect]').input_value() == ''
+        assert page.locator('select[name=weather]').input_value() == ''
+        page.locator('input[name=lightEnabled]').check()
+        assert page.locator('input[name=light]').is_enabled()
+        page.locator('#editor').get_by_role('button',name='قاعدهٔ جدید').click()
+        assert page.locator('input[name=light]').is_disabled()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         card = page.locator('[data-scene=nowruz]')
         card.focus()
         page.keyboard.press('Enter')
@@ -47,6 +88,6 @@ with sync_playwright() as pw:
             page.screenshot(path=str(OUT / f'asset-studio-{width}.png'), full_page=True)
         assert not errors, errors
         assert not writes, writes
-        print(width, 'RTL, all 17 decoded images, keyboard selection, simulator and asset empty state verified')
+        print(width, 'RTL, 17 images, two real canvases, mode/weather/place/calendar and editor round-trip verified; no POST')
         page.close()
     browser.close()

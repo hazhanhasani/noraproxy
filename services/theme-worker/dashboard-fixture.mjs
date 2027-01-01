@@ -5,7 +5,8 @@ const env={ADMIN_AUD:'fixture',OWNER_EMAIL:'owner@example.invalid'};
 const ctx={access:{aud:'fixture',getIdentity:async()=>({email:env.OWNER_EMAIL})}};
 const scenes='nora yalda nowruz new-year spring summer autumn winter sanandaj rasht tehran isfahan shiraz tabriz caspian gulf desert'.split(' ');
 const rule={id:'winter-sample',sceneId:'winter',priority:80,startsAt:'2026-12-01T00:00:00Z',endsAt:'2027-03-01T00:00:00Z'};
-const state={version:2,revision:1,pendingAt:null,scenes,activeRules:[rule],draft:[rule],history:[{revision:1,reason:'publish'}]};
+const custom={id:'custom-sample',sceneId:'nowruz',priority:90,startsAt:'2027-03-20T00:00:00Z',endsAt:'2027-03-24T00:00:00Z',country:'IR',light:'ABCDEF',dark:'112233',effect:'petals',intensity:73,weather:'hide'};
+const state={version:2,revision:1,pendingAt:null,scenes,activeRules:[rule],draft:[rule,custom],history:[{revision:1,reason:'publish'}]};
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1:8217');
