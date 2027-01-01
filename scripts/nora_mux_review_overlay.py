@@ -37,6 +37,23 @@ def apply_mux_review_overlay(app: Path, replace):
         // Never silently fall back to a different transport policy.
         if (profileItem.noraMuxReason() != null) return null
 """)
+    # Upstream handleNormalResolvedOutbound skips null conversions and can
+    # return status=true with only the template direct/block outbounds.
+    # A proxy chain likewise mapNotNulls rejected hops. Reject the entire
+    # analyzed route before any template, DNS or fallback is constructed.
+    builder = base / "core/CoreConfigContextBuilder.kt"
+    replace(builder, "        val config = MmkvManager.decodeServerConfig(guid) ?: return null\n",
+            """        val config = MmkvManager.decodeServerConfig(guid) ?: return null
+        require(config.noraMuxReason() == null) { "Nora Mux review required" }
+""")
+    manager = base / "core/CoreConfigManager.kt"
+    replace(manager, "    private fun buildUnifiedConfig(configContext: CoreConfigContext): V2rayConfig {\n",
+            """    private fun buildUnifiedConfig(configContext: CoreConfigContext): V2rayConfig {
+        require(configContext.resolvedOutbounds.none { resolved ->
+            resolved.entry.profile.noraMuxReason() != null ||
+                resolved.resolvedEntries.any { it.profile.noraMuxReason() != null }
+        }) { "Nora Mux review required for a route dependency" }
+""")
     apply_mux_review_editor_state(base, replace)
     worker = base / "service/RealPingWorkerService.kt"
     replace(worker, "                    val endpoint = survey.measure(profile)\n",

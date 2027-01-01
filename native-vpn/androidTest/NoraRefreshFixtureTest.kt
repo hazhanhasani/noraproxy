@@ -142,6 +142,28 @@ class NoraRefreshFixtureTest {
             assertEquals(0, NoraRouteCounts.from(listOf(actual)).total)
             assertFalse(CoreConfigManager.getV2rayConfig(app, guid).status)
             assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, guid).status)
+            // A reviewed dependency must fail the entire selected route. A
+            // skipped conversion would otherwise shorten the chain silently.
+            val group = UUID.randomUUID().toString()
+            val subscription = SubscriptionItem(remarks = "Review chain fixture", enabled = true)
+            MmkvManager.encodeSubscription(group, subscription)
+            try {
+                assertEquals(1, AngConfigManager.importBatchConfig(
+                    "vless://$uuid@127.0.0.1:43022?encryption=none&type=tcp#Allowed-Mux",
+                    group, true).first)
+                val permitted = MmkvManager.decodeServerList(group).single()
+                assertTrue(CoreConfigManager.getV2rayConfig(app, permitted).status)
+                assertTrue(CoreConfigManager.getV2rayConfig4Speedtest(app, permitted).status)
+                subscription.prevProfile = profile.remarks
+                MmkvManager.encodeSubscription(group, subscription)
+                assertFalse(CoreConfigManager.getV2rayConfig(app, permitted).status)
+                assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, permitted).status)
+                subscription.prevProfile = null
+                MmkvManager.encodeSubscription(group, subscription)
+                assertTrue(CoreConfigManager.getV2rayConfig(app, permitted).status)
+            } finally {
+                MmkvManager.removeSubscription(group)
+            }
             instrumentation.runOnMainSync {
                 val phone = ServerUiState.fromProfileItem(profile)
                 phone.remarks = "Ordinary mobile edit"

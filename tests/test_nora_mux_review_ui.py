@@ -16,6 +16,13 @@ class ReviewRoutes(unittest.TestCase):
         self.assertIn("if (profile.noraMuxReason() != null) return@launch", overlay)
         self.assertIn("if (profileItem.noraMuxReason() != null) return null", overlay)
 
+    def test_core_rejects_review_before_partial_chain_or_direct_fallback(self):
+        overlay = (ROOT / "scripts/nora_mux_review_overlay.py").read_text()
+        self.assertIn('require(config.noraMuxReason() == null)', overlay)
+        self.assertIn('require(configContext.resolvedOutbounds.none', overlay)
+        self.assertIn('resolved.entry.profile.noraMuxReason() != null', overlay)
+        self.assertIn('resolved.resolvedEntries.any { it.profile.noraMuxReason() != null }', overlay)
+
     def test_mobile_and_tv_acknowledgment_reaches_validated_save_only(self):
         overlay = (ROOT / "scripts/nora_mux_review_overlay.py").read_text()
         self.assertIn("noraMuxResolution(state.noraMuxAcknowledged)", overlay)

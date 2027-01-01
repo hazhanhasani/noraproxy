@@ -135,16 +135,27 @@ class Upstream247Test(unittest.TestCase):
         checkout = Path(os.environ['NORA_PREPARED_UPSTREAM'])
         base = checkout / 'V2rayNG/app/src/main/java/com/v2ray/ang'
         self.assertEqual(subprocess.check_output(['git', '-C', checkout, 'rev-parse', 'HEAD'], text=True).strip(), PIN)
-        for path in ('core/CoreConfigManager.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
+        for path in ('core/CoreConfigManager.kt', 'core/CoreConfigContextBuilder.kt', 'core/CoreServiceManager.kt', 'dto/entities/RulesetItem.kt'):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
             if path == 'core/CoreConfigManager.kt':
                 # Preserve exact upstream routing/UID behavior apart from the two
-                # explicit fail-closed migration checks at the runtime entrypoints.
+                # explicit fail-closed migration checks and Mux review route dependency guard.
                 for name in ('getV2rayConfig', 'getV2rayConfig4Speedtest'):
                     anchor = f"    fun {name}(context: Context, guid: String): ConfigResult {{\n        try {{\n".encode()
                     self.assertEqual(original.count(anchor), 1)
                     original = original.replace(anchor, anchor + b'            if (!MmkvManager.ensureNoraMuxMigration()) return ConfigResult(\n                status = false, guid = guid, errorMessage = "Nora legacy Mux migration is pending")\n', 1)
+                anchor = b'    private fun buildUnifiedConfig(configContext: CoreConfigContext): V2rayConfig {\n'
+                self.assertEqual(original.count(anchor), 1)
+                original = original.replace(anchor, anchor + b"""        require(configContext.resolvedOutbounds.none { resolved ->
+            resolved.entry.profile.noraMuxReason() != null ||
+                resolved.resolvedEntries.any { it.profile.noraMuxReason() != null }
+        }) { "Nora Mux review required for a route dependency" }
+""", 1)
+            if path == 'core/CoreConfigContextBuilder.kt':
+                anchor = b'        val config = MmkvManager.decodeServerConfig(guid) ?: return null\n'
+                self.assertEqual(original.count(anchor), 1)
+                original = original.replace(anchor, anchor + b'        require(config.noraMuxReason() == null) { "Nora Mux review required" }\n', 1)
             if path == 'core/CoreServiceManager.kt':
                 # Only allow cancellation of the matching foreground probe in the daemon.
                 # Compare the rest of the service byte-for-byte, including VPN start/stop.
