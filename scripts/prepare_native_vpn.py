@@ -352,6 +352,8 @@ def prepare():
     prepare_nora_theme_geography(SRC)
 
     copies = (
+        ("native-vpn/NoraCommunityInvite.kt", "java/com/v2ray/ang/ui/main/NoraCommunityInvite.kt"),
+        ("native-vpn/assets/nora_community_aurora.webp", "res/drawable-nodpi/nora_community_aurora.webp"),
         ("native-vpn/res/nora_report.xml", "res/drawable/nora_report.xml"),
         ("native-vpn/res/nora_widget.xml", "res/drawable/nora_widget.xml"),
         ("native-vpn/NoraTvUpdateActivity.kt", "java/com/v2ray/ang/ui/tv/updates/TvCheckUpdateActivity.kt"),

@@ -211,6 +211,7 @@ fun MainScreen(
     DisposableEffect(updater) { onDispose { updater.dispose() } }
     LaunchedEffect(updater) { updater.check() }
     var browseChanges by rememberSaveable { mutableStateOf(false) }
+    var communityInviteVisible by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(NoraTab.Home) }
     var settingsPage by rememberSaveable { mutableStateOf(NoraSettingsPage.Index) }
     val locationList = rememberLazyListState()
@@ -1101,11 +1102,14 @@ fun MainScreen(
                 return@CompositionLocalProvider
             }
             NoraChanges(
-                canDisplay = appVisible && !showReportConsent && !adShowing && !showDiagnostics &&
+                canDisplay = appVisible && !communityInviteVisible && !showReportConsent && !adShowing && !showDiagnostics &&
                     !powerPending && !permissionPending && !subscriptionImportVisible && !editorVisible &&
                     configDetails == null && deletingGroup == null && countryServerPicker == null,
                 manual = browseChanges, onClose = { browseChanges = false }
             )
+            if (communityInviteVisible) {
+                NoraCommunityInvite(onDismiss = { communityInviteVisible = false })
+            }
             if (showReportConsent && reportDestination != null && !adShowing && !showDiagnostics &&
                 !powerPending && !permissionPending) {
                 AlertDialog(
@@ -1702,6 +1706,13 @@ fun MainScreen(
                                 item(key = "settings-appearance") {
                                     NoraSettingsPanel {
                                         Box(Modifier.padding(12.dp)) { NoraAppearance() }
+                                    }
+                                }
+                                item(key = "settings-community") {
+                                    NoraSettingsPanel {
+                                        NoraActionRow(R.drawable.ic_telegram_24dp, "کانال رسمی نورا",
+                                            "اخبار، آموزش‌ها و نسخه‌های جدید",
+                                            { communityInviteVisible = true }, cyan)
                                     }
                                 }
                                 item(key = "settings-network") { NoraNetworkShortcuts(onNavigate) }
