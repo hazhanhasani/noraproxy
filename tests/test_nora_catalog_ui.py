@@ -51,3 +51,13 @@ class CatalogActions(unittest.TestCase):
         self.assertIn('throw AssertionError', action)
         self.assertIn('window=', action)
         self.assertIn('clickable=', action)
+
+    def test_navigation_requeries_the_platform_cache_before_clicking(self):
+        from pathlib import Path
+        source = (Path(__file__).resolve().parents[1] / 'native-vpn/androidTest/NoraRefreshFixtureTest.kt').read_text()
+        action = source.split('private fun clickVisible', 1)[1].split('private fun fixtureState', 1)[0]
+        self.assertIn('uiAutomation.clearCache()', action)
+        self.assertIn('rows = visibleNodes()', action)
+        self.assertIn('node = control(rows, title)', action)
+        self.assertIn('click(node, title)', action)
+        self.assertNotIn('injectInputEvent', action)

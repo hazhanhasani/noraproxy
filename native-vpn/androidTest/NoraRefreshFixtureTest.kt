@@ -73,7 +73,8 @@ class NoraRefreshFixtureTest {
     private val ping = "پینگ"
     private val refresh = "به‌روزرسانی همه"
 
-    private data class VisibleNode(val label: String, val click: AccessibilityNodeInfo?, val bottom: Int)
+    private data class VisibleNode(val label: String, val click: AccessibilityNodeInfo?, val bottom: Int,
+        val selected: Boolean, val enabled: Boolean, val actions: List<Int>)
     private fun visibleNodes(): List<VisibleNode> {
         val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
         val rows = mutableListOf<VisibleNode>()
@@ -82,7 +83,7 @@ class NoraRefreshFixtureTest {
             if (node.packageName?.toString() == "app.noraproxy" && node.isVisibleToUser) {
                 val bounds = Rect().also { node.getBoundsInScreen(it) }
                 for (label in listOfNotNull(node.text?.toString(), node.contentDescription?.toString())) {
-                    rows += VisibleNode(label, control, bounds.bottom)
+                    rows += VisibleNode(label, control, bounds.bottom, node.isSelected, node.isEnabled, node.actionList.map { it.id })
                 }
             }
             for (index in 0 until node.childCount) {
@@ -114,12 +115,23 @@ class NoraRefreshFixtureTest {
         var evidence = ""
         try {
             await("enabled $title") {
-                val rows = visibleNodes()
-                val node = control(rows, title)
+                var rows = visibleNodes()
+                var node = control(rows, title)
+                // Android's accessibility client may retain the prior selected tab after
+                // the same Compose node is reused. Requery the real platform window;
+                // do not synthesize a click on a disabled or non-clickable node.
+                if (node == null && rows.any { it.label == title } && Build.VERSION.SDK_INT >= 34) {
+                    val before = rows.filter { it.label == title }.map { "selected=${it.selected}:enabled=${it.enabled}:actions=${it.actions}" }
+                    if (instrumentation.uiAutomation.clearCache()) {
+                        rows = visibleNodes()
+                        node = control(rows, title)
+                        if (node != null) println("Fresh accessibility cache restored action $title: $before")
+                    }
+                }
                 if (node == null) {
                     val root = instrumentation.uiAutomation.rootInActiveWindow
                     evidence = "window=${root?.packageName} class=${root?.className} " +
-                        "matching=${rows.filter { title in it.label }.map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}" }} " +
+                        "matching=${rows.filter { title in it.label }.map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}:selected=${it.selected}:enabled=${it.enabled}:actions=${it.actions}" }} " +
                         "controls=${rows.takeLast(28).map { "${it.label}:clickable=${it.click != null}:bottom=${it.bottom}" }}"
                     return@await false
                 }
