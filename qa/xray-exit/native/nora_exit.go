@@ -23,15 +23,25 @@ const noraExitMaxBody = 64 * 1024
 
 var noraExitHost = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$`)
 
-// FetchNoraExit fetches only through the explicitly selected proxy in the
-// running core. It neither creates a listener nor changes traffic routing.
-func (x *CoreController) FetchNoraExit(rawURL string) (string, error) {
-	return x.fetchNoraExit(rawURL, nil)
+// NoraExitGeneration identifies the running native instance, or zero when stopped.
+// This token is captured immediately after a genuine CoreController start.
+func (x *CoreController) NoraExitGeneration() int64 {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.instance == nil {
+		return 0
+	}
+	return x.noraExitGeneration
 }
 
-// The TLS configuration parameter is unexported and exists solely to permit a
-// private test origin; the production gomobile API always uses system trust.
-func (x *CoreController) fetchNoraExit(rawURL string, trust *tls.Config) (string, error) {
+// FetchNoraExitOnce fetches only through the actual proxy of the specified
+// active generation. A delayed or duplicate caller cannot probe a new instance.
+func (x *CoreController) FetchNoraExitOnce(generation int64, rawURL string) (string, error) {
+	return x.fetchNoraExitOnce(generation, rawURL, nil)
+}
+
+// Test-only trust injection is unexported; normal gomobile calls use system trust.
+func (x *CoreController) fetchNoraExitOnce(generation int64, rawURL string, trust *tls.Config) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" ||
 		u.Hostname() == "" || len(u.Hostname()) > 253 || !noraExitHost.MatchString(u.Hostname()) || net.ParseIP(u.Hostname()) != nil ||
@@ -40,10 +50,11 @@ func (x *CoreController) fetchNoraExit(rawURL string, trust *tls.Config) (string
 	}
 	x.mu.Lock()
 	instance := x.instance
-	if instance == nil || x.probeContext == nil {
+	if instance == nil || x.probeContext == nil || generation <= 0 || generation != x.noraExitGeneration || x.noraExitClaimed {
 		x.mu.Unlock()
 		return "", errors.New("exit unavailable while disconnected")
 	}
+	x.noraExitClaimed = true
 	ctx, cancel := context.WithTimeout(x.probeContext, 8*time.Second)
 	x.probes.Add(1)
 	x.mu.Unlock()

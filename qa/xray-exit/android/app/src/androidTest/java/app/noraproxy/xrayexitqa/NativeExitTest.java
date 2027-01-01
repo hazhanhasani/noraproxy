@@ -11,6 +11,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -83,9 +86,31 @@ public final class NativeExitTest {
             .put("routing",new JSONObject().put("domainStrategy","AsIs").put("rules",rules)).toString();
     }
 
-    private static void rejected(CoreController core,String url) throws Exception {
-        try { core.fetchNoraExit(url); fail("unsafe or unavailable exit unexpectedly succeeded"); }
+    private static void rejected(CoreController core,long generation,String url) throws Exception {
+        try { core.fetchNoraExitOnce(generation,url); fail("unsafe, stale, repeated or unavailable exit unexpectedly succeeded"); }
         catch (Exception expected) { assertNotNull(expected); }
+    }
+
+    // Actual app startup copies the library's geodata to userAssetPath.
+    // The pinned Xray mmap loader requires a real file before asset fallback.
+    private static void stageGeodata(Context context) throws Exception {
+        String[][] files = {
+            {"geoip-only-cn-private.dat","a63938a2af350871834c8274f5ca1c250c3278717d736c1d8c34677579efb063"},
+            {"geoip.dat","ac3e7bb90566c300e97c7f24028636391726958ee0d566410d7db27310517f68"},
+            {"geosite.dat","47af8437698219b249a615e2397a812b7845200a163a24ed866abd6fc264b155"}
+        };
+        for (String[] entry: files) {
+            File out = new File(context.getFilesDir(),entry[0]);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input=context.getAssets().open(entry[0]); FileOutputStream output=new FileOutputStream(out)) {
+                byte[] buf = new byte[16384]; int n;
+                while ((n=input.read(buf))!=-1) { digest.update(buf,0,n); output.write(buf,0,n); }
+            }
+            StringBuilder hex=new StringBuilder();
+            for(byte b:digest.digest()) hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            assertEquals(entry[0],entry[1],hex.toString());
+            assertTrue(out.isFile() && out.length()>0);
+        }
     }
 
     @Test public void actualNativeForcedOutboundWithoutAdditionalListener() throws Exception {
@@ -93,24 +118,38 @@ public final class NativeExitTest {
         assertNotNull(sha); assertTrue(sha.matches("[0-9a-f]{40}"));
         String url="https://"+HOST+"/hazhanhasani/noraproxy/"+sha+"/qa/xray-exit/fixture.json";
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        stageGeodata(context);
         Seq.setContext(context.getApplicationContext());
         Libv2ray.initCoreEnv(context.getFilesDir().getAbsolutePath(),"");
         try(FixtureProxy proxy=new FixtureProxy()) {
             CoreController core=Libv2ray.newCoreController(null);
+            assertEquals(0L,core.noraExitGeneration());
+            long first;
             try {
                 core.startLoop(config(proxy.port(),"socks"),0);
                 assertTrue(core.getIsRunning());
-                assertEquals(EXPECTED,core.fetchNoraExit(url).trim());
-                assertEquals(1,proxy.connects.get());
-                rejected(core,"http://"+HOST+"/unsafe");
+                first=core.noraExitGeneration(); assertTrue(first>0);
+                rejected(core,first,"http://"+HOST+"/unsafe");
+                assertEquals(0,proxy.connects.get());
+                assertEquals(EXPECTED,core.fetchNoraExitOnce(first,url).trim());
+                rejected(core,first,url);
                 assertEquals(1,proxy.connects.get());
             } finally { core.stopLoop(); }
-            rejected(core,url);
+            assertEquals(0L,core.noraExitGeneration());
+            rejected(core,first,url);
+            try {
+                core.startLoop(config(proxy.port(),"socks"),0);
+                long second=core.noraExitGeneration(); assertTrue(second>first);
+                rejected(core,first,url);
+                assertEquals(EXPECTED,core.fetchNoraExitOnce(second,url).trim());
+                rejected(core,second,url);
+                assertEquals(2,proxy.connects.get());
+            } finally { core.stopLoop(); }
             for(String kind:new String[]{"direct","missing"}) {
-                try { core.startLoop(config(proxy.port(),kind),0); rejected(core,url); }
+                try { core.startLoop(config(proxy.port(),kind),0); rejected(core,core.noraExitGeneration(),url); }
                 finally { core.stopLoop(); }
             }
-            assertEquals(1,proxy.connects.get());
+            assertEquals(2,proxy.connects.get());
         }
     }
 }

@@ -46,6 +46,8 @@ jobs:
           test "$(git -C xray-upstream rev-parse HEAD)" = 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
           (cd xray-upstream && echo '847ea212809db83359836b8011f9078bae275fbaa1e42f6b4bc1a7c3d8e35887  go.mod' | sha256sum --check && echo 'bf487366a5abeca5255cf7bf9370a7f4017604d698f013c55579aef47d163eca  go.sum' | sha256sum --check)
           cp qa/xray-exit/native/nora_exit{,_test}.go xray-upstream/
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1])),end="")' qa/xray-exit/native/controller-v26.12.11.patch.json | git -C xray-upstream apply --check -
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1])),end="")' qa/xray-exit/native/controller-v26.12.11.patch.json | git -C xray-upstream apply -
           cd xray-upstream
           go mod download
           go mod verify
@@ -89,7 +91,8 @@ jobs:
           python3 qa/xray-exit/native/stage_assets.py "$ORIGINAL" xray-upstream --rebuilt qa/xray-exit/android/app/libs/libv2ray.aar
           sha256sum qa/xray-exit/android/app/libs/libv2ray.aar
           unzip -p qa/xray-exit/android/app/libs/libv2ray.aar classes.jar > "$RUNNER_TEMP/nora-exit-classes.jar"
-          javap -classpath "$RUNNER_TEMP/nora-exit-classes.jar" libv2ray.CoreController | grep 'fetchNoraExit(java.lang.String)'
+          javap -classpath "$RUNNER_TEMP/nora-exit-classes.jar" libv2ray.CoreController | grep -F 'fetchNoraExitOnce(long, java.lang.String)'
+          javap -classpath "$RUNNER_TEMP/nora-exit-classes.jar" libv2ray.CoreController | grep -F 'noraExitGeneration()'
       - name: Assemble isolated QA app and instrumentation
         working-directory: qa/xray-exit/android
         run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
@@ -125,3 +128,41 @@ jobs:
           adb shell am instrument -w -e class app.noraproxy.xrayexitqa.NativeExitTest -e fixture_sha "$FIXTURE_SHA" app.noraproxy.xrayexitqa.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/xray-exit-result.txt"
           grep -F 'OK (1 test)' "$RUNNER_TEMP/xray-exit-result.txt"
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$RUNNER_TEMP/xray-exit-result.txt"
+
+  latest-xray-host-compatibility:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
+          path: xray-latest
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Test the actual v26.12.31 Xray dispatcher with the native generation guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C xray-latest rev-parse HEAD)" = 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
+          (cd xray-latest && echo '845e3dc4d53b72066e2cacf5eac744a6180950ee88b3beea512cc76bde0981b1  go.mod' | sha256sum --check && echo '1e90631f5c9c814b2e1d6a0e1e2eadcefbc826407da346269c6f3627cd69b839  go.sum' | sha256sum --check)
+          cp qa/xray-exit/native/nora_exit{,_test}.go xray-latest/
+          for patch in controller-v26.12.31 compat-v26.12.31; do
+            python3 -c 'import json,sys; print(json.load(open(sys.argv[1])),end="")' "qa/xray-exit/native/$patch.patch.json" | git -C xray-latest apply --check -
+            python3 -c 'import json,sys; print(json.load(open(sys.argv[1])),end="")' "qa/xray-exit/native/$patch.patch.json" | git -C xray-latest apply -
+          done
+          cd xray-latest
+          go mod download
+          go mod verify
+          go test -mod=readonly -run '^TestNoraExit' -count=1 -v .
+          git diff --exit-code -- go.mod go.sum
