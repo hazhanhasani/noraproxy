@@ -104,3 +104,11 @@ jobs:
           adb shell wm size 1080x2340
           adb shell wm density 380
           python3 -u scripts/nora_live_update_smoke.py "$RUNNER_TEMP/nora-baseline.apk" ${{ matrix.lane }}
+      - name: Keep only disposable updater screen evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nora-041-OTA-${{ matrix.lane }}
+          path: android-previews/ota-*.png
+          if-no-files-found: ignore
+          retention-days: 7

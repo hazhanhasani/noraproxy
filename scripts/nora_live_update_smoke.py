@@ -6,7 +6,7 @@ import re
 import sys
 import time
 
-from nora_ui_smoke import APP, adb, find, launch, reveal_setting, screen_tree
+from nora_ui_smoke import APP, adb, capture, find, launch, reveal_setting, screen_tree
 
 OLD = "0.4.0"
 NEW = "0.4.1-beta.1"
@@ -271,6 +271,45 @@ def beta_switch_ui(root):
     return max(matches, default=(None, None), key=lambda pair: pair[0])[1]
 
 
+def beta_checked_state(root):
+    row = beta_switch_ui(root)
+    if row is None:
+        return None
+    parents = {child: parent for parent in root.iter() for child in parent}
+    def values(node):
+        return {n.get("checked") for n in node.iter("node")
+                if n.get("package") == APP and n.get("enabled") == "true"
+                and n.get("checkable") == "true" and n.get("checked") in ("true", "false")
+                and (n is row or n.get("class") == "android.widget.Switch")}
+    observed = values(row)
+    if not observed:
+        # Some Compose releases expose the label and switch as siblings.
+        # Only accept a real switch overlapping this label's vertical bounds.
+        bounds = tuple(map(int, re.findall(r"\d+", row.get("bounds", ""))))
+        parent = parents.get(row)
+        if parent is not None and len(bounds) == 4:
+            for n in parent.iter("node"):
+                if n.get("package") != APP or n.get("class") != "android.widget.Switch" or n.get("checkable") != "true" or n.get("enabled") != "true":
+                    continue
+                rect = tuple(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+                if len(rect) == 4 and max(rect[1], bounds[1]) < min(rect[3], bounds[3]) and n.get("checked") in ("true", "false"):
+                    observed.add(n.get("checked"))
+    return next(iter(observed)) == "true" if len(observed) == 1 else None
+
+
+def switch_diagnostics(root):
+    # No raw UI text; only fixed accessibility attribute categories.
+    row = beta_switch_ui(root)
+    summaries = []
+    for n in root.iter("node"):
+        if n.get("package") != APP or (n is not row and n.get("class") != "android.widget.Switch" and n.get("checkable") != "true"):
+            continue
+        def flag(key):
+            return n.get(key) if n.get(key) in ("true", "false") else "missing"
+        summaries.append(("title" if n is row else "switch", flag("checkable"), flag("checked"), flag("enabled")))
+    return str(summaries[:12])
+
+
 def exact_beta_offer(tree):
     return any(NEW in n.get("text", "").translate(DIGITS)
                and "آزمایشی" in n.get("text", "")
@@ -306,6 +345,34 @@ def stable_feed_confirmed(root):
     if any("نسخهٔ آزمایشی نورا منتشر شد" in label for label in labels):
         raise AssertionError("beta_offered_before_opt_in")
     return "no_matching_release" in offered_state(root)
+
+
+def await_stable_feed():
+    seen = set()
+    retried = False
+    scrolled = False
+    def inspect(root):
+        nonlocal retried, scrolled
+        if stable_feed_confirmed(root):
+            return True
+        status = offered_state(root)
+        seen.add(status)
+        if "check_failed" in status and not retried:
+            control = update_control(root, "بررسی نسخهٔ جدید")
+            if control is not None:
+                retried = True
+                tap(control)
+        elif status == "no_known_state" and not scrolled:
+            coords = update_view_scroll(root)
+            if coords is not None:
+                scrolled = True
+                adb("shell", "input", "swipe", *coords)
+        return None
+    try:
+        until("successful_stable_no_beta", inspect, 135)
+    except AssertionError as exc:
+        capture("ota-stable-failure")
+        raise AssertionError(str(exc) + ":" + "|".join(sorted(seen))) from None
 
 
 def pending_continue(root):
@@ -450,24 +517,26 @@ def main(path, lane):
     find("نسخه و به‌روزرسانی")
     print("Updater page opened; checking visible opt-in and exact release.", flush=True)
     opt = until("opt_in_switch", beta_switch_ui)
-    if opt.get("checkable") == "true":
-        assert opt.get("checked") == "false", "beta_on_by_default"
+    if (checked := beta_checked_state(screen_tree())) is not None:
+        assert checked is False, "beta_on_by_default"
     assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
     # Prove a completed network check, not an idle/default UI or an HTTP error.
     # Entry may already have launched the check; never tap a disabled control.
     root = screen_tree()
     if not stable_feed_confirmed(root) and "checking" not in offered_state(root):
         tap(app_control("بررسی نسخهٔ جدید", "stable_check"))
-    until("successful_stable_no_beta", stable_feed_confirmed, 135)
+    await_stable_feed()
     print("Stable feed completed successfully without offering the published Beta.", flush=True)
     opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
-    if opt.get("checkable") == "true":
-        assert opt.get("checked") == "false", "beta_on_by_default"
+    if (checked := beta_checked_state(screen_tree())) is not None:
+        assert checked is False, "beta_on_by_default"
+    capture("ota-opt-out")
     tap(opt)
     # Signed release preferences are intentionally not readable via run-as.
     # Observable proof is the exact prerelease appearing only after the tap.
     await_exact_beta()
     print("Explicit opt-in displayed the exact public Beta.", flush=True)
+    capture("ota-opt-in")
     tap(app_control("دانلود نسخهٔ جدید", "update_download_button"))
     install = app_control("نصب به‌روزرسانی", "download_or_validation", 260)
     print("Nora downloaded and verified the exact offered Beta; the real Install control is ready.", flush=True)
@@ -514,11 +583,13 @@ def main(path, lane):
             go_to_settings()
             reveal_setting("به‌روزرسانی برنامه")
             find("نسخه و به‌روزرسانی")
-            opt = until("retained_beta_opt_in", beta_switch_ui)
-            if opt.get("checkable") == "true":
-                assert opt.get("checked") == "true", "beta_opt_in_not_retained"
-            else:
-                raise AssertionError("beta_opt_in_retention_not_observable")
+            until("retained_beta_switch_visible", beta_switch_ui)
+            capture("ota-post-upgrade")
+            root = screen_tree()
+            print("Retained switch accessibility landmarks:", switch_diagnostics(root), flush=True)
+            checked = beta_checked_state(root)
+            assert checked is not None, "beta_opt_in_retention_not_observable"
+            assert checked is True, "beta_opt_in_not_retained"
             print("Beta opt-in remained enabled after update and app reopen.", flush=True)
             return
         if reason := known_error(screen_tree()):

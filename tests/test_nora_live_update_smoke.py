@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "scripts/nora_live_update_smoke.p
 spec = importlib.util.spec_from_file_location("nora_live_update_smoke", SOURCE)
 smoke = importlib.util.module_from_spec(spec)
 adb_stub = SimpleNamespace(APP="app.noraproxy", **dict.fromkeys(
-    ["adb", "decline_reports", "find", "launch", "reveal_setting", "screen", "screen_tree"]))
+    ["adb", "capture", "decline_reports", "find", "launch", "reveal_setting", "screen", "screen_tree"]))
 with patch.dict("sys.modules", {"nora_ui_smoke": adb_stub}):
     spec.loader.exec_module(smoke)
 
@@ -152,3 +152,21 @@ class CurrentPublicProofTest(unittest.TestCase):
             smoke.pending_continue(self.tree('<node package="com.android.packageinstaller" text="Update" enabled="true"/>'))
         node = smoke.pending_continue(self.tree('<node package="app.noraproxy" text="ادامهٔ نصب در اندروید" bounds="[10,40][210,110]" enabled="true" clickable="true"/>'))
         self.assertIsNotNone(node)
+
+    def test_checkable_switch_child_is_actual_evidence_not_merged_title(self):
+        tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
+          content-desc="دریافت نسخههای آزمایشی (بتا)"><node package="app.noraproxy" class="android.widget.Switch"
+          enabled="true" checkable="true" checked="true" bounds="[150,40][210,110]"/></node>''')
+        self.assertIs(smoke.beta_checked_state(tree), True)
+        tree.find(".//node[@class='android.widget.Switch']").set("checked", "false")
+        self.assertIs(smoke.beta_checked_state(tree), False)
+        tree.find(".//node[@class='android.widget.Switch']").set("checkable", "false")
+        self.assertIsNone(smoke.beta_checked_state(tree))
+
+    def test_conflicting_switches_are_not_proof(self):
+        tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
+          content-desc="دریافت نسخههای آزمایشی (بتا)"><node package="app.noraproxy" class="android.widget.Switch"
+          enabled="true" checkable="true" checked="true" bounds="[150,40][210,110]"/>
+          <node package="app.noraproxy" class="android.widget.Switch"
+          enabled="true" checkable="true" checked="false" bounds="[150,40][210,110]"/></node>''')
+        self.assertIsNone(smoke.beta_checked_state(tree))
