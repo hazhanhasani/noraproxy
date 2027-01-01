@@ -27,6 +27,15 @@ class NoraExitRouteGuardTest {
         ]"""), 10808, url))
     }
 
+    @Test fun dnsOnlyPortRuleCannotMatchHttpsConnect() {
+        fun rule(port: String) = config("""[{"type":"field","inboundTag":["socks"],"port":$port,"outboundTag":"direct"}]""")
+        assertTrue(NoraExitRouteGuard.permits(rule("\"53\""),10808,url))
+        assertTrue(NoraExitRouteGuard.permits(rule("53"),10808,url))
+        assertTrue(NoraExitRouteGuard.permits(rule("\"53,80,1000-2000\""),10808,url))
+        for (port in listOf("443", "\"53,443\"", "\"400-500\"", "\"invalid\"", "\"53,invalid\"", "\"0\"", "\"65536\""))
+            assertFalse(NoraExitRouteGuard.permits(rule(port),10808,url))
+    }
+
     @Test fun cannotProbeThroughPossibleDirectOrUnknownRouting() {
         for (rule in listOf(
             """{"type":"field","domain":["domain:ip.sb"],"outboundTag":"direct"}""",

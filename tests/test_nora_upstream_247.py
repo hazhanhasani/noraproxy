@@ -64,8 +64,9 @@ class Upstream247Test(unittest.TestCase):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
             if path == 'core/CoreServiceManager.kt':
-                # Only allow cancellation of the matching foreground probe in the daemon.
-                # Compare the rest of the service byte-for-byte, including VPN start/stop.
+                # Only allow the previously reviewed manual cancellation edits and the
+                # independently reviewed, exact auto-exit lifecycle delta. All other
+                # service bytes (including unchanged core startup/stop) are still checked.
                 original = original.replace(b'    private val connectionTestScope =',
                     b'    private var activeProbeId: String? = null\n    private val connectionTestScope =', 1)
                 original = original.replace(b'        connectionTestScope.launch {',
@@ -80,7 +81,14 @@ class Upstream247Test(unittest.TestCase):
                 }
 
                 AppConfig.MSG_MEASURE_DELAY -> {''', 1)
-            self.assertEqual(actual, original, path)
+                import difflib, json
+                delta = list(difflib.unified_diff(
+                    original.decode().splitlines(keepends=True),
+                    actual.decode().splitlines(keepends=True),
+                    fromfile='pinned-with-manual-probe', tofile='prepared-with-auto-exit'))
+                self.assertEqual(delta, json.loads((ROOT / 'tests/fixtures/core_service_auto_exit.expected.json').read_text()))
+            else:
+                self.assertEqual(actual, original, path)
         core = (base / 'core/CoreConfigManager.kt').read_text()
         self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
         self.assertIn('key.appliesToAllApps', core)

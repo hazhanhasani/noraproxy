@@ -34,6 +34,21 @@ internal object NoraExitRouteGuard {
         }
     }
 
+    /** Only exclude a rule if every explicitly bounded port/range excludes HTTPS. */
+    private fun excludesHttpsPort(rule: JsonObject): Boolean {
+        val raw = rule.get("port") ?: return false
+        if (!raw.isJsonPrimitive || raw.asJsonPrimitive.isBoolean) return false
+        val parts = raw.asString.split(',').map { token ->
+            val bounds = token.split('-')
+            if (bounds.size !in 1..2 || bounds.any { !it.matches(Regex("[0-9]{1,5}")) }) return false
+            val first = bounds.first().toInt()
+            val last = bounds.last().toInt()
+            if (first !in 1..65535 || last !in first..65535) return false
+            first..last
+        }
+        return parts.none { 443 in it }
+    }
+
     fun permits(config: String, port: Int, url: String): Boolean = runCatching {
         if (port !in 1..65535) return false
         val uri = URI(url)
@@ -64,6 +79,7 @@ internal object NoraExitRouteGuard {
             if (!domains.isNullOrEmpty() && domains.all { it == false }) continue
             val network = rule.string("network")
             if (network == "udp") continue
+            if (excludesHttpsPort(rule)) continue
             if (strategy == "AsIs" && !rule.strings("ip").isNullOrEmpty()) continue
             val proxy = rule.string("outboundTag") == "proxy" && rule.string("balancerTag").isNullOrEmpty()
             if (!proxy) return false
