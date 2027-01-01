@@ -32,16 +32,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.v2ray.ang.R
 
 private val night = Color(0xFF031C29)
@@ -52,9 +56,19 @@ private val mist = Color(0xFFC0D6E4)
 @Composable
 internal fun NoraCommunityInvite(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(window) {
+            window?.let {
+                val controller = WindowCompat.getInsetsController(it, it.decorView)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
+            onDispose { }
+        }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            BoxWithConstraints(Modifier.fillMaxSize().background(night), contentAlignment = Alignment.TopCenter) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(night).windowInsetsPadding(WindowInsets.safeDrawing),
+                contentAlignment = Alignment.TopCenter) {
                 val heroHeight = (maxHeight * .51f).coerceIn(220.dp, 520.dp)
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -97,7 +111,7 @@ internal fun NoraCommunityInvite(onDismiss: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("@noraproxy", Modifier.clip(CircleShape).border(1.dp, aurora.copy(alpha = .75f), CircleShape)
                             .background(night.copy(alpha = .58f)).padding(horizontal = 20.dp, vertical = 7.dp),
-                            color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            color = Color.White, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr))
                         Text("با نورا همراه بمانید", color = Color.White, textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })

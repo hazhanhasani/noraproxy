@@ -30,5 +30,13 @@ class NoraCommunityInviteTest(unittest.TestCase):
         self.assertIn('Intent(Intent.ACTION_VIEW', invite)
         self.assertNotIn('rememberInfiniteTransition', invite)
 
+    def test_latin_handle_and_safe_window_are_preserved_inside_rtl(self):
+        invite = (ROOT / 'native-vpn/NoraCommunityInvite.kt').read_text()
+        badge = invite.split('Text("@noraproxy"', 1)[1].split('Text("با نورا همراه بمانید"', 1)[0]
+        self.assertIn('textDirection = TextDirection.Ltr', badge)
+        self.assertIn('decorFitsSystemWindows = false', invite)
+        self.assertIn('windowInsetsPadding(WindowInsets.safeDrawing)', invite)
+        self.assertIn('isAppearanceLightStatusBars = false', invite)
+
 if __name__ == '__main__':
     unittest.main()
