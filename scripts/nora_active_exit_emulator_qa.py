@@ -36,6 +36,18 @@ def allow_vpn():
             return
 
 
+def failure_context():
+    # Keep only the foreground component identifier and expected label booleans.
+    # This fixture has no personal data; do not dump arbitrary log/intent payloads.
+    info = adb("shell", "dumpsys", "activity", "activities")
+    components = re.findall(r"(?:topResumedActivity|mResumedActivity):?[^\n]*? ([A-Za-z0-9._]+/[A-Za-z0-9._$]+)", info)
+    capture("active-exit-failure")
+    labels = [label for label, _ in screen()]
+    print("Foreground activity:", components[:3], "connect marker:", "اتصال NoraProxy" in labels,
+          "disconnect marker:", "قطع اتصال NoraProxy" in labels,
+          "exit marker:", any("خروجی: آلمان" in label for label in labels), flush=True)
+
+
 def await_exit(fixture, count):
     deadline = time.monotonic() + 55
     while time.monotonic() < deadline:
@@ -47,6 +59,7 @@ def await_exit(fixture, count):
                 and fixture.counts[0] == count and fixture.counts[2] > 0 and fixture.counts[3] > 0):
             return
         time.sleep(.4)
+    failure_context()
     raise AssertionError("Active exit not verified in actual UI; fixed peer counts=" + str(fixture.counts))
 
 
@@ -86,6 +99,7 @@ def run(debug, test_apk):
             exact("اتصال NoraProxy")
             await_exit(fixture, 1)
             capture("active-exit-first")
+            print("First real connection exit verified:", fixture.counts, flush=True)
             # Switch ordinary tabs, HOME/resume, verify the observed exit
             # is still that same config and no extra network lookup.
             exact("لوکیشن‌ها")
@@ -96,10 +110,12 @@ def run(debug, test_apk):
             launch()
             await_exit(fixture, 1)
             verify_unchanged(fixture, 1)
+            print("Navigation and ordinary resume preserved first exit:", fixture.counts, flush=True)
             exact("قطع اتصال NoraProxy")
             find("اتصال NoraProxy")
             assert not any("خروجی: آلمان" in label for label,_ in screen())
             verify_unchanged(fixture, 1)
+            print("Disconnected; original exit cleared:", fixture.counts, flush=True)
             # Same config, new genuine connection => exactly one new lookup.
             exact("اتصال NoraProxy")
             await_exit(fixture, 2)

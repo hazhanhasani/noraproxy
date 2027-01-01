@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import org.junit.Assert.*
@@ -18,6 +19,8 @@ class NoraActiveExitFixtureTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals("app.noraproxy", app.packageName)
         assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertFalse("Instrumentation must not make live ad requests", BuildConfig.NORA_TAPSELL_ENABLED)
+        assertTrue("No commercial placement in debug", BuildConfig.NORA_TAPSELL_INTERSTITIAL_ZONE_ID.isEmpty())
         assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
         assertTrue("No existing profiles may be overwritten", MmkvManager.decodeAllServerList().isEmpty())
         assertTrue(MmkvManager.decodeSubscriptions().none { it.subscription.url.isNotBlank() })

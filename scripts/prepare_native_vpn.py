@@ -43,6 +43,19 @@ def replace(path, old, new):
         raise SystemExit("Missing known pinned upstream anchor in " + str(path) + ": " + old[:90])
     path.write_text(value.replace(old, new, 1), encoding="utf-8")
 
+def configure_nora_debug_build(gradle):
+    # Disposable debug and instrumentation builds must never initialize the real
+    # ad network or embed the production placement IDs. Release inherits defaults.
+    replace(gradle, '    buildTypes {\n        release {',
+            '    buildTypes {\n        debug {\n'
+            '            versionNameSuffix = "-dev"\n'
+            '            manifestPlaceholders["TapsellMediationAppKey"] = "00000000-0000-0000-0000-000000000000"\n'
+            '            buildConfigField("boolean", "NORA_TAPSELL_ENABLED", "false")\n'
+            '            buildConfigField("String", "NORA_TAPSELL_INTERSTITIAL_ZONE_ID", ' +
+            json.dumps('""') + ')\n'
+            '        }\n        release {')
+
+
 def configure_kotlin_android_plugin(settings):
     # Resolve Kotlin plugins from their published modules without depending on
     # marker availability. Both versions still come from the pinned catalog.
@@ -558,10 +571,7 @@ dependencies {
                 '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode + releaseVersionOffset\n'
                 '                else 4_000_000 + baseVersionCode + releaseVersionOffset\n'
                 '            )')
-    replace(gradle, '    buildTypes {\n        release {',
-            '    buildTypes {\n        debug {\n'
-            '            versionNameSuffix = "-dev"\n'
-            '        }\n        release {')
+    configure_nora_debug_build(gradle)
     # Both F-Droid and Play Store output names must use NoraProxy.
     output_names = gradle.read_text(encoding="utf-8")
     if "v2rayNG_" not in output_names:
