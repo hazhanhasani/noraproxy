@@ -556,8 +556,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 767', 'versionCode = 266')
-    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.4.2-beta.1"')
+    replace(gradle, 'versionCode = 767', 'versionCode = 267')
+    replace(gradle, 'versionName = "2.4.7"', 'versionName = "0.4.2"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -1055,7 +1055,7 @@ tasks.withType<Test>().configureEach {
     apply_visit_overlay(SRC, replace)
     apply_auto_exit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
-    print("Prepared NoraProxy v0.4.2-beta.1 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
+    print("Prepared NoraProxy v0.4.2 over v2rayNG 2.4.7 (upstream c149b06), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

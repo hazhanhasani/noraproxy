@@ -29,7 +29,7 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
         self.assertEqual(lanes[0].sha256, "d91f80c913728ade4394c740266cc03c178dc2484d289c68385f6edb1ae775df")
         self.assertEqual(lanes[1].sha256, "5b648cadd955139d1babc3b054de20974b1776c1a8fc9aa93d1e2056321cc0cd")
         with self.assertRaises(ValueError):
-            catalog.predecessor_lanes("0.4.2")
+            catalog.predecessor_lanes("0.4.3")
 
     def test_visit_release_upgrades_full_and_lite_on_both_public_tracks(self):
         lanes = catalog.predecessor_lanes("0.3.9")
@@ -114,6 +114,24 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.verify_proof(document, "a" * 40, "1234", "0.4.2-beta.1", folder)
 
+    def test_042_stable_promotes_exact_verified_public_beta(self):
+        lanes = catalog.predecessor_lanes("0.4.2")
+        self.assertEqual(lanes[:2], catalog.predecessor_lanes("0.4.2-beta.1")[:2])
+        self.assertEqual([(x.version, x.version_code, x.full, x.sha256) for x in lanes[2:]], [
+            ("0.4.2-beta.1", 4000267, True, "fa03b9c0ac820fcc1bd0067d7e3115078cfea6e6c927ea0fd6ea2432471e4da6"),
+            ("0.4.2-beta.1", 4000267, False, "ed89e66c6020c96a648bfcfb555d1367ed0e4c884e0aeff74dfe04498238b76c"),
+        ])
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for name in gate.apk_names("0.4.2"):
+                (folder / name).write_bytes(name.encode())
+            document = gate.create_proof("a" * 40, "1234", "0.4.2", folder)
+            self.assertEqual(document["signed_predecessors"], [x.proof_identity() for x in lanes])
+            gate.verify_proof(document, "a" * 40, "1234", "0.4.2", folder)
+            document["signed_predecessors"][2] = catalog.predecessor_lanes("0.4.2-beta.1")[2].proof_identity()
+            with self.assertRaises(ValueError):
+                gate.verify_proof(document, "a" * 40, "1234", "0.4.2", folder)
+
     def test_041_stable_promotes_exact_verified_public_beta3(self):
         lanes = catalog.predecessor_lanes("0.4.1")
         self.assertEqual(lanes[:2], catalog.predecessor_lanes("0.4.1-beta.3")[:2])
@@ -157,7 +175,7 @@ class SignedUpgradeCatalogTest(unittest.TestCase):
             ("0.4.0-beta.1", 4000261, False, "32290a81fb230a28e735397d053b8c4caff5e1d5898775f681a31f03d1656eea"),
         ])
         with self.assertRaises(ValueError):
-            catalog.predecessor_lanes("0.4.2")
+            catalog.predecessor_lanes("0.4.3")
 
     def test_041_beta2_reuses_exact_current_published_stable_and_beta1(self):
         lanes = catalog.predecessor_lanes("0.4.1-beta.2")
