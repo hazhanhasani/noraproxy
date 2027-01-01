@@ -294,6 +294,17 @@ def beta_checked_state(root):
                 rect = tuple(map(int, re.findall(r"\d+", n.get("bounds", ""))))
                 if len(rect) == 4 and max(rect[1], bounds[1]) < min(rect[3], bounds[3]) and n.get("checked") in ("true", "false"):
                     observed.add(n.get("checked"))
+    # New production updater renders the actual selected channel in this
+    # row. It is valid user-visible evidence even when Compose merges Switch
+    # semantics. Never accept a summary elsewhere or a conflict with a Switch.
+    for n in row.iter("node"):
+        if n.get("package") != APP:
+            continue
+        for label in (n.get("text", ""), n.get("content-desc", "")):
+            if "دریافت بتا روشن است؛ نصب با تأیید شما." in label:
+                observed.add("true")
+            if "دریافت بتا خاموش است؛ فقط نسخهٔ پایدار." in label:
+                observed.add("false")
     return next(iter(observed)) == "true" if len(observed) == 1 else None
 
 
@@ -310,10 +321,15 @@ def switch_diagnostics(root):
     return str(summaries[:12])
 
 
+def contains_exact_version(label, version):
+    return re.search(r"(?<![A-Za-z0-9.])" + re.escape(version)
+                     + r"(?![A-Za-z0-9.\-])", label.translate(DIGITS)) is not None
+
+
 def exact_beta_offer(tree):
-    return any(NEW in n.get("text", "").translate(DIGITS)
-               and "آزمایشی" in n.get("text", "")
-               for n in tree.iter("node") if n.get("package") == APP)
+    return any(contains_exact_version(label, NEW) and "آزمایشی" in label
+               for n in tree.iter("node") if n.get("package") == APP
+               for label in (n.get("text", ""), n.get("content-desc", "")))
 
 
 def offered_state(root):
@@ -325,17 +341,21 @@ def offered_state(root):
             state.add("checking")
         if "نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست" in label:
             state.add("no_matching_release")
+        if "نسخهٔ جدیدتری در فهرست رسمی پشتیبان یافت نشد؛ بررسی مستقیم GitHub ناموفق بود." in label:
+            state.update(("mirror", "no_matching_release"))
+        if "نسخه جدید از فهرست رسمی پشتیبان آماده دانلود است." in label:
+            state.add("mirror")
         if "بستهٔ هم‌نوع با نصب فعلی" in label:
             state.add("no_compatible_asset")
         if "بررسی ناموفق" in label:
             state.add("check_failed")
             for code in re.findall(r"\bHTTP ([45][0-9]{2})\b", label):
                 state.add("http_" + code)
-        if "نسخهٔ آزمایشی نورا منتشر شد" in label and NEW not in label.translate(DIGITS):
+        if "نسخهٔ آزمایشی نورا منتشر شد" in label and not contains_exact_version(label, NEW):
             state.add("different_beta")
-    switch = beta_switch_ui(root)
-    if switch is not None and switch.get("checkable") == "true":
-        state.add("switch_on" if switch.get("checked") == "true" else "switch_off")
+    checked = beta_checked_state(root)
+    if checked is not None:
+        state.add("switch_on" if checked else "switch_off")
     return ",".join(sorted(state)) or "no_known_state"
 
 
@@ -406,6 +426,37 @@ def await_exact_beta():
         until("exact_public_beta_not_currently_offered", inspect, 135)
     except AssertionError as exc:
         raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
+
+
+def current_release_notice(root, version):
+    labels = [node.get("text", "") or node.get("content-desc", "")
+              for node in root.iter("node") if node.get("package") == APP]
+    if "تغییرات نسخهٔ جدید" not in labels:
+        return None
+    if any("همهٔ نسخه‌ها" in label or "جست‌وجوی نسخه یا قابلیت" in label for label in labels):
+        raise AssertionError("automatic_notice_exposes_history")
+    headers = [label.translate(DIGITS) for label in labels if label.startswith("نسخهٔ ")]
+    if not headers:
+        return None
+    if headers != ["نسخهٔ " + version]:
+        raise AssertionError("automatic_notice_not_exact_installed_version")
+    return update_control(root, "متوجه شدم")
+
+
+def await_current_release_notice():
+    def inspect(root):
+        control = current_release_notice(root, NEW)
+        if control is not None:
+            return control
+        action = first_run_action(root)
+        # Do not dismiss any changes dialog until the exact version is proven.
+        if action is not None and action.get("text") != "متوجه شدم":
+            tap(action)
+        return None
+    button = until("current_release_notice", inspect, 100)
+    capture("ota-current-version-only")
+    print("Automatic post-update notice contains only the exact installed release; history is separate.", flush=True)
+    tap(button)
 
 
 def go_to_settings():
@@ -496,8 +547,13 @@ def await_confirmation():
         raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
 
 
-def main(path, lane):
-    baseline, expected = public_lane(lane)
+def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_state=False, require_current_notice=False):
+    if (baseline is None) != (expected is None):
+        raise ValueError("incomplete_proof_identity")
+    if baseline is None:
+        baseline, expected = public_lane(lane)
+    if lane not in ("full", "lite") or any(re.fullmatch(r"[a-f0-9]{64}", digest) is None for digest in (baseline, expected)):
+        raise ValueError("invalid_proof_identity")
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1"
     assert adb("shell", "getprop", "ro.build.version.sdk") == "35"
@@ -517,8 +573,8 @@ def main(path, lane):
     find("نسخه و به‌روزرسانی")
     print("Updater page opened; checking visible opt-in and exact release.", flush=True)
     opt = until("opt_in_switch", beta_switch_ui)
-    if (checked := beta_checked_state(screen_tree())) is not None:
-        assert checked is False, "beta_on_by_default"
+    if (checked := beta_checked_state(screen_tree())) is not None or require_explicit_baseline_state:
+        assert checked is False, "beta_on_by_default_or_not_observable"
     assert not exact_beta_offer(screen_tree()), "beta_offered_before_opt_in"
     # Prove a completed network check, not an idle/default UI or an HTTP error.
     # Entry may already have launched the check; never tap a disabled control.
@@ -528,8 +584,8 @@ def main(path, lane):
     await_stable_feed()
     print("Stable feed completed successfully without offering the published Beta.", flush=True)
     opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
-    if (checked := beta_checked_state(screen_tree())) is not None:
-        assert checked is False, "beta_on_by_default"
+    if (checked := beta_checked_state(screen_tree())) is not None or require_explicit_baseline_state:
+        assert checked is False, "beta_on_by_default_or_not_observable"
     capture("ota-opt-out")
     tap(opt)
     # Signed release preferences are intentionally not readable via run-as.
@@ -580,6 +636,8 @@ def main(path, lane):
             assert installed_digest() == expected, "wrong_successor_installed_bytes"
             print(f"Public {OLD} {lane} opted into Beta, downloaded and installed exact public {NEW} through Android confirmation; original install identity retained.", flush=True)
             launch()
+            if require_current_notice:
+                await_current_release_notice()
             go_to_settings()
             reveal_setting("به‌روزرسانی برنامه")
             find("نسخه و به‌روزرسانی")
@@ -600,7 +658,30 @@ def main(path, lane):
 
 if __name__ == "__main__":
     try:
-        main(Path(sys.argv[1]), sys.argv[2])
+        import argparse
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("baseline_apk", type=Path)
+        parser.add_argument("lane", choices=("full", "lite"))
+        parser.add_argument("--baseline-version")
+        parser.add_argument("--target-version")
+        parser.add_argument("--baseline-sha")
+        parser.add_argument("--target-sha")
+        parser.add_argument("--require-current-notice", action="store_true")
+        args = parser.parse_args()
+        supplied = (args.baseline_version, args.target_version, args.baseline_sha, args.target_sha)
+        if any(supplied):
+            if not all(supplied):
+                raise ValueError("incomplete_proof_identity")
+            canonical = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}(?:-beta\.[1-9][0-9]{0,8})?")
+            if any(not canonical.fullmatch(version) for version in supplied[:2]):
+                raise ValueError("invalid_proof_version")
+            if args.baseline_version == args.target_version:
+                raise ValueError("target_must_differ")
+            OLD, NEW = args.baseline_version, args.target_version
+            main(args.baseline_apk, args.lane, baseline=args.baseline_sha, expected=args.target_sha,
+                 require_explicit_baseline_state=True, require_current_notice=args.require_current_notice)
+        else:
+            main(args.baseline_apk, args.lane, require_current_notice=args.require_current_notice)
     except Exception as exc:
         # Keep logs suitable for unattended jobs: own fixed-stage messages and bounded OS identifiers only.
         category = str(exc) if isinstance(exc, AssertionError) else type(exc).__name__

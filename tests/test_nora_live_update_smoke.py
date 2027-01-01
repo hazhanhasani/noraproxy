@@ -163,6 +163,49 @@ class CurrentPublicProofTest(unittest.TestCase):
         tree.find(".//node[@class='android.widget.Switch']").set("checkable", "false")
         self.assertIsNone(smoke.beta_checked_state(tree))
 
+    def test_explicit_new_updater_summary_proves_state_only_inside_actual_row(self):
+        tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
+            content-desc="دریافت نسخههای آزمایشی (بتا)">
+            <node package="app.noraproxy" text="دریافت بتا روشن است؛ نصب با تأیید شما."/>
+            </node>''')
+        self.assertIs(smoke.beta_checked_state(tree), True)
+        tree.find(".//node[@text]").set("text", "دریافت بتا خاموش است؛ فقط نسخهٔ پایدار.")
+        self.assertIs(smoke.beta_checked_state(tree), False)
+        from xml.etree import ElementTree as ET
+        tree.find("node").append(ET.fromstring('<node package="app.noraproxy" class="android.widget.Switch" enabled="true" checkable="true" checked="true"/>'))
+        self.assertIsNone(smoke.beta_checked_state(tree))
+        unrelated = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
+            content-desc="دریافت نسخههای آزمایشی (بتا)"/>
+            <node package="app.noraproxy" text="دریافت بتا روشن است؛ نصب با تأیید شما." bounds="[10,500][210,550]"/>''')
+        self.assertIsNone(smoke.beta_checked_state(unrelated))
+
+    def test_version_match_never_accepts_beta_prefix(self):
+        self.assertFalse(smoke.exact_beta_offer(self.tree(
+            '<node package="app.noraproxy" text="نسخهٔ آزمایشی نورا منتشر شد: ۰٫۴٫۱-beta٫۱۰"/>')))
+        self.assertTrue(smoke.exact_beta_offer(self.tree(
+            '<node package="app.noraproxy" content-desc="نسخهٔ آزمایشی نورا منتشر شد: ۰٫۴٫۱-beta٫۱"/>')))
+
+    def test_successful_official_mirror_has_distinct_evidence(self):
+        off = self.tree('<node package="app.noraproxy" text="نسخهٔ جدیدتری در فهرست رسمی پشتیبان یافت نشد؛ بررسی مستقیم GitHub ناموفق بود."/>')
+        self.assertTrue(smoke.stable_feed_confirmed(off))
+        self.assertEqual(smoke.offered_state(off), "mirror,no_matching_release")
+        self.assertEqual(smoke.offered_state(self.tree(
+            '<node package="app.noraproxy" text="نسخه جدید از فهرست رسمی پشتیبان آماده دانلود است."/>')), "mirror")
+
+    def test_post_update_notice_requires_current_version_and_no_history_controls(self):
+        title = '<node package="app.noraproxy" text="تغییرات نسخهٔ جدید"/>'
+        current = '<node package="app.noraproxy" text="نسخهٔ ۰٫۴٫۱-beta٫۳"/>'
+        confirm = '<node package="app.noraproxy" text="متوجه شدم" enabled="true" bounds="[10,40][210,110]"/>'
+        self.assertIsNotNone(smoke.current_release_notice(self.tree(title+current+confirm), "0.4.1-beta.3"))
+        self.assertIsNone(smoke.current_release_notice(self.tree(current+confirm), "0.4.1-beta.3"))
+        for older in ('<node package="app.noraproxy" text="نسخهٔ ۰٫۴٫۱-beta٫۲"/>',
+                      '<node package="app.noraproxy" text="همهٔ نسخه‌ها"/>',
+                      '<node package="app.noraproxy" text="جست‌وجوی نسخه یا قابلیت"/>'):
+            with self.assertRaises(AssertionError):
+                smoke.current_release_notice(self.tree(title+current+older+confirm), "0.4.1-beta.3")
+        with self.assertRaises(AssertionError):
+            smoke.current_release_notice(self.tree(title+'<node package="app.noraproxy" text="نسخهٔ ۰٫۴٫۱-beta٫۳۰"/>'+confirm), "0.4.1-beta.3")
+
     def test_conflicting_switches_are_not_proof(self):
         tree = self.tree('''<node package="app.noraproxy" enabled="true" bounds="[10,40][210,110]"
           content-desc="دریافت نسخههای آزمایشی (بتا)"><node package="app.noraproxy" class="android.widget.Switch"
