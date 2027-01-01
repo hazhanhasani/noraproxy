@@ -2,7 +2,7 @@ name: Android public in-app Beta update regression
 
 on:
   push:
-    branches: [test/android-041-public-ota]
+    branches: [test/android-042-public-beta-ota]
     paths:
       - '.github/workflows/nora-android-live-update-smoke.yml'
       - 'scripts/nora_live_update_smoke.py'
@@ -12,26 +12,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: nora-live-updater-041-${{ github.ref }}
+  group: nora-live-updater-042-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   public-in-app-update:
-    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/test/android-041-public-ota'
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/test/android-042-public-beta-ota'
     strategy:
       fail-fast: false
       matrix:
         include:
           - lane: full
-            old: NoraProxy-0.4.1-beta.2.apk
-            new: NoraProxy-0.4.1-beta.3.apk
-            old_sha: 2fccd55c02ac0007fdf9a6d00812b38ee2217e7c276265d814e0523c981786af
-            new_sha: 05f97da92e52a3e62cd90735427adb41587b396565a731be51707e4b62ba96a8
+            old: NoraProxy-0.4.1-beta.3.apk
+            new: NoraProxy-0.4.2-beta.1.apk
+            old_sha: 05f97da92e52a3e62cd90735427adb41587b396565a731be51707e4b62ba96a8
+            new_sha: fa03b9c0ac820fcc1bd0067d7e3115078cfea6e6c927ea0fd6ea2432471e4da6
           - lane: lite
-            old: NoraLite-0.4.1-beta.2-x86_64.apk
-            new: NoraLite-0.4.1-beta.3-x86_64.apk
-            old_sha: 0ac43e3153342ae2f579143e453f25f74f334c4cde3c6f21ad10601e7b9eb6db
-            new_sha: ee266b3fe3b3c76546a6f425dc1ad86c3c5ba161529e59791595cd41b882795b
+            old: NoraLite-0.4.1-beta.3-x86_64.apk
+            new: NoraLite-0.4.2-beta.1-x86_64.apk
+            old_sha: ee266b3fe3b3c76546a6f425dc1ad86c3c5ba161529e59791595cd41b882795b
+            new_sha: ed89e66c6020c96a648bfcfb555d1367ed0e4c884e0aeff74dfe04498238b76c
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -55,10 +55,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fLSs --connect-timeout 20 --max-time 180 --retry 3 --retry-all-errors \
-            https://github.com/hazhanhasani/noraproxy/releases/download/v0.4.1-beta.2/${{ matrix.old }} \
+            https://github.com/hazhanhasani/noraproxy/releases/download/v0.4.1-beta.3/${{ matrix.old }} \
             -o "$RUNNER_TEMP/nora-baseline.apk"
           curl -fLSs --connect-timeout 20 --max-time 180 --retry 3 --retry-all-errors \
-            https://github.com/hazhanhasani/noraproxy/releases/download/v0.4.1-beta.3/${{ matrix.new }} \
+            https://github.com/hazhanhasani/noraproxy/releases/download/v0.4.2-beta.1/${{ matrix.new }} \
             -o "$RUNNER_TEMP/nora-reference-only.apk"
           printf '%s  %s\n' ${{ matrix.old_sha }} "$RUNNER_TEMP/nora-baseline.apk" ${{ matrix.new_sha }} "$RUNNER_TEMP/nora-reference-only.apk" | sha256sum --check
           for package in "$RUNNER_TEMP/nora-baseline.apk" "$RUNNER_TEMP/nora-reference-only.apk"; do
@@ -104,13 +104,13 @@ jobs:
           adb shell wm size 1080x2340
           adb shell wm density 380
           python3 -u scripts/nora_live_update_smoke.py "$RUNNER_TEMP/nora-baseline.apk" ${{ matrix.lane }} \
-            --baseline-version 0.4.1-beta.2 --target-version 0.4.1-beta.3 \
-            --baseline-sha ${{ matrix.old_sha }} --target-sha ${{ matrix.new_sha }} --require-current-notice
+            --baseline-version 0.4.1-beta.3 --target-version 0.4.2-beta.1 \
+            --baseline-sha ${{ matrix.old_sha }} --target-sha ${{ matrix.new_sha }} --require-current-notice --expected-stable-before-opt-in 0.4.1
       - name: Keep only disposable updater screen evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Nora-041-OTA-${{ matrix.lane }}
+          name: Nora-042-Beta-OTA-${{ matrix.lane }}
           path: android-previews/ota-*.png
           if-no-files-found: ignore
           retention-days: 7

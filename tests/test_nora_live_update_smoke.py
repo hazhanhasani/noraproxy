@@ -236,3 +236,17 @@ class CurrentPublicProofTest(unittest.TestCase):
           <node package="app.noraproxy" class="android.widget.Switch"
           enabled="true" checkable="true" checked="false" bounds="[150,40][210,110]"/></node>''')
         self.assertIsNone(smoke.beta_checked_state(tree))
+
+class BetaToBetaStableFeedTest(unittest.TestCase):
+    def test_existing_beta_can_observe_exact_current_stable_before_opt_in(self):
+        from xml.etree import ElementTree as ET
+        def tree(label, package='app.noraproxy'):
+            root = ET.Element('hierarchy'); ET.SubElement(root, 'node', package=package, text=label)
+            return root
+        with patch.object(smoke, 'NEW', '0.4.2-beta.1'):
+            self.assertTrue(smoke.stable_feed_confirmed(tree('نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱'), '0.4.1'))
+            for label in ('نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱۰', 'نسخهٔ جدیدتری در کانال انتخاب‌شده موجود نیست.', 'بررسی ناموفق: HTTP 503'):
+                self.assertFalse(smoke.stable_feed_confirmed(tree(label), '0.4.1'))
+            self.assertFalse(smoke.stable_feed_confirmed(tree('نسخهٔ جدید نورا منتشر شد: ۰٫۴٫۱', 'other'), '0.4.1'))
+            with self.assertRaisesRegex(AssertionError, 'beta_offered_before_opt_in'):
+                smoke.stable_feed_confirmed(tree('نسخهٔ آزمایشی نورا منتشر شد: ۰٫۴٫۲-beta٫۱'), '0.4.1')

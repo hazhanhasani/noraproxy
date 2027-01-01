@@ -398,21 +398,24 @@ def offered_state(root):
     return ",".join(sorted(state)) or "no_known_state"
 
 
-def stable_feed_confirmed(root):
+def stable_feed_confirmed(root, expected_stable=None):
     labels = [node.get("text", "") or node.get("content-desc", "")
               for node in root.iter("node") if node.get("package") == APP]
     if any("نسخهٔ آزمایشی نورا منتشر شد" in label for label in labels):
         raise AssertionError("beta_offered_before_opt_in")
+    if expected_stable is not None:
+        return any("نسخهٔ جدید نورا منتشر شد" in label and "آزمایشی" not in label
+                   and contains_exact_version(label, expected_stable) for label in labels)
     return "no_matching_release" in offered_state(root)
 
 
-def await_stable_feed():
+def await_stable_feed(expected_stable=None):
     seen = set()
     retried = False
     scrolled = False
     def inspect(root):
         nonlocal retried, scrolled
-        if stable_feed_confirmed(root):
+        if stable_feed_confirmed(root, expected_stable):
             return True
         status = offered_state(root)
         seen.add(status)
@@ -647,7 +650,7 @@ def await_confirmation():
         raise AssertionError(str(exc) + ":" + "|".join(sorted(observed))) from None
 
 
-def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_state=False, require_current_notice=False):
+def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_state=False, require_current_notice=False, expected_stable=None):
     if (baseline is None) != (expected is None):
         raise ValueError("incomplete_proof_identity")
     if baseline is None:
@@ -683,9 +686,9 @@ def main(path, lane, *, baseline=None, expected=None, require_explicit_baseline_
     # Prove a completed network check, not an idle/default UI or an HTTP error.
     # Entry may already have launched the check; never tap a disabled control.
     root = screen_tree()
-    if not stable_feed_confirmed(root) and "checking" not in offered_state(root):
+    if not stable_feed_confirmed(root, expected_stable) and "checking" not in offered_state(root):
         tap(app_control("بررسی نسخهٔ جدید", "stable_check"))
-    await_stable_feed()
+    await_stable_feed(expected_stable)
     print("Stable feed completed successfully without offering the published Beta.", flush=True)
     opt = until("opt_in_switch_after_stable_check", beta_switch_ui)
     root = screen_tree()
@@ -775,6 +778,7 @@ if __name__ == "__main__":
         parser.add_argument("--baseline-sha")
         parser.add_argument("--target-sha")
         parser.add_argument("--require-current-notice", action="store_true")
+        parser.add_argument("--expected-stable-before-opt-in")
         args = parser.parse_args()
         supplied = (args.baseline_version, args.target_version, args.baseline_sha, args.target_sha)
         if any(supplied):
@@ -785,9 +789,12 @@ if __name__ == "__main__":
                 raise ValueError("invalid_proof_version")
             if args.baseline_version == args.target_version:
                 raise ValueError("target_must_differ")
+            if args.expected_stable_before_opt_in and (not canonical.fullmatch(args.expected_stable_before_opt_in) or "-beta." in args.expected_stable_before_opt_in):
+                raise ValueError("invalid_expected_stable_version")
             OLD, NEW = args.baseline_version, args.target_version
             main(args.baseline_apk, args.lane, baseline=args.baseline_sha, expected=args.target_sha,
-                 require_explicit_baseline_state=True, require_current_notice=args.require_current_notice)
+                 require_explicit_baseline_state=True, require_current_notice=args.require_current_notice,
+                 expected_stable=args.expected_stable_before_opt_in)
         else:
             main(args.baseline_apk, args.lane, require_current_notice=args.require_current_notice)
     except Exception as exc:
