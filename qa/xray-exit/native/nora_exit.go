@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+package libv2ray
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	corenet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/session"
+	core "github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/outbound"
+)
+
+const noraExitMaxBody = 64 * 1024
+
+var noraExitHost = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$`)
+
+// FetchNoraExit fetches only through the explicitly selected proxy in the
+// running core. It neither creates a listener nor changes traffic routing.
+func (x *CoreController) FetchNoraExit(rawURL string) (string, error) {
+	return x.fetchNoraExit(rawURL, nil)
+}
+
+// The TLS configuration parameter is unexported and exists solely to permit a
+// private test origin; the production gomobile API always uses system trust.
+func (x *CoreController) fetchNoraExit(rawURL string, trust *tls.Config) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" ||
+		u.Hostname() == "" || len(u.Hostname()) > 253 || !noraExitHost.MatchString(u.Hostname()) || net.ParseIP(u.Hostname()) != nil ||
+		(u.Port() != "" && u.Port() != "443") || strings.HasSuffix(strings.ToLower(u.Hostname()), ".local") || strings.HasSuffix(strings.ToLower(u.Hostname()), ".localhost") {
+		return "", errors.New("invalid exit endpoint")
+	}
+	x.mu.Lock()
+	instance := x.instance
+	if instance == nil || x.probeContext == nil {
+		x.mu.Unlock()
+		return "", errors.New("exit unavailable while disconnected")
+	}
+	ctx, cancel := context.WithTimeout(x.probeContext, 8*time.Second)
+	x.probes.Add(1)
+	x.mu.Unlock()
+	defer x.probes.Done()
+	defer cancel()
+	if !noraExitHasProxy(instance) {
+		return "", errors.New("selected outbound is not a supported proxy")
+	}
+
+	tr := &http.Transport{
+		TLSClientConfig: trust, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 5 * time.Second,
+		DisableKeepAlives: true, DisableCompression: true,
+		DialContext: func(_ context.Context, network, addr string) (net.Conn, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil || network != "tcp" || !strings.EqualFold(host, u.Hostname()) || port != "443" {
+				return nil, errors.New("unexpected exit destination")
+			}
+			dst, err := corenet.ParseDestination("tcp:" + addr)
+			if err != nil {
+				return nil, err
+			}
+			// The pinned dispatcher rejects a missing forced tag without falling
+			// back to default routing. Use a fresh context for every dial.
+			conn, err := core.Dial(session.SetForcedOutboundTagToContext(ctx, "proxy"), instance, dst)
+			if err != nil {
+				return nil, err
+			}
+			context.AfterFunc(ctx, func() { conn.Close() })
+			return conn, nil
+		},
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", errors.New("invalid exit request")
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", errors.New("exit request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", errors.New("exit provider unavailable")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, noraExitMaxBody+1))
+	if err != nil || len(body) > noraExitMaxBody {
+		return "", errors.New("invalid exit response size")
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return string(body), nil
+}
+
+func noraExitHasProxy(instance *core.Instance) bool {
+	manager, ok := instance.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	if !ok || manager == nil {
+		return false
+	}
+	handler := manager.GetHandler("proxy")
+	if handler == nil {
+		return false
+	}
+	settings := handler.ProxySettings()
+	if settings == nil {
+		return false
+	}
+	switch settings.Type {
+	case "xray.proxy.vless.outbound.Config", "xray.proxy.vmess.outbound.Config", "xray.proxy.trojan.ClientConfig",
+		"xray.proxy.shadowsocks.ClientConfig", "xray.proxy.socks.ClientConfig", "xray.proxy.http.ClientConfig",
+		"xray.proxy.wireguard.DeviceConfig", "xray.proxy.hysteria.ClientConfig":
+		return true
+	}
+	return false
+}
