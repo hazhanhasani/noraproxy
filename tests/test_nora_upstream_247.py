@@ -64,8 +64,9 @@ class Upstream247Test(unittest.TestCase):
             actual = (base / path).read_bytes()
             original = subprocess.check_output(['git', '-C', checkout, 'show', 'HEAD:V2rayNG/app/src/main/java/com/v2ray/ang/' + path])
             if path == 'core/CoreServiceManager.kt':
-                # Only allow cancellation of the matching foreground probe in the daemon.
-                # Compare the rest of the service byte-for-byte, including VPN start/stop.
+                # Only allow the previously reviewed manual cancellation edits and the
+                # independently reviewed, exact auto-exit lifecycle delta. All other
+                # service bytes (including unchanged core startup/stop) are still checked.
                 original = original.replace(b'    private val connectionTestScope =',
                     b'    private var activeProbeId: String? = null\n    private val connectionTestScope =', 1)
                 original = original.replace(b'        connectionTestScope.launch {',
@@ -80,7 +81,14 @@ class Upstream247Test(unittest.TestCase):
                 }
 
                 AppConfig.MSG_MEASURE_DELAY -> {''', 1)
-            self.assertEqual(actual, original, path)
+                import difflib, json
+                delta = list(difflib.unified_diff(
+                    original.decode().splitlines(keepends=True),
+                    actual.decode().splitlines(keepends=True),
+                    fromfile='pinned-with-manual-probe', tofile='prepared-with-auto-exit'))
+                self.assertEqual(delta, json.loads((ROOT / 'tests/fixtures/core_service_auto_exit.expected.json').read_text()))
+            else:
+                self.assertEqual(actual, original, path)
         core = (base / 'core/CoreConfigManager.kt').read_text()
         self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
         self.assertIn('key.appliesToAllApps', core)
@@ -127,7 +135,10 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('NoraHttp.exitBody(call)', (base / 'handler/SpeedtestManager.kt').read_text())
         core = (base / 'core/CoreServiceManager.kt').read_text()
         self.assertIn('activeProbeId == intent.getStringExtra("content")', core)
-        self.assertIn('if (time > 0 && isRunning())', core)
+        self.assertIn('coreController.fetchNoraExitOnce(nativeGeneration, url)', core)
+        self.assertIn('startNoraExit(service, exitTicket, coreController.noraExitGeneration())', core)
+        self.assertNotIn('SpeedtestManager.getRemoteIPInfo()', core)
+        self.assertNotIn('NoraExitRouteGuard', core)
         worker = (base / 'service/RealPingWorkerService.kt').read_text()
         self.assertIn('val endpoint = survey.measure(profile)', worker)
         self.assertIn('RealPingEvent.Result(guid, result, endpoint)', worker)
@@ -135,4 +146,4 @@ class Upstream247Test(unittest.TestCase):
         vm = (base / 'vm/MainViewModel.kt').read_text()
         self.assertIn('sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)', vm)
         self.assertIn('if (!cancelled) com.v2ray.ang.ui.main.NoraMeasurements.commit', vm)
-        self.assertIn('noraProbe.acceptExit(event.requestId, route', vm)
+        self.assertNotIn('noraProbe.acceptExit(event.requestId, route', vm)

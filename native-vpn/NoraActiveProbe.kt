@@ -123,17 +123,7 @@ internal class NoraActiveProbe(
         val latest = current.latest ?: return false
         if (current.status != NoraProbeStatus.Completed || current.exitCountry != null ||
             latest.requestId != id || latest.route != route || latest.latencyMs <= 0L) return false
-        val code = NoraGeoIp.iso(country) ?: return false
-        val text = rawIp?.trim()?.takeIf { it.length in 2..45 } ?: return false
-        // Reject non-literals before getByName, so no hostname can trigger DNS here.
-        if (':' in text) {
-            if (!text.matches(Regex("[a-fA-F0-9:.]+"))) return false
-        } else if (text.split('.').let { parts ->
-                parts.size != 4 || parts.any { it.length !in 1..3 || it.any { c -> c !in '0'..'9' } ||
-                    it.toInt() !in 0..255 }
-            }) return false
-        val ip = runCatching { java.net.InetAddress.getByName(text) }.getOrNull() ?: return false
-        if (!NoraGeoIp.isPublic(ip)) return false
+        val code = noraVerifiedExitCountry(rawIp, country) ?: return false
         mutable.value = current.copy(exitCountry = code)
         return true
     }

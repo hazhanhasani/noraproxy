@@ -185,15 +185,15 @@ internal object NoraRouteSelector {
      * Never substitute the entrance GeoIP, the server remark or its flag for egress.
      */
     fun homeCountry(
-        route: NoraNode?, connected: Boolean, currentRoute: NoraProbeRoute?, probe: NoraProbeState
+        route: NoraNode?, connected: Boolean, currentRoute: NoraProbeRoute?, probe: NoraProbeState, autoExit: NoraExitSnapshot? = null
     ): NoraCountry {
         if (connected) {
-            val latest = probe.latest
-            val exit = if (currentRoute != null && latest != null && latest.route == currentRoute &&
-                latest.latencyMs > 0L && probe.status == NoraProbeStatus.Completed)
-                country(probe.exitCountry) else null
-            return exit?.copy(name = "خروجی: ${exit.name}")
-                ?: NoraCountry("UNKNOWN", "کشور خروجی تأیید نشده", "🌐")
+            val automatic = country(autoExit?.verifiedCountry(currentRoute?.guid))
+            if (automatic != null) return automatic.copy(name = "خروجی: ${automatic.name}")
+            if (autoExit?.guid == currentRoute?.guid && autoExit?.phase == NoraExitPhase.Measuring)
+                return NoraCountry("UNKNOWN", "در حال سنجش خروجی", "🌐")
+            // Legacy HTTP/latency responses cannot prove forced active egress.
+            return NoraCountry("UNKNOWN", "کشور خروجی تأیید نشده", "🌐")
         }
         return route?.let { NoraCountry(it.countryCode, ingressLabel(it), it.flag) }
             ?: NoraCountry("UNKNOWN", "بدون لوکیشن", "🌐")

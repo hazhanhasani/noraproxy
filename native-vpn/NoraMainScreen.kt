@@ -189,6 +189,8 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val tapsell = remember(context) { NoraTapsellAds(context.noraActivity()) }
+    // Only defer competing automatic presentation/recovery while an ad is showing.
+    // Never let a missing SDK completion callback disable explicit VPN controls.
     val adShowing by tapsell.blocking.collectAsStateWithLifecycle()
     DisposableEffect(tapsell) {
         tapsell.start()
@@ -417,17 +419,17 @@ fun MainScreen(
     }
     // Upstream SelectServer always calls restartService, even if disconnected.
     // Keep the selected GUID persisted without starting the VPN prematurely.
-    val selectActualServer: (String) -> Unit = { guid ->
+    val selectActualServer: (String) -> Boolean = select@{ guid ->
+        if (guid.isBlank()) return@select false
         val state = mainViewModel.uiState.value
-        if (NoraSelectionPolicy.shouldChange(state.selectedGuid, guid)) {
-            if (NoraSelectionPolicy.mustRestart(state.isRunning)) {
-                if (mainViewModel.beginNoraHandoff(manual = true)) {
-                    onAction(MainAction.SelectServer(guid))
-                }
-            } else {
-                mainViewModel.updateSelectedGuid(guid)
-            }
+        if (!NoraSelectionPolicy.shouldChange(state.selectedGuid, guid)) return@select true
+        if (NoraSelectionPolicy.mustRestart(state.isRunning)) {
+            if (!mainViewModel.beginNoraHandoff(manual = true)) return@select false
+            onAction(MainAction.SelectServer(guid))
+        } else {
+            mainViewModel.updateSelectedGuid(guid)
         }
+        true
     }
     LaunchedEffect(appState.selectedGroupId) {
         selectedCountry = routePreferences.getString(
@@ -447,6 +449,7 @@ fun MainScreen(
     val sessionClock by mainViewModel.noraSessionClock.collectAsStateWithLifecycle()
     val completedProbe by mainViewModel.noraCompletedProbe.collectAsStateWithLifecycle()
     val currentProbe by mainViewModel.noraProbe.state.collectAsStateWithLifecycle()
+    val automaticExit by mainViewModel.noraExit.collectAsStateWithLifecycle()
     val activeProbe = if (currentProbe.latest?.route?.let {
             appState.selectedGuid != it.guid || appState.selectedGroupId != it.groupId
         } == true || !appState.isRunning || sessionClock.isSwitching) NoraProbeState() else currentProbe
@@ -815,7 +818,7 @@ fun MainScreen(
         return appVisible && live.isRunning && !live.isTesting && !live.selectedGuid.isNullOrBlank() &&
             !powerPending && !mainViewModel.noraPower.state.value.pending &&
             !advancedProfilesVisible && !networkBusy && !NoraForegroundSubscriptions.running.value &&
-            !adShowing && !mainViewModel.noraSessionClock.value.isSwitching &&
+            !mainViewModel.noraSessionClock.value.isSwitching &&
             networkTransport != "unknown"
     }
     val probeEnabled = canProbeActive() && !appState.isTesting && !sessionClock.isSwitching
@@ -888,7 +891,8 @@ fun MainScreen(
     // A preferred route is not proof of the currently active native server.
     val displayedRoute = if (appState.isRunning) activeRoute else preferredRoute
     val homeCountry = NoraRouteSelector.homeCountry(displayedRoute, appState.isRunning,
-        appState.selectedGuid?.let { NoraProbeRoute(it, appState.selectedGroupId) }, activeProbe)
+        appState.selectedGuid?.let { NoraProbeRoute(it, appState.selectedGroupId) }, activeProbe,
+        automaticExit.takeUnless { sessionClock.isSwitching })
     val homeUsage = if (nativeRow != null) null else
         NoraRouteSelector.usageGroup(appState.selectedGroupId, displayedRoute)?.let { usageByGroup[it] }
     val reportIssue = if (nativeRow == null) diagnosticCause
@@ -907,7 +911,7 @@ fun MainScreen(
         tunnel.active -> "برای تغییر مسیر، ابتدا تونل فعلی را قطع کنید."
         syncingGroups -> "اشتراک‌ها در حال به‌روزرسانی‌اند. پس از پایان، سرور را انتخاب کنید."
         sessionClock.isSwitching -> "در حال تعویض مسیر. پس از پایان، دوباره انتخاب کنید."
-        powerPending || adShowing -> "منتظر پایان عملیات اتصال بمانید."
+        powerPending -> "منتظر پایان عملیات اتصال بمانید."
         groupSwitchBusy || groupBusy || loading || routesLoading -> "در حال آماده‌سازی فهرست سرورها…"
         else -> null
     }
@@ -919,24 +923,31 @@ fun MainScreen(
         if (group == appState.selectedGroupId) recentRouteGuids = next
     }
     fun chooseRoute(route: NoraNode?, country: String?, manualServer: Boolean = false): Boolean {
-        if (route != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
+        // The exact GUID identifies a config. A concurrent GeoIP label update is
+        // not a different server; use the current row rather than an old label.
+        val currentRoute = route?.let { requested ->
+            routeSnapshot?.singleOrNull { it.launchable && it.guid == requested.guid }
+        }
+        if (currentRoute != null && canChooseRoute && !NoraForegroundSubscriptions.running.value &&
             !NativeSession.state.value.active && !mainViewModel.noraPower.state.value.pending &&
             !mainViewModel.noraPermissionPending.value && !mainViewModel.isLoading.value &&
             refreshedRoutes == NoraForegroundSubscriptions.routeReplacements.value &&
-            routeSnapshot?.any { it.launchable && it.guid == route.guid && it.countryCode == route.countryCode } == true &&
             mainViewModel.uiState.value.selectedGroupId == appState.selectedGroupId &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
+            // Do not save an apparent selection if the native handoff was not admitted.
+            if (!selectActualServer(currentRoute.guid)) {
+                Toast.makeText(context, "تعویض مسیر آغاز نشد؛ دوباره تلاش کنید", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            val currentCountry = if (manualServer) currentRoute.countryCode else country
             smartEngine.recordManualChoice(SystemClock.elapsedRealtime())
-            selectedCountry = country
-            pinnedRouteGuid = route.guid.takeIf { country != null || manualServer }
+            selectedCountry = currentCountry
+            pinnedRouteGuid = currentRoute.guid.takeIf { currentCountry != null || manualServer }
             manualRoutePinned = manualServer
-            if (manualServer) recordRecentRoute(appState.selectedGroupId, route.guid)
-            NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, country,
-                route.guid.takeIf { manualServer })
-            // This goes through MainActivity.setSelectServer -> ViewModel/MMKV.
-            // The activity restarts the native service if already running.
+            if (manualServer) recordRecentRoute(appState.selectedGroupId, currentRoute.guid)
+            NoraRoutePreferences.save(routePreferences, appState.selectedGroupId, currentCountry,
+                currentRoute.guid.takeIf { manualServer })
             tunnelControls.selection = null
-            selectActualServer(route.guid)
             tab = NoraTab.Home
             return true
         }
@@ -957,7 +968,7 @@ fun MainScreen(
             NativeSession.stop(context)
         } else if (nativeRow != null && !powerPending && !appState.isRunning) {
             tunnelControls.confirming = nativeRow
-        } else if (!powerPending && !adShowing && !groupSwitchBusy && !groupBusy &&
+        } else if (!powerPending && !groupSwitchBusy && !groupBusy &&
             !mainViewModel.noraPermissionPending.value && !mainViewModel.noraPower.state.value.pending &&
             !mainViewModel.noraSessionClock.value.isSwitching) {
             mainViewModel.noraPower.clearIssue()
@@ -1038,7 +1049,7 @@ fun MainScreen(
 
     val openAdvancedProfiles = {
         val state = mainViewModel.uiState.value
-        if (!powerPending && !adShowing && !groupBusy && !groupSwitchBusy &&
+        if (!powerPending && !groupBusy && !groupSwitchBusy &&
             !NoraForegroundSubscriptions.running.value && !networkBusy &&
             !state.isTesting && !mainViewModel.isLoading.value && !sessionClock.isSwitching) {
             advancedProfilesVisible = true
@@ -1209,7 +1220,7 @@ fun MainScreen(
                         phase = connectionPhase,
                         diagnosticIssue = reportIssue,
                         onOpenDiagnostics = { showDiagnostics = true },
-                        waiting = powerPending || adShowing || groupSwitchBusy || groupBusy,
+                        waiting = powerPending || groupSwitchBusy || groupBusy,
                         loadingRoutes = nativeRow == null && routesLoading && !appState.isRunning,
                         hasUsableRoutes = tunnelRows.isNotEmpty() || launchableRoutes.isNotEmpty(),
                         routeMode = nativeRow?.kind?.label ?: when {
@@ -1372,14 +1383,14 @@ fun MainScreen(
                                         Text("آخرین سنجش: " + noraLocalDateTime(completedAt),
                                             color = muted, fontSize = 11.sp)
                                     }
-                                    Text("کشورهای فهرست، موقعیت ورودی سرورها هستند؛ در تونل ممکن است خروجی کشور دیگری باشد.",
+                                    Text("کشورهای فهرست، موقعیت ورودی سرورها هستند؛ کشور خروجی پس از اتصال، یک‌بار از مسیر سرویس سنجش IP بررسی می‌شود.",
                                         color = muted, fontSize = 12.sp)
                                     if (appState.isRunning && nativeRow == null) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Text("${homeCountry.flag}  ${homeCountry.name}", modifier = Modifier.weight(1f),
                                                 color = if (homeCountry.code == "UNKNOWN") muted else green, fontSize = 12.sp)
                                             TextButton(onClick = probeNow, enabled = probeEnabled && !activeProbe.measuring) {
-                                                Text(if (activeProbe.measuring) "در حال سنجش" else "سنجش خروجی", fontSize = 12.sp)
+                                                Text(if (activeProbe.measuring) "در حال سنجش" else "سنجش تأخیر", fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -3146,11 +3157,7 @@ private fun NoraProbeCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("کیفیت مسیر فعال", color = light, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(persianNumber(statusText), color = color, fontSize = 12.sp)
-                if (result != null && result > 0 && !probe.measuring) {
-                    val exit = NoraRouteSelector.country(probe.exitCountry)
-                    Text(exit?.let { "خروجی  ${it.flag}  ${it.name}" } ?: "کشور خروجی تأیید نشده",
-                        color = if (exit != null) green else muted, fontSize = 12.sp)
-                }
+
             }
             if (probe.measuring) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), color = cyan, strokeWidth = 2.dp)
