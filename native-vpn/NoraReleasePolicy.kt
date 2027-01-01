@@ -45,11 +45,19 @@ internal object NoraReleasePolicy {
         return target > seen
     }
 
+    /** The automatic post-update notice is scoped to the installed release only. */
     fun changes(versions: List<String>, previous: String?, current: String): List<String> {
         val target = current.removeSuffix("-dev")
-        val end = order(target) ?: return emptyList()
-        val seen = previous?.let(::order) ?: return versions.filter { it == target }
-        return versions.filter { version -> order(version)?.let { it > seen && it <= end } == true }
+        val end = order(current) ?: return emptyList()
+        val seen = previous?.let(::order)
+        if (seen != null && seen >= end) return emptyList()
+        return if (target in versions) listOf(target) else emptyList()
+    }
+
+    /** Historical releases are reachable only through the explicit settings action. */
+    fun history(versions: List<String>, current: String): List<String> {
+        val end = order(current.removeSuffix("-dev")) ?: return emptyList()
+        return versions.distinct().filter { version -> order(version)?.let { it <= end } == true }
             .sortedByDescending { order(it) }
     }
 

@@ -456,26 +456,38 @@ def run():
     time.sleep(6)
     adb("shell", "wm", "size", "1080x2340")
     adb("shell", "wm", "density", "420")
-    # Emulate an upgrade from a build that has never saved a release marker.
+    # Emulate a user who skipped several versions. On this disposable
+    # debug APK only, seed the exact old acknowledgment marker before launch.
     install()
     time.sleep(2)
     install("-r")
+    adb("shell", "am", "force-stop", APP)
+    marker = '<?xml version="1.0" encoding="utf-8"?><map><string name="last_acknowledged_version">0.2.44</string></map>'
+    command = "mkdir -p shared_prefs && printf '%s' " + shlex.quote(marker) + " > shared_prefs/nora_updates.xml"
+    adb("shell", "run-as", APP, "sh", "-c", shlex.quote(command))
+    assert ElementTree.fromstring(adb("exec-out", "run-as", APP, "cat", "shared_prefs/nora_updates.xml")).find(
+        "./string[@name='last_acknowledged_version']").text == "0.2.44"
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
     launch()
     has_reports = decline_reports()
-    find("چه چیزی تغییر کرده")
+    nodes = find("تغییرات نسخهٔ جدید")
+    assert not any("همهٔ نسخه‌ها" in label or "جست‌وجوی نسخه یا قابلیت" in label for label, _ in nodes), "automatic notice offered history"
+    version = re.search(r"^\s*versionName=(.+)$", adb("shell", "dumpsys", "package", APP), re.M).group(1).strip().removesuffix("-dev")
+    normalize = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789.")
+    headers = [label.translate(normalize) for label, _ in nodes if label.startswith("نسخهٔ ")]
+    assert headers == ["نسخهٔ " + version], "automatic notice must show only exact installed version"
     capture("01-upgrade")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     adb("shell", "am", "force-stop", APP)
     launch()
-    find("چه چیزی تغییر کرده")
+    find("تغییرات نسخهٔ جدید")
     find("متوجه شدم", tap=True)
     adb("shell", "am", "force-stop", APP)
     launch()
     nodes = find("افزودن اشتراک")
-    assert not any("چه چیزی تغییر کرده" in label for label, _ in nodes)
+    assert not any("تغییرات نسخهٔ جدید" in label for label, _ in nodes)
     capture("02-home")
     for idx, (tab, title) in enumerate([("لوکیشن‌ها", "کیفیت سرورهای گروه"),
                                        ("اشتراک", "افزودن اشتراک یا کانفیگ"),
@@ -583,7 +595,7 @@ def run():
     launch()
     decline_reports()
     nodes = find("افزودن اشتراک")
-    assert not any("چه چیزی تغییر کرده" in label for label, _ in nodes)
+    assert not any("تغییرات نسخهٔ جدید" in label for label, _ in nodes)
     capture("09-compact-home")
     find("افزودن اشتراک", tap=True)
     find("افزودن اشتراک یا کانفیگ")

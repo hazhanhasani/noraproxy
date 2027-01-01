@@ -39,7 +39,7 @@ private fun loadLibrary(context: Context): Library {
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
     val raw = context.assets.open("nora_changes.json").bufferedReader().use { JSONObject(it.readText()) }
     val versions = raw.keys().asSequence().toList()
-    val all = NoraReleasePolicy.changes(versions, "0.0.0", current).map { version ->
+    val all = NoraReleasePolicy.history(versions, current).map { version ->
         Notes(version, raw.getString(version).lineSequence()
             .map { it.trim().removePrefix("•").trim() }
             .filter { it.isNotBlank() }
@@ -64,22 +64,23 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
     }
     val loaded = library ?: return
     if (!canDisplay || (!manual && (acknowledged || loaded.unread.isEmpty()))) return
-    var allVersions by rememberSaveable(manual) { mutableStateOf(manual) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val shown = remember(loaded, allVersions, query) {
+    var query by rememberSaveable(manual) { mutableStateOf("") }
+    val shown = remember(loaded, manual, query) {
         val key = NoraReleasePolicy.searchKey(query)
         when {
-            !allVersions -> loaded.unread
+            !manual -> loaded.unread
             key.isEmpty() -> loaded.all
             else -> loaded.all.filter { NoraReleasePolicy.matches(it.version, it.searchKey, key) }
         }
     }
     val close: (Boolean) -> Unit = { confirmRead ->
-        if (confirmRead && loaded.unread.isNotEmpty()) {
-            app.getSharedPreferences("nora_updates", Context.MODE_PRIVATE).edit()
-                .putString(SEEN, BuildConfig.VERSION_NAME).apply()
+        if (!manual) {
+            if (confirmRead && loaded.unread.isNotEmpty()) {
+                app.getSharedPreferences("nora_updates", Context.MODE_PRIVATE).edit()
+                    .putString(SEEN, BuildConfig.VERSION_NAME).apply()
+            }
+            acknowledged = true
         }
-        acknowledged = true
         onClose()
     }
     val colors = MaterialTheme.colorScheme
@@ -89,15 +90,15 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 NoraIconTile(R.drawable.ic_check_update_24dp, colors.primary)
-                Text(if (allVersions) "تاریخچهٔ تغییرات" else "چه چیزی تغییر کرده؟",
+                Text(if (manual) "تاریخچهٔ تغییرات" else "تغییرات نسخهٔ جدید",
                     style = MaterialTheme.typography.titleLarge)
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).noraEntrance(allVersions),
+            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).noraEntrance(manual),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (allVersions) NoraSearch(query, "جست‌وجوی نسخه یا قابلیت") { query = it }
-                key(allVersions, query) {
+                if (manual) NoraSearch(query, "جست‌وجوی نسخه یا قابلیت") { query = it }
+                key(manual, query) {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (shown.isEmpty()) item {
@@ -121,10 +122,7 @@ internal fun NoraChanges(canDisplay: Boolean, manual: Boolean, onClose: () -> Un
                 }
             }
         },
-        dismissButton = {
-            if (!allVersions) TextButton(onClick = { allVersions = true }) { Text("همهٔ نسخه‌ها") }
-        },
-        confirmButton = { Button(onClick = { close(true) }) { Text(if (allVersions) "بستن" else "متوجه شدم") } }
+        confirmButton = { Button(onClick = { close(true) }) { Text(if (manual) "بستن" else "متوجه شدم") } }
     )
 }
 
