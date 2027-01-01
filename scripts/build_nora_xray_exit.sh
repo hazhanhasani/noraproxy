@@ -33,9 +33,11 @@ python3 "$src/stage_assets.py" "$original" "$source"
 go install "golang.org/x/mobile/cmd/gomobile@$mobile"
 go install "golang.org/x/mobile/cmd/gobind@$mobile"
 (cd "$source" && go mod download && go mod verify && go test -mod=readonly -run '^TestNoraExit' -count=1 -v . && gomobile bind -v -target=android/arm,android/arm64,android/386,android/amd64 -androidapi 24 -trimpath -ldflags='-s -w -buildid= -checklinkname=0' -o "$output" . && git diff --exit-code -- go.mod go.sum)
-echo "$expected  $output" | sha256sum --check
 python3 "$src/stage_assets.py" "$original" "$source" --rebuilt "$output"
 python3 "$src/abi_manifest.py" manifest "$output" "$original" "$tmp/controller.patch" "$src/nora_exit.go" "$tmp/manifest.json" "$upstream" "Go 1.27.5; mobile $mobile; NDK 29.0.14206865; Android API 24"
+# Report exact payload differences on failure; never accept an unverified candidate.
+python3 "$src/abi_manifest.py" compare "$src/reproducible-manifest.json" "$tmp/manifest.json"
+echo "$expected  $output" | sha256sum --check
 cmp "$src/reproducible-manifest.json" "$tmp/manifest.json"
 unzip -p "$output" classes.jar > "$tmp/classes.jar"
 javap -classpath "$tmp/classes.jar" libv2ray.CoreController | grep -F 'fetchNoraExitOnce(long, java.lang.String)'
