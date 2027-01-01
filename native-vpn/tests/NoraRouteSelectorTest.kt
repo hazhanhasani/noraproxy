@@ -107,24 +107,24 @@ class NoraRouteSelectorTest {
         val canada = NoraNode("ca", "CA", "کانادا", "🇨🇦", 70L)
         val all = listOf(france, germany, canada)
         assertEquals(listOf(france, germany, canada),
-            NoraRouteSelector.searchLocations(all, "", setOf("CA")))
+            NoraRouteSelector.searchLocations(all, "", setOf("ca")))
         assertEquals(listOf(canada),
-            NoraRouteSelector.searchLocations(all, "", setOf("CA"), true))
+            NoraRouteSelector.searchLocations(all, "", setOf("ca"), true))
         assertEquals(emptyList<NoraNode>(),
-            NoraRouteSelector.searchLocations(all, "Germany", setOf("CA"), true))
+            NoraRouteSelector.searchLocations(all, "Germany", setOf("ca"), true))
     }
 
-    @Test fun fastestSuccessfulConfigRepresentsEachCountry() {
+    @Test fun everyLaunchableConfigRemainsVisibleInLatencyOrder() {
         val slow = NoraNode("de-slow", "DE", "آلمان", "🇩🇪", 150L)
         val faster = slow.copy(guid = "de-fast", latencyMs = 42L)
         val failed = slow.copy(guid = "de-failed", latencyMs = -1L)
         val untested = slow.copy(guid = "us-new", countryCode = "US", latencyMs = 0L)
         val france = slow.copy(guid = "fr", countryCode = "FR", latencyMs = 31L)
-        assertEquals(listOf(france, faster, untested),
+        assertEquals(listOf(france, faster, slow, untested, failed),
             NoraRouteSelector.locations(listOf(slow, failed, untested, faster, france)))
     }
 
-    @Test fun countryCardAndNativeConnectUseTheSameGuidEvenWhenTheRankingChanges() {
+    @Test fun individualCardAndNativeConnectUseTheSameGuidEvenWhenTheRankingChanges() {
         val fast = NoraNode("fast", "DE", "آلمان", "🇩🇪", 42L)
         val other = fast.copy(guid = "other", latencyMs = 150L)
         val differentCountry = fast.copy(guid = "fr", countryCode = "FR", latencyMs = 12L)
@@ -142,12 +142,12 @@ class NoraRouteSelectorTest {
             "DE", shown.guid))
     }
 
-    @Test fun adaptiveOrderSurvivesCountryDeduplicationAndSearch() {
+    @Test fun adaptiveOrderPreservesIndividualConfigsAndSearch() {
         val stable = NoraNode("stable", "DE", "آلمان", "🇩🇪", 72L)
         val fast = NoraNode("fast", "DE", "آلمان", "🇩🇪", 20L)
         val france = NoraNode("fr", "FR", "فرانسه", "🇫🇷", 30L)
         val ranked = listOf(stable, fast, france)
-        assertEquals(listOf(stable, france), NoraRouteSelector.locationsInOrder(ranked))
+        assertEquals(ranked, NoraRouteSelector.locationsInOrder(ranked))
         assertEquals("stable", NoraRouteSelector.bestInOrder(ranked, "DE")?.guid)
         assertEquals("stable", NoraRouteSelector.forConnectionInOrder(ranked, "DE", null)?.guid)
         assertEquals("fast", NoraRouteSelector.forConnectionInOrder(ranked, "DE", "fast")?.guid)
@@ -161,17 +161,17 @@ class NoraRouteSelectorTest {
         assertNotEquals("US", NoraRouteSelector.identify("useless server").code)
     }
 
-    @Test fun qualityFiltersAreAppliedBeforeChoosingTheCountryRepresentative() {
+    @Test fun qualityFiltersAreAppliedToIndividualConfigs() {
         val stable = NoraNode("stable", "DE", "آلمان", "🇩🇪", 400L)
         val fast = stable.copy(guid = "fast", latencyMs = 20L)
         val failed = stable.copy(guid = "failed", latencyMs = -1L)
         val routes = listOf(stable, fast, failed)
-        val matches = NoraRouteSelector.searchLocations(routes, "germany", setOf("DE"),
+        val matches = NoraRouteSelector.searchLocations(routes, "germany", setOf("stable", "fast", "failed"),
             favoritesOnly = true, preserveOrder = true, quality = NoraQualityFilter.Fast)
         assertEquals(listOf(fast), matches)
         assertEquals(listOf(failed), NoraRouteSelector.searchLocations(
             routes, "", emptySet(), quality = NoraQualityFilter.NoResponse))
-        assertTrue(NoraRouteSelector.searchLocations(routes, "", setOf("FR"),
+        assertTrue(NoraRouteSelector.searchLocations(routes, "", setOf("unrelated"),
             favoritesOnly = true, quality = NoraQualityFilter.Fast).isEmpty())
     }
 
@@ -186,6 +186,42 @@ class NoraRouteSelectorTest {
         assertEquals(listOf(fr), NoraRouteSelector.searchLocations(routes, "vmess", emptySet(),
             includeProtocol = true))
         assertTrue(NoraRouteSelector.searchLocations(routes, "🇫🇷 12", emptySet()).isEmpty())
+    }
+
+    @Test fun iranIngressAndUnknownRoutesStayDistinctEvenWithDuplicateRemarks() {
+        val routes = (0 until 156).map { i ->
+            val known = i < 152
+            NoraNode("profile-$i", if (known) "IR" else "UNKNOWN:profile-$i",
+                if (known) "ایران" else "کشور نامشخص", if (known) "🇮🇷" else "🌐",
+                (200 - i).toLong(), if (known) "🇮🇹 Rome" else "نامشخص", "VLESS")
+        }
+        val all = NoraRouteSelector.locationsInOrder(routes + routes[0])
+        assertEquals(156, all.size)
+        assertEquals(routes.map { it.guid }, all.map { it.guid })
+        for (order in NoraListOrder.entries) {
+            assertEquals(156, order.arrange(routes).size)
+            assertEquals(routes.map { it.guid }.toSet(), order.arrange(routes).map { it.guid }.toSet())
+        }
+        assertEquals("profile-155", NoraListOrder.Ping.arrange(routes).first().guid)
+        val titles = NoraRouteSelector.locationTitles(all)
+        assertEquals(156, titles.values.toSet().size)
+        assertEquals(titles, NoraRouteSelector.locationTitles(all.reversed()))
+        assertEquals(152, NoraRouteSelector.searchLocations(all, "IR", emptySet()).size)
+        assertEquals(152, NoraRouteSelector.searchLocations(all, "🇮🇹 Rome", emptySet()).size)
+        assertTrue(all.take(152).all { NoraRouteSelector.ingressLabel(it) == "ورودی: ایران" })
+        assertEquals(4, all.count { it.countryCode.startsWith("UNKNOWN:") })
+        val ids = setOf("profile-99", "profile-155")
+        assertEquals(ids, NoraRouteSelector.searchLocations(all, "", ids, favoritesOnly = true)
+            .map { it.guid }.toSet())
+        assertEquals("profile-99", NoraRouteSelector.forConnection(all, "IR", "profile-99")?.guid)
+    }
+
+    @Test fun legacyCountryBookmarksChooseOnlyOneExactVisibleRoute() {
+        val first = NoraNode("first", "IR", "ایران", "🇮🇷", 0L)
+        val second = first.copy(guid = "second")
+        val unknown = first.copy(guid = "unknown", countryCode = "UNKNOWN:unknown")
+        assertEquals(mapOf("IR" to "first"), NoraRouteSelector.legacyRouteIds(
+            listOf(first, second, unknown), listOf("IR", "DE")))
     }
 
     @Test fun qualityBoundariesAndCountsDoNotTreatUntestedAsFailure() {

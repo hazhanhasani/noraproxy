@@ -390,7 +390,7 @@ def manual_route_check():
     find("لوکیشن‌ها", tap=True)
     # Both names are deliberately misleading. A loopback IP has no country.
     find("کشور نامشخص")
-    find("همهٔ سرورها", tap=True)
+    find("۲ لوکیشن")
     find("Germany-Alpha")
     find("Germany-Beta", tap=True)
     find("انتخاب دستی")

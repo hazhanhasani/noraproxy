@@ -353,8 +353,10 @@ jobs:
           grep -Fq 'onAction(MainAction.SelectServer(guid))' "$MAIN"
           grep -Fq '!appState.isRunning && !syncingGroups' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt
-          # Country cards now delegate through the stable smart selector to the real GUID.
-          grep -Fq 'chooseRoute(country, country.countryCode)' "$MAIN"
+          # Each config has an independent GUID-keyed row and exact manual selection.
+          grep -Fq 'chooseRoute(route, route.countryCode, manualServer = true)' "$MAIN"
+          grep -Fq 'key = { "location-" + it.guid }' "$MAIN"
+          ! grep -Fq 'routesByCountry.values.map' "$MAIN"
           grep -Fq 'NoraRouteSelector.forConnection(routes, country, pinnedGuid)' "$MAIN"
           grep -Fq 'NoraSmartEngine()' "$MAIN"
           test -f upstream/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/NoraSmartEngine.kt

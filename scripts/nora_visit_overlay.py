@@ -17,12 +17,6 @@ def apply_visit_overlay(src: Path, replace):
         MmkvManager.initialize(this)""")
     replace(main, "    private val qrScanner =", """    internal fun noraModel() = mainViewModel
 
-    @Suppress("DEPRECATION")
-    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        super.startActivityForResult(intent, requestCode, options)
-        if (requestCode >= 0) com.v2ray.ang.ui.main.NoraVisits.launchingResult(this)
-    }
-
     private val qrScanner =""")
     # Keep WorkManager's old FQCN as a cancellation-only worker. No service entry point remains.
     manifest = src / "AndroidManifest.xml"

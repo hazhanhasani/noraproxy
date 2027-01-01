@@ -17,11 +17,29 @@ internal object NoraSelectionPolicy {
 
     fun rekeyCountry(country: String?, old: String, replacement: String): String? =
         if (country == "UNKNOWN:$old") "UNKNOWN:$replacement" else country
+
+    /** Use only exact refresh replacements. Never transfer a bookmark by country or label. */
+    fun rekeyRouteIds(ids: Iterable<String>, changes: Map<String, String>): List<String> =
+        ids.map { changes[it] ?: it }.filter { it.isNotBlank() }.distinct()
 }
 
 /** Store only local IDs. An explicit selection must survive process death and group changes. */
 internal object NoraRoutePreferences {
     const val FILE = "nora_route"
+    private const val FAVORITES = "favorite_guids"
+
+    fun favorites(prefs: SharedPreferences): Set<String> =
+        prefs.getStringSet(FAVORITES, emptySet())?.toSet().orEmpty()
+
+    fun saveFavorites(prefs: SharedPreferences, ids: Set<String>) =
+        prefs.edit().putStringSet(FAVORITES, ids.toSet()).apply()
+
+    fun recent(prefs: SharedPreferences, group: String): List<String> =
+        prefs.getString("recent_guids:$group", "").orEmpty().split(",")
+            .filter { it.isNotBlank() }.distinct().take(12)
+
+    fun saveRecent(prefs: SharedPreferences, group: String, ids: List<String>) =
+        prefs.edit().putString("recent_guids:$group", ids.distinct().take(12).joinToString(",")).apply()
 
     fun pin(prefs: SharedPreferences, group: String): String? =
         prefs.getString("manual_guid:$group", null)?.takeIf { it.isNotBlank() }
@@ -33,7 +51,13 @@ internal object NoraRoutePreferences {
 
     fun rekey(prefs: SharedPreferences, group: String, changes: Map<String, String>) {
         if (changes.isEmpty()) return
-        for (view in listOf(group, "")) {
+        val favorites = favorites(prefs)
+        val updatedFavorites = NoraSelectionPolicy.rekeyRouteIds(favorites, changes).toSet()
+        if (updatedFavorites != favorites) saveFavorites(prefs, updatedFavorites)
+        for (view in listOf(group, "").distinct()) {
+            val recent = recent(prefs, view)
+            val updatedRecent = NoraSelectionPolicy.rekeyRouteIds(recent, changes)
+            if (updatedRecent != recent) saveRecent(prefs, view, updatedRecent)
             val country = prefs.getString("preferred_country:$view", null)
             val manual = pin(prefs, view)
             val old = manual ?: country?.takeIf { it.startsWith("UNKNOWN:") }?.substringAfter(':') ?: continue

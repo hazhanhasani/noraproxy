@@ -10,12 +10,12 @@ class NoraConnectionToolsTest {
         val a = NoraNode("a", "US", "USA", "", 0)
         val b = NoraNode("b", "DE", "Germany", "", 135)
         val c = a.copy(guid = "c", latencyMs = 7)
-        val input = listOf(b, a, c).groupBy { it.countryCode }
-        assertEquals("DE", NoraListOrder.Name.arrange(input).keys.first())
-        assertEquals("US", NoraListOrder.Count.arrange(input).keys.first())
-        assertEquals("c", NoraListOrder.Ping.arrange(input).values.first().first().guid)
-        assertSame(input, NoraListOrder.Smart.arrange(input))
-        assertEquals("a", input["US"]!!.first().guid)
+        val input = listOf(b, a, c)
+        assertEquals("DE", NoraListOrder.Name.arrange(input).first().countryCode)
+        assertEquals("US", NoraListOrder.Count.arrange(input).first().countryCode)
+        assertEquals("c", NoraListOrder.Ping.arrange(input).first().guid)
+        assertEquals(input, NoraListOrder.Smart.arrange(input))
+        assertEquals(listOf("b", "a", "c"), input.map { it.guid })
     }
 
     @Test fun filtersNeverCountAggregateTwice() {
@@ -50,11 +50,15 @@ class NoraConnectionToolsTest {
         }
     }
 
-    @Test fun pingOrderKeepsUnknownAlternativesTogetherWithoutCollapsingPins() {
+    @Test fun allSortModesKeepEveryProfileAndPingIsGlobal() {
         val a = NoraNode("a", "UNKNOWN:a", "?", "", 100)
         val b = a.copy(guid = "b", countryCode = "UNKNOWN:b", latencyMs = 7)
-        val grouped = NoraListOrder.Ping.arrange(listOf(a, b).groupBy { it.locationGroup })
-        assertEquals(listOf("UNKNOWN"), grouped.keys.toList())
-        assertEquals(listOf("UNKNOWN:b", "UNKNOWN:a"), grouped.getValue("UNKNOWN").map { it.countryCode })
+        val c = a.copy(guid = "c", countryCode = "IR", countryName = "ایران", latencyMs = 20)
+        val routes = listOf(a, c, b)
+        assertEquals(listOf("b", "c", "a"), NoraListOrder.Ping.arrange(routes).map { it.guid })
+        for (order in NoraListOrder.entries) {
+            assertEquals(3, order.arrange(routes).size)
+            assertEquals(routes.map { it.guid }.toSet(), order.arrange(routes).map { it.guid }.toSet())
+        }
     }
 }
