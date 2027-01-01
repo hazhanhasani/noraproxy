@@ -4,6 +4,7 @@ package libv2ray
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -98,7 +99,7 @@ func (x *CoreController) fetchNoraExitOnce(generation int64, rawURL string, trus
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("exit request failed")
+		return "", noraExitRequestError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -134,4 +135,30 @@ func noraExitHasProxy(instance *core.Instance) bool {
 		return true
 	}
 	return false
+}
+
+// Keep provider and user addresses out of errors; expose only fixed categories
+// sufficient to distinguish transport from actual certificate verification.
+func noraExitRequestError(err error) error {
+	var cert *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var record tls.RecordHeaderError
+	var network net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return errors.New("exit request cancelled")
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("exit request deadline")
+	case errors.As(err, &cert) || errors.As(err, &unknown) || errors.As(err, &hostname):
+		return errors.New("exit TLS certificate verification failed")
+	case errors.As(err, &record):
+		return errors.New("exit TLS record failed")
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		return errors.New("exit transport closed before response")
+	case errors.As(err, &network) && network.Timeout():
+		return errors.New("exit transport timeout")
+	default:
+		return errors.New("exit request transport failed")
+	}
 }

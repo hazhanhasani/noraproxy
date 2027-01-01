@@ -26,6 +26,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
@@ -39,6 +41,13 @@ public final class NativeExitTest {
         private final ServerSocket listener;
         private final ExecutorService exec = Executors.newCachedThreadPool();
         final AtomicInteger connects = new AtomicInteger();
+        final AtomicInteger accepted = new AtomicInteger();
+        final AtomicInteger remoteConnected = new AtomicInteger();
+        final AtomicLong uploaded = new AtomicLong(), downloaded = new AtomicLong();
+        final AtomicReference<String> lastStage = new AtomicReference<>("initial"), lastError = new AtomicReference<>("none");
+        String evidence() { return "accept="+accepted.get()+" socks="+connects.get()+" upstream="+remoteConnected.get()
+            +" up="+uploaded.get()+" down="+downloaded.get()+" stage="+lastStage.get()+" error="+lastError.get(); }
+
         FixtureProxy() throws IOException {
             listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
             exec.submit(() -> {
@@ -50,25 +59,26 @@ public final class NativeExitTest {
         int port() { return listener.getLocalPort(); }
         private void handle(Socket client) {
             try (Socket local = client; Socket remote = new Socket()) {
-                local.setSoTimeout(12000);
+                accepted.incrementAndGet(); lastStage.set("accepted"); local.setSoTimeout(12000);
                 DataInputStream input = new DataInputStream(local.getInputStream());
                 OutputStream output = local.getOutputStream();
                 if (input.readUnsignedByte() != 5) return;
                 int n = input.readUnsignedByte(); byte[] modes = new byte[n]; input.readFully(modes);
-                output.write(new byte[]{5,0}); output.flush();
-                if (input.readUnsignedByte()!=5 || input.readUnsignedByte()!=1 || input.readUnsignedByte()!=0 || input.readUnsignedByte()!=3) return;
+                output.write(new byte[]{5,0}); output.flush(); lastStage.set("greeting");
+                int ver=input.readUnsignedByte(), cmd=input.readUnsignedByte(), reserved=input.readUnsignedByte(), atyp=input.readUnsignedByte();
+                if (ver!=5 || cmd!=1 || reserved!=0 || atyp!=3) {lastStage.set("unexpected-socks-version-command-address-type-"+ver+"-"+cmd+"-"+atyp); return;}
                 byte[] host = new byte[input.readUnsignedByte()]; input.readFully(host);
-                if (!HOST.equals(new String(host,StandardCharsets.US_ASCII)) || input.readUnsignedShort()!=443) return;
-                connects.incrementAndGet();
-                remote.connect(new InetSocketAddress(HOST,443),5000); remote.setSoTimeout(12000);
+                if (!HOST.equals(new String(host,StandardCharsets.US_ASCII)) || input.readUnsignedShort()!=443) { lastStage.set("unexpected-socks-destination"); return; }
+                connects.incrementAndGet(); lastStage.set("socks-domain-validated");
+                remote.connect(new InetSocketAddress(HOST,443),5000); remote.setSoTimeout(12000); remoteConnected.incrementAndGet(); lastStage.set("upstream-connected");
                 output.write(new byte[]{5,0,0,1,127,0,0,1,0,0}); output.flush();
-                exec.submit(() -> { try { pipe(input,remote.getOutputStream()); } catch(IOException ignored) {} finally { try {remote.close();}catch(IOException ignored){} } });
-                pipe(remote.getInputStream(),output);
-            } catch(IOException ignored) { /* Observable failure is asserted by the caller. */ }
+                exec.submit(() -> { try { pipe(input,remote.getOutputStream(),uploaded); } catch(IOException ignored) {} finally { try {remote.close();}catch(IOException ignored){} } });
+                pipe(remote.getInputStream(),output,downloaded);
+            } catch(IOException error) { lastError.set(error.getClass().getSimpleName()); }
         }
-        private static void pipe(InputStream from,OutputStream to) throws IOException {
+        private static void pipe(InputStream from,OutputStream to, AtomicLong count) throws IOException {
             byte[] buf = new byte[16384]; int n;
-            while ((n=from.read(buf))!=-1) { to.write(buf,0,n); to.flush(); }
+            while ((n=from.read(buf))!=-1) { to.write(buf,0,n); to.flush(); count.addAndGet(n); }
         }
         @Override public void close() throws Exception { listener.close(); exec.shutdownNow(); assertTrue(exec.awaitTermination(15,TimeUnit.SECONDS)); }
     }
@@ -84,6 +94,11 @@ public final class NativeExitTest {
             .put(new JSONObject().put("type","field").put("network","tcp").put("outboundTag","direct"));
         return new JSONObject().put("log",new JSONObject().put("loglevel","none")).put("inbounds",new JSONArray()).put("outbounds",outs)
             .put("routing",new JSONObject().put("domainStrategy","AsIs").put("rules",rules)).toString();
+    }
+
+    private static String fetchOrDiagnose(CoreController core,long generation,String url,FixtureProxy proxy) throws Exception {
+        try { return core.fetchNoraExitOnce(generation,url); }
+        catch(Exception failure) { throw new AssertionError("native="+failure.getMessage()+"; synthetic peer "+proxy.evidence(),failure); }
     }
 
     private static void rejected(CoreController core,long generation,String url) throws Exception {
@@ -131,7 +146,7 @@ public final class NativeExitTest {
                 first=core.noraExitGeneration(); assertTrue(first>0);
                 rejected(core,first,"http://"+HOST+"/unsafe");
                 assertEquals(0,proxy.connects.get());
-                assertEquals(EXPECTED,core.fetchNoraExitOnce(first,url).trim());
+                assertEquals(EXPECTED,fetchOrDiagnose(core,first,url,proxy).trim());
                 rejected(core,first,url);
                 assertEquals(1,proxy.connects.get());
             } finally { core.stopLoop(); }
@@ -141,7 +156,7 @@ public final class NativeExitTest {
                 core.startLoop(config(proxy.port(),"socks"),0);
                 long second=core.noraExitGeneration(); assertTrue(second>first);
                 rejected(core,first,url);
-                assertEquals(EXPECTED,core.fetchNoraExitOnce(second,url).trim());
+                assertEquals(EXPECTED,fetchOrDiagnose(core,second,url,proxy).trim());
                 rejected(core,second,url);
                 assertEquals(2,proxy.connects.get());
             } finally { core.stopLoop(); }

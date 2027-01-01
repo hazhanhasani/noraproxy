@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -348,5 +349,22 @@ func TestNoraExitGenerationReservesOnlyOneActualLookup(t *testing.T) {
 	}
 	if connects.Load() != 2 || gets.Load() != 2 {
 		t.Fatal("old or repeated lookup crossed new connection")
+	}
+}
+
+func TestNoraExitErrorCategoriesDoNotExposeEndpoint(t *testing.T) {
+	for _, item := range []struct {
+		cause error
+		label string
+	}{
+		{x509.UnknownAuthorityError{}, "exit TLS certificate verification failed"},
+		{io.EOF, "exit transport closed before response"},
+		{context.DeadlineExceeded, "exit request deadline"},
+		{context.Canceled, "exit request cancelled"},
+	} {
+		raw := &url.Error{Op: "Get", URL: "https://private.invalid/?key=sentinel-secret", Err: item.cause}
+		if actual := noraExitRequestError(raw).Error(); actual != item.label {
+			t.Fatalf("unexpected category: %s", actual)
+		}
 	}
 }
