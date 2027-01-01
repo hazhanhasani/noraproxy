@@ -37,5 +37,30 @@ def notices(modules, output):
     (output / "module-licenses.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
 
 
+def runtime_notices(goroot, output):
+    # Go's compiled runtime includes standard-library vendored code. Retain the
+    # actual toolchain license and vendored third-party notices, not compiler files.
+    output.mkdir(parents=True, exist_ok=True)
+    license_file = goroot / "LICENSE"
+    if not license_file.is_file() or license_file.is_symlink():
+        raise ValueError("Go runtime license missing")
+    for name in ("LICENSE", "PATENTS", "AUTHORS", "CONTRIBUTORS"):
+        file = goroot / name
+        if file.is_file() and not file.is_symlink():
+            shutil.copyfile(file, output / f"Go-runtime-{name}.txt")
+    vendor = goroot / "src/vendor"
+    if vendor.is_dir():
+        for file in sorted(vendor.rglob("*")):
+            if (file.is_file() and not file.is_symlink() and file.resolve().is_relative_to(vendor.resolve())
+                    and file.stat().st_size <= 1024 * 1024
+                    and re.match(r"^(LICEN[CS]E|COPYING|NOTICE|PATENTS|AUTHORS)(?:[._-].*)?$", file.name, re.I)):
+                relative = file.relative_to(vendor).as_posix()
+                slug = re.sub(r"[^a-zA-Z0-9._-]", "_", relative)
+                digest = hashlib.sha256(relative.encode()).hexdigest()[:12]
+                shutil.copyfile(file, output / f"Go-stdlib-vendor-{digest}-{slug}")
+
+
 if __name__ == "__main__":
     notices(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) == 4:
+        runtime_notices(Path(sys.argv[3]), Path(sys.argv[2]))

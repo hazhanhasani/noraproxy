@@ -43,12 +43,12 @@ unzip -p "$output" classes.jar > "$tmp/classes.jar"
 javap -classpath "$tmp/classes.jar" libv2ray.CoreController | grep -F 'fetchNoraExitOnce(long, java.lang.String)'
 javap -classpath "$tmp/classes.jar" libv2ray.CoreController | grep -F 'noraExitGeneration()'
 # Resolve the precise module source/notice obligations from the locked graph.
-# Keep each diagnostic visible and send only the module JSON to the parser.
-(cd "$source" && echo 'Downloading locked module graph' && go mod download all &&
-    echo 'Verifying module bytes' && go mod verify &&
-    echo 'Checking unchanged dependency lock' && git diff --exit-code -- go.mod go.sum &&
-    go list -m -json all > "$tmp/modules.json")
-python3 "$root/scripts/nora_xray_notices.py" "$tmp/modules.json" "$notices"
+# The pinned Go build metadata covers the actual compiled code. Never expand the
+# upstream lock with download-all (including unused test/tool-only modules).
+python3 "$root/scripts/nora_xray_linked_modules.py" "$output" "$source" "$tmp/modules.json"
+(cd "$source" && echo 'Verifying linked module bytes' && go mod verify &&
+    echo 'Checking unchanged dependency lock' && git diff --exit-code -- go.mod go.sum)
+python3 "$root/scripts/nora_xray_notices.py" "$tmp/modules.json" "$notices" "$(go env GOROOT)"
 cp "$source/LICENSE" "$notices/AndroidLibXrayLite-LICENSE.txt"
 cp "$src/README.md" "$notices/CorrespondingSource.md"
 cp "$tmp/manifest.json" "$notices/reproducible-manifest.json"

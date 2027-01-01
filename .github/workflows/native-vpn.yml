@@ -218,7 +218,7 @@ jobs:
           mkdir -p "$(dirname "$ORIGINAL")" "$RUNNER_TEMP/nora-repro"
           curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.11/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.11 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
           python3 -m unittest discover -s native-vpn/xray-exit-source -p test_abi_manifest.py -v
-          python3 -m unittest discover -s tests -p test_nora_xray_notices.py -v
+          python3 -m unittest discover -s tests -p 'test_nora_xray_*.py' -v
           bash scripts/build_nora_xray_exit.sh xray-upstream "$ORIGINAL" "$RUNNER_TEMP/nora-repro/libv2ray.aar" "$RUNNER_TEMP/nora-repro/xray-native"
           python3 scripts/verify_xray_artifact.py "$RUNNER_TEMP/nora-repro/libv2ray.aar" 704564f96d393c88ae39825310b076824b229078d94d2f377ceb9abadd873f4c
       - uses: actions/upload-artifact@v4

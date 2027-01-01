@@ -48,9 +48,13 @@ class NoticesTest(unittest.TestCase):
             for name, body in {
                 "go": """#!/bin/sh
 case "$*" in
-  'mod download all') echo 'download complete';;
   'mod verify') echo 'all modules verified';;
-  'list -m -json all') printf '%s\\n' '{"Main":true}';;
+  *) exit 99;;
+esac
+""",
+                "python3": """#!/bin/sh
+case "$1" in
+  */nora_xray_linked_modules.py) printf '%s\\n' '{"Main":true}' > "$4";;
   *) exit 99;;
 esac
 """,
@@ -65,7 +69,8 @@ fi
                 command.write_text(body)
                 command.chmod(0o755)
             arguments = {"PATH": str(bin_dir) + ":" + os.environ["PATH"],
-                         "source": work, "tmp": work, "NORA_TEST_CHANGED_LOCK": "0"}
+                         "source": work, "tmp": work, "output": work + "/fixture.aar",
+                         "root": work, "NORA_TEST_CHANGED_LOCK": "0"}
             result = subprocess.run(["bash", "-e", "-c", source], env=arguments,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -76,3 +81,24 @@ fi
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("go.sum changed", result.stdout)
+
+    def test_go_runtime_and_standard_library_vendor_notices_are_preserved(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            goroot = folder / "go"
+            goroot.mkdir()
+            vendor = goroot / "src/vendor/example.org/one"
+            vendor.mkdir(parents=True)
+            out = folder / "out"
+            (vendor / "LICENSE").write_text("vendor license")
+            (vendor / "NOTICE").write_text("vendor notice")
+            (goroot / "PATENTS").write_text("runtime patents")
+            with self.assertRaises(ValueError):
+                module.runtime_notices(goroot, out)
+            (goroot / "LICENSE").write_text("runtime license")
+            module.runtime_notices(goroot, out)
+            self.assertEqual((out / "Go-runtime-LICENSE.txt").read_text(), "runtime license")
+            self.assertEqual((out / "Go-runtime-PATENTS.txt").read_text(), "runtime patents")
+            vendor_texts = [x.read_text() for x in out.glob("Go-stdlib-vendor-*") if x.is_file()]
+            self.assertIn("vendor license", vendor_texts)
+            self.assertIn("vendor notice", vendor_texts)
