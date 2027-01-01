@@ -39,6 +39,7 @@ public final class NativeExitTest {
      * synthetic fixture host. The request itself retains normal native TLS. */
     private static class FixtureProxy implements AutoCloseable {
         private final ServerSocket listener;
+        private final int relayPort;
         private final ExecutorService exec = Executors.newCachedThreadPool();
         final AtomicInteger connects = new AtomicInteger();
         final AtomicInteger accepted = new AtomicInteger();
@@ -48,7 +49,8 @@ public final class NativeExitTest {
         String evidence() { return "accept="+accepted.get()+" socks="+connects.get()+" upstream="+remoteConnected.get()
             +" up="+uploaded.get()+" down="+downloaded.get()+" stage="+lastStage.get()+" error="+lastError.get(); }
 
-        FixtureProxy() throws IOException {
+        FixtureProxy(int relayPort) throws IOException {
+            this.relayPort = relayPort;
             listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
             exec.submit(() -> {
                 try {
@@ -70,7 +72,8 @@ public final class NativeExitTest {
                 byte[] host = new byte[input.readUnsignedByte()]; input.readFully(host);
                 if (!HOST.equals(new String(host,StandardCharsets.US_ASCII)) || input.readUnsignedShort()!=443) { lastStage.set("unexpected-socks-destination"); return; }
                 connects.incrementAndGet(); lastStage.set("socks-domain-validated");
-                remote.connect(new InetSocketAddress(HOST,443),5000); remote.setSoTimeout(12000); remoteConnected.incrementAndGet(); lastStage.set("upstream-connected");
+                // Test-only ADB reverse: leave native end-to-end TLS and the SOCKS destination intact.
+                remote.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),relayPort),5000); remote.setSoTimeout(12000); remoteConnected.incrementAndGet(); lastStage.set("upstream-connected");
                 output.write(new byte[]{5,0,0,1,127,0,0,1,0,0}); output.flush();
                 exec.submit(() -> { try { pipe(input,remote.getOutputStream(),uploaded); } catch(IOException ignored) {} finally { try {remote.close();}catch(IOException ignored){} } });
                 pipe(remote.getInputStream(),output,downloaded);
@@ -136,7 +139,10 @@ public final class NativeExitTest {
         stageGeodata(context);
         Seq.setContext(context.getApplicationContext());
         Libv2ray.initCoreEnv(context.getFilesDir().getAbsolutePath(),"");
-        try(FixtureProxy proxy=new FixtureProxy()) {
+        String relay = InstrumentationRegistry.getArguments().getString("fixture_relay_port");
+        assertNotNull(relay); assertTrue(relay.matches("[1-9][0-9]{0,4}"));
+        int relayPort = Integer.parseInt(relay); assertTrue(relayPort > 1024 && relayPort <= 65535);
+        try(FixtureProxy proxy=new FixtureProxy(relayPort)) {
             CoreController core=Libv2ray.newCoreController(null);
             assertEquals(0L,core.noraExitGeneration());
             long first;
@@ -165,6 +171,9 @@ public final class NativeExitTest {
                 finally { core.stopLoop(); }
             }
             assertEquals(2,proxy.connects.get());
+            assertEquals(2,proxy.remoteConnected.get());
+            assertTrue(proxy.uploaded.get()>0 && proxy.downloaded.get()>0);
+            android.util.Log.i("NoraExitQA", proxy.evidence());
         }
     }
 }

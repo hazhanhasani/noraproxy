@@ -114,7 +114,9 @@ jobs:
           adb start-server
           emulator -avd nora-xray-exit -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swangle -camera-back none -camera-front none > "$RUNNER_TEMP/xray-exit-emulator.log" 2>&1 &
           pid=$!
-          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -50 "$RUNNER_TEMP/xray-exit-emulator.log" || true; fi; kill "$pid" || true; exit "$rc"' EXIT
+          relay_pid=""
+          relay_port=""
+          trap 'rc=$?; if [ -n "$relay_port" ]; then adb reverse --remove "tcp:$relay_port" || true; fi; if [ -n "$relay_pid" ]; then kill "$relay_pid" || true; fi; if [ -f "$RUNNER_TEMP/fixture-relay.json" ]; then cat "$RUNNER_TEMP/fixture-relay.json"; fi; if [ "$rc" -ne 0 ]; then tail -50 "$RUNNER_TEMP/xray-exit-emulator.log" || true; fi; kill "$pid" || true; exit "$rc"' EXIT
           for i in {1..120}; do
             kill -0 "$pid"
             if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then break; fi
@@ -123,11 +125,26 @@ jobs:
           adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
           # Ensure the exact immutable fixture is actually reachable, not a local override.
           curl -fsSL --max-time 20 "https://raw.githubusercontent.com/hazhanhasani/noraproxy/$FIXTURE_SHA/qa/xray-exit/fixture.json" | diff -u qa/xray-exit/fixture.json -
+          # Only the disposable SOCKS peer uses this loopback TCP bridge. Native
+          # TLS still authenticates raw.githubusercontent.com without overrides.
+          python3 -u qa/xray-exit/native/fixture_relay.py "$RUNNER_TEMP/fixture-relay.port" "$RUNNER_TEMP/fixture-relay.json" &
+          relay_pid=$!
+          for i in {1..30}; do
+            kill -0 "$relay_pid"
+            if [ -s "$RUNNER_TEMP/fixture-relay.port" ]; then break; fi
+            sleep 0.2
+          done
+          relay_port="$(cat "$RUNNER_TEMP/fixture-relay.port")"
+          [[ "$relay_port" =~ ^[1-9][0-9]{0,4}$ ]]
+          (( relay_port > 1024 && relay_port <= 65535 ))
+          adb reverse "tcp:$relay_port" "tcp:$relay_port"
           adb install qa/xray-exit/android/app/build/outputs/apk/debug/app-debug.apk
           adb install qa/xray-exit/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w -e class app.noraproxy.xrayexitqa.NativeExitTest -e fixture_sha "$FIXTURE_SHA" app.noraproxy.xrayexitqa.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/xray-exit-result.txt"
+          adb shell am instrument -w -e class app.noraproxy.xrayexitqa.NativeExitTest -e fixture_sha "$FIXTURE_SHA" -e fixture_relay_port "$relay_port" app.noraproxy.xrayexitqa.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/xray-exit-result.txt"
           grep -F 'OK (1 test)' "$RUNNER_TEMP/xray-exit-result.txt"
           ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$RUNNER_TEMP/xray-exit-result.txt"
+          adb logcat -d -s NoraExitQA:I '*:S' | tail -5
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); assert len(p)==2 and all(s["connected"] and s["up"]>0 and s["down"]>0 for s in p),p; print("Two independent host TCP sessions exchanged actual TLS bytes")' "$RUNNER_TEMP/fixture-relay.json"
 
   latest-xray-host-compatibility:
     if: github.repository == 'hazhanhasani/noraproxy' && github.event.pull_request.head.repo.full_name == github.repository
