@@ -113,9 +113,9 @@ public final class NativeExitTest {
     // The pinned Xray mmap loader requires a real file before asset fallback.
     private static void stageGeodata(Context context) throws Exception {
         String[][] files = {
-            {"geoip-only-cn-private.dat","a63938a2af350871834c8274f5ca1c250c3278717d736c1d8c34677579efb063"},
-            {"geoip.dat","ac3e7bb90566c300e97c7f24028636391726958ee0d566410d7db27310517f68"},
-            {"geosite.dat","47af8437698219b249a615e2397a812b7845200a163a24ed866abd6fc264b155"}
+            {"geoip-only-cn-private.dat","556603e1daa00d5977cc2f8723efd22e7286b1e2a30bc3b0c08b35cc6bdbec8c"},
+            {"geoip.dat","ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc"},
+            {"geosite.dat","e54bde4aa4815a0c31c1ce3d56b2c7a4d92bc91fe11156c61d99b644db9f6322"}
         };
         for (String[] entry: files) {
             File out = new File(context.getFilesDir(),entry[0]);

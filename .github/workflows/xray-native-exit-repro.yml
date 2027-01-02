@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/xray-native-exit-repro.yml'
       - 'qa/xray-exit/native/**'
+      - 'qa/xray-exit/android/**'
 permissions:
   contents: read
 concurrency:
@@ -145,7 +146,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$FIXTURE_SHA"
-          python3 -c 'import json,hashlib,pathlib; p=pathlib.Path("qa/xray-exit/android/app/libs/libv2ray.aar"); assert hashlib.sha256(p.read_bytes()).hexdigest()==json.load(open("proof/manifest.json"))["candidate_sha256"]'
+          python3 - <<'PYTHON'
+          import hashlib, json, re
+          from pathlib import Path
+          aar = Path("qa/xray-exit/android/app/libs/libv2ray.aar")
+          fixture = Path("qa/xray-exit/android/app/src/androidTest/java/app/noraproxy/xrayexitqa/NativeExitTest.java")
+          manifest = json.loads(Path("proof/manifest.json").read_text())
+          assert hashlib.sha256(aar.read_bytes()).hexdigest() == manifest["candidate_sha256"]
+          pinned = dict(re.findall(r'\{"([\w.-]+\.dat)","([a-f0-9]{64})"\}', fixture.read_text()))
+          expected = {name.removeprefix("assets/"): digest for name, digest in manifest["archive_entries"].items() if name.startswith("assets/")}
+          assert pinned == expected, "JNI fixture geodata pins differ from verified upstream assets"
+          print("Exact reproduced candidate and all JNI fixture geodata pins verified")
+          PYTHON
       - name: Assemble isolated QA app and instrumentation
         working-directory: qa/xray-exit/android
         run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
