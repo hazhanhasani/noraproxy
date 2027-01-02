@@ -33,6 +33,12 @@ class Lane:
 
 
 def predecessor_lanes(version: str) -> tuple[Lane, ...]:
+    if version == "0.4.2":
+        return (
+            *predecessor_lanes("0.4.2-beta.1")[:2],
+            Lane("0.4.2-beta.1", 4000267, "fa03b9c0ac820fcc1bd0067d7e3115078cfea6e6c927ea0fd6ea2432471e4da6", True),
+            Lane("0.4.2-beta.1", 4000267, "ed89e66c6020c96a648bfcfb555d1367ed0e4c884e0aeff74dfe04498238b76c", False),
+        )
     if version == "0.4.2-beta.1":
         return (
             Lane("0.4.1", 4000266, "e716932a0db198dc9a2f280360bcc926fafc7ecfbb8b165a9c6d1b46e8dc4439", True),
