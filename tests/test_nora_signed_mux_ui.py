@@ -1,10 +1,28 @@
 """Synthetic accessibility-tree checks; actual device actions run on hosted QA."""
 import unittest
+from unittest.mock import patch, call
+from scripts import nora_signed_mux_ui as mux
 from xml.etree import ElementTree as ET
 from scripts.nora_signed_mux_ui import field_value, numeric_text, title_matches
 
 
 class FixtureSemantics(unittest.TestCase):
+    def test_old_profile_ready_requires_exact_imported_profile_not_home_cta(self):
+        # A VLESS profile can be auto-selected: Home now contains Connect,
+        # not Choose location. Verify the actual entry before any force-stop.
+        with patch.object(mux, "ui") as ui, patch.object(mux, "tab") as tab, \
+                patch.object(mux, "scroll_until") as scroll:
+            mux.verify_old_fixture()
+            tab.assert_called_once_with("اشتراک")
+            self.assertEqual(scroll.call_args_list, [
+                call("کانفیگ‌ها", click=True, exact=True),
+                call(mux.FIXTURE_NAME, click=True, exact=True),
+            ])
+            self.assertEqual(ui.return_value.find.call_args_list, [
+                call("ویرایش کانفیگ"),
+                call("بستن", tap=True),
+            ])
+
     def test_numeric_value_not_substring_or_another_field(self):
         tree = ET.fromstring('''<hierarchy><node package="app.noraproxy">
             <node package="app.noraproxy" class="android.widget.EditText" text="137" bounds="[10,100][300,180]" />

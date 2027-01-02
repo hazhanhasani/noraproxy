@@ -155,10 +155,21 @@ def legacy_number(title, desired, change):
     ui().find("تأیید" if change else "لغو", tap=True)
 
 
+def verify_old_fixture():
+    # A directly imported VLESS profile can be selected automatically, so
+    # Home may show Connect instead of Choose location. Proof of readiness
+    # is the exact real profile in the subscription list, not the Home CTA.
+    tab("اشتراک")
+    scroll_until("کانفیگ‌ها", click=True, exact=True)
+    scroll_until(FIXTURE_NAME, click=True, exact=True)
+    ui().find("ویرایش کانفیگ")
+    ui().find("بستن", tap=True)
+
+
 def open_candidate_profile():
     tab("اشتراک")
     scroll_until("کانفیگ‌ها", click=True, exact=True)
-    scroll_until(FIXTURE_NAME, click=True)
+    scroll_until(FIXTURE_NAME, click=True, exact=True)
     ui().find("ویرایش کانفیگ")
 
 
@@ -209,8 +220,10 @@ def lane(signed_dir, proof_path, scenario, apksigner):
         settings_ready("افزودن اشتراک")
         # A literal test-only UUID/loopback route, never a customer's server.
         share("vless://2e1a790b-5db9-4051-9018-10b02ab9b545@127.0.0.1:43031?encryption=none&type=tcp#" + FIXTURE_NAME)
-        launch()
-        settings_ready("انتخاب لوکیشن")
+        # Do not force-stop while asynchronous import is still persisting.
+        settings_ready("اشتراک")
+        verify_old_fixture()
+        print("Exact public predecessor imported the synthetic VLESS profile.", flush=True)
         legacy_mux_screen()
         scroll_until("فعال کردن Mux", click=True)
         desired_udp = "-1" if full else "9"
@@ -219,7 +232,8 @@ def lane(signed_dir, proof_path, scenario, apksigner):
         # Restart the OLD signed app and read the actual dialogs again. This
         # proves persistence before the candidate ever executes migration.
         launch()
-        settings_ready("انتخاب لوکیشن")
+        settings_ready("اشتراک")
+        verify_old_fixture()
         legacy_mux_screen()
         legacy_number(OLD_TCP, "137", change=False)
         legacy_number(OLD_UDP, desired_udp, change=False)
