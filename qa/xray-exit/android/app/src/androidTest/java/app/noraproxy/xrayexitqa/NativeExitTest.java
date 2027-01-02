@@ -89,7 +89,7 @@ public final class NativeExitTest {
     private static String config(int port,String kind) throws Exception {
         JSONArray outs = new JSONArray().put(new JSONObject().put("tag","direct").put("protocol","freedom"));
         if ("socks".equals(kind)) outs.put(new JSONObject().put("tag","proxy").put("protocol","socks")
-            .put("settings",new JSONObject().put("servers",new JSONArray().put(new JSONObject().put("address","127.0.0.1").put("port",port)))));
+            .put("settings",new JSONObject().put("address","127.0.0.1").put("port",port)));
         if ("direct".equals(kind)) outs.put(new JSONObject().put("tag","proxy").put("protocol","freedom"));
         // Actual bundled geosite assets and catch-all direct emulate the normal
         // routing conflict that made conservative Android rule inference fail.
