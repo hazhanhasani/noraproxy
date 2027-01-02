@@ -6,7 +6,7 @@
 <p>کلاینت رایگان و متن‌باز مدیریت اشتراک و اتصال برای اندروید و ویندوز.</p>
 
 <!-- nora-release-badges:start -->
-<a href="https://hazhanhasani.github.io/noraproxy/#download"><img src="assets/readme/download-android.svg" alt="اندروید · نسخهٔ پایدار ۰٫۴٫۱" width="204" height="52"></a>
+<a href="https://hazhanhasani.github.io/noraproxy/#download"><img src="assets/readme/download-android.svg" alt="اندروید · نسخهٔ پایدار ۰٫۴٫۲" width="204" height="52"></a>
 &nbsp;
 <a href="https://hazhanhasani.github.io/noraproxy/#windows-download"><img src="assets/readme/download-windows.svg" alt="ویندوز x64 · پیش‌نمایش ۰٫۲٫۷" width="204" height="52"></a>
 <!-- nora-release-badges:end -->
