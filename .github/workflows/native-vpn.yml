@@ -592,7 +592,9 @@ jobs:
           set -euo pipefail
           target=upstream/V2rayNG/app/src/androidTest/java/com/v2ray/ang/ui/main
           mkdir -p "$target"
-          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt "$target/"
+          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt native-vpn/androidTest/NoraMuxEditorUiTest.kt "$target/"
+          sed -i '/androidTestImplementation(libs.androidx.espresso.core)/a\    androidTestImplementation("androidx.compose.ui:ui-test-junit4")' upstream/V2rayNG/app/build.gradle.kts
+          grep -Fx '    androidTestImplementation("androidx.compose.ui:ui-test-junit4")' upstream/V2rayNG/app/build.gradle.kts
           (cd upstream/V2rayNG && ./gradlew --no-daemon :app:assemblePlaystoreDebugAndroidTest)
       - name: Upload test-only subscription instrumentation APK
         if: github.event_name == 'pull_request'
@@ -762,7 +764,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || (github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' || github.event.pull_request.head.ref == 'feat/android-v2rayng-2410-xray-261231') && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
+        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || github.event.pull_request.head.ref == 'feat/android-v2rayng-2410-xray-261231' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression","mux-editor-regression"]' || github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
@@ -781,7 +783,7 @@ jobs:
           path: debug
           merge-multiple: true
       - name: Download the isolated subscription fixture APK
-        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression'
+        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression' || matrix.check == 'mux-editor-regression'
         uses: actions/download-artifact@v4
         with:
           name: NoraProxy-Refresh-Instrumentation
@@ -845,6 +847,8 @@ jobs:
             python3 -u scripts/nora_release_mirror_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           elif [[ "${{ matrix.check }}" == "active-exit-regression" ]]; then
             python3 -u scripts/nora_active_exit_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
+          elif [[ "${{ matrix.check }}" == "mux-editor-regression" ]]; then
+            python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk --editor
           elif [[ "${{ matrix.check }}" == "subscription-refresh-regression" ]]; then
             python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           else

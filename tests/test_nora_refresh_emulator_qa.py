@@ -30,6 +30,28 @@ class RefreshEmulatorSequenceTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "exerciseLiveRefresh"):
             self.driver.run_instrumentation("test/runner", "exerciseLiveRefresh", 39081)
 
+    def test_editor_instrumentation_uses_exact_separate_class_and_requires_success(self):
+        self.driver.adb.return_value = "OK (1 test)"
+        self.driver.run_instrumentation("test/runner", "mobileReviewSave", 39081,
+                                        test_class="NoraMuxEditorUiTest")
+        self.assertIn("com.v2ray.ang.ui.main.NoraMuxEditorUiTest#mobileReviewSave",
+                      self.driver.adb.call_args.args)
+        self.driver.adb.return_value = "FAILURES!!! Tests run: 1, Failures: 1"
+        with self.assertRaisesRegex(AssertionError, "tvReviewSave"):
+            self.driver.run_instrumentation("test/runner", "tvReviewSave", 39081,
+                                            test_class="NoraMuxEditorUiTest")
+
+    def test_editor_lane_is_independent_of_subscription_socket_test(self):
+        self.driver.install_runner = Mock(return_value="test/runner")
+        self.driver.run_instrumentation = Mock()
+        self.driver.prepare_disposable = Mock()
+        self.driver.run_editor(Path("fixture.apk"))
+        self.driver.prepare_disposable.assert_called_once()
+        self.driver.install_runner.assert_called_once_with(Path("fixture.apk"))
+        calls = self.driver.run_instrumentation.call_args_list
+        self.assertEqual([x.args[1] for x in calls], ["mobileReviewSave", "tvReviewSave"])
+        self.assertTrue(all(x.kwargs["test_class"] == "NoraMuxEditorUiTest" for x in calls))
+
     def test_driver_requires_both_actual_closed_requests(self):
         for counts in ((1, 1), (2, 1), (3, 2)):
             with self.subTest(counts=counts), self.assertRaises(AssertionError):

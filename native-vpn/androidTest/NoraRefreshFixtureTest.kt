@@ -184,7 +184,9 @@ class NoraRefreshFixtureTest {
             }
             assertEquals(ambiguous, MmkvManager.decodeServerRaw(standalone))
         } finally {
-            ids.forEach { MmkvManager.removeServer(it) }
+            val rawStorage = MMKV.mmkvWithID("SERVER_RAW", MMKV.MULTI_PROCESS_MODE)
+            ids.forEach { MmkvManager.removeServer(it); rawStorage.remove(it) }
+            rawStorage.sync()
             if (oldMode == null) prefs.remove(AppConfig.PREF_MODE) else prefs.encode(AppConfig.PREF_MODE, oldMode)
             prefs.sync()
         }
@@ -560,24 +562,36 @@ class NoraRefreshFixtureTest {
         assertEquals("http://127.0.0.1:$port/subscription", MmkvManager.decodeSubscription(group)?.url)
         assertEquals(0 to 0, socketState(port))
         // A genuine cold Activity launch starts the first refresh.
+        val started = SystemClock.elapsedRealtime()
         launchMain()
         clickVisible("لوکیشن‌ها")
+        val entered = SystemClock.elapsedRealtime() - started
         // Track the exact labels seen in a single accessibility snapshot.
+        // On failure retain only synthetic timing/semantics and current model
+        // state: distinguish an actual timeout from a stale/slow UI snapshot.
         var evidence = ""
+        var attempts = 0
         try {
             await("156 cached routes and active cancellation during first request", 12_000) {
+                val beforeSnapshot = SystemClock.elapsedRealtime()
                 val rows = visibleNodes()
+                val snapshotMs = SystemClock.elapsedRealtime() - beforeSnapshot
                 val action = control(rows, cancel)
                 val saved = hasCachedLocations(rows)
                 val socket = socketState(port)
-                evidence = "cached=$saved cancel=${action != null} ping=${control(rows, ping) != null} socket=$socket"
+                attempts++
+                evidence = "cached=$saved cancel=${action != null} ping=${control(rows, ping) != null} socket=$socket " +
+                    "enteredMs=$entered snapshotMs=$snapshotMs elapsedMs=${SystemClock.elapsedRealtime() - started} " +
+                    "attempts=$attempts cancelNodes=${rows.filter { cancel in it.label }.map { "enabled=${it.enabled}:actions=${it.actions}" }} " +
+                    "pingNodes=${rows.filter { it.label == ping }.map { "enabled=${it.enabled}:actions=${it.actions}" }}"
                 if (!saved || action == null || socket != (1 to 0)) return@await false
                 assertNull("Ping must be disabled while refresh is running", control(rows, ping))
                 closeLiveRequest(port, 1, action)
                 true
             }
         } catch (failure: AssertionError) {
-            throw AssertionError("Cold refresh UI evidence: $evidence", failure)
+            val model = runCatching { modelEvidence(currentModel()) }.getOrElse { "unavailable" }
+            throw AssertionError("Cold refresh UI evidence: $evidence model=[$model]", failure)
         }
         await("cached locations and available ping after cancellation") {
             val rows = visibleNodes()
