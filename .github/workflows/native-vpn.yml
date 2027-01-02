@@ -6,6 +6,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/build_nora_xray_exit.sh"
+      - "scripts/nora_xray_notices.py"
       - "scripts/nora_settings_overlay.py"
       - "scripts/nora_advanced_overlay.py"
       - "tests/test_nora_settings_overlay.py"
@@ -42,6 +44,8 @@ on:
     paths:
       - "native-vpn/**"
       - "scripts/prepare_native_vpn.py"
+      - "scripts/build_nora_xray_exit.sh"
+      - "scripts/nora_xray_notices.py"
       - "scripts/nora_settings_overlay.py"
       - "scripts/nora_advanced_overlay.py"
       - "tests/test_nora_settings_overlay.py"
@@ -170,8 +174,62 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  # Match the two successful independent reproduction environments exactly.
+  # Gomobile picks the highest installed android.jar; the application job
+  # installs SDK 37.1 and a second NDK. Keep the library build in its own job.
+  xray-exit-core:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
+          path: xray-upstream
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
+      - name: Build exact verified four-ABI Nora native exit extension and source notices
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'ndk;29.0.14206865'
+          ORIGINAL="$RUNNER_TEMP/official-xray/libv2ray.aar"
+          mkdir -p "$(dirname "$ORIGINAL")" "$RUNNER_TEMP/nora-repro"
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.31/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.31 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
+          python3 -m unittest discover -s native-vpn/xray-exit-source -p test_abi_manifest.py -v
+          python3 -m unittest discover -s tests -p 'test_nora_xray_*.py' -v
+          bash scripts/build_nora_xray_exit.sh xray-upstream "$ORIGINAL" "$RUNNER_TEMP/nora-repro/libv2ray.aar" "$RUNNER_TEMP/nora-repro/xray-native"
+          python3 scripts/verify_xray_artifact.py "$RUNNER_TEMP/nora-repro/libv2ray.aar" 638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nora-xray-exit-verified
+          path: ${{ runner.temp }}/nora-repro/
+          if-no-files-found: error
+          retention-days: 2
+
   build-native-vpn:
-    needs: openvpn-core
+    needs: [openvpn-core, xray-exit-core]
     permissions:
       contents: read
     outputs:
@@ -251,43 +309,21 @@ jobs:
           mkdir -p upstream/V2rayNG/app/libs
           cp -r upstream/libs/. upstream/V2rayNG/app/libs/
 
-      - name: Select pinned upstream Xray AAR
-        id: xray
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "tag=v26.12.31" >> "$GITHUB_OUTPUT"
-          echo "sha256=bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e" >> "$GITHUB_OUTPUT"
-
-      - name: Restore pinned libv2ray AAR cache
-        id: aar
-        uses: actions/cache@v4
+      - name: Download this run's independently verified native exit library and notices
+        uses: actions/download-artifact@v4
         with:
-          path: upstream/V2rayNG/app/libs/libv2ray.aar
-          key: noraproxy-libv2ray-${{ steps.xray.outputs.tag }}-${{ steps.xray.outputs.sha256 }}
+          name: nora-xray-exit-verified
+          path: xray-exit-verified
 
-      - name: Download pinned native Xray library
-        if: steps.aar.outputs.cache-hit != 'true'
-        env:
-          TAG: ${{ steps.xray.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Recheck exact candidate bytes and install verified notices
         shell: bash
         run: |
           set -euo pipefail
-          DEST="upstream/V2rayNG/app/libs/libv2ray.aar"
-          curl -fLSs --connect-timeout 20 --max-time 300 --retry 4 --retry-all-errors \
-            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar" \
-            -o "$DEST" || gh release download "$TAG" -R 2dust/AndroidLibXrayLite \
-            -p libv2ray.aar -D upstream/V2rayNG/app/libs --clobber
-
-      - name: Verify native Xray library on cache hit or download
-        env:
-          EXPECTED_SHA256: ${{ steps.xray.outputs.sha256 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s tests -p test_nora_xray_artifact.py -v
-          python3 scripts/verify_xray_artifact.py upstream/V2rayNG/app/libs/libv2ray.aar "$EXPECTED_SHA256"
+          cmp native-vpn/xray-exit-source/reproducible-manifest.json xray-exit-verified/xray-native/reproducible-manifest.json
+          python3 scripts/verify_xray_artifact.py xray-exit-verified/libv2ray.aar 638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400
+          cp xray-exit-verified/libv2ray.aar upstream/V2rayNG/app/libs/libv2ray.aar
+          mkdir -p upstream/V2rayNG/app/src/main/assets/licenses
+          cp -r xray-exit-verified/xray-native upstream/V2rayNG/app/src/main/assets/licenses/
 
       - name: Install only this run's embedded OpenVPN libraries and notices
         uses: actions/download-artifact@v4
@@ -556,7 +592,7 @@ jobs:
           set -euo pipefail
           target=upstream/V2rayNG/app/src/androidTest/java/com/v2ray/ang/ui/main
           mkdir -p "$target"
-          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt "$target/"
+          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt "$target/"
           (cd upstream/V2rayNG && ./gradlew --no-daemon :app:assemblePlaystoreDebugAndroidTest)
       - name: Upload test-only subscription instrumentation APK
         if: github.event_name == 'pull_request'
@@ -726,7 +762,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
+        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || (github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' || github.event.pull_request.head.ref == 'feat/android-v2rayng-2410-xray-261231') && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
@@ -745,7 +781,7 @@ jobs:
           path: debug
           merge-multiple: true
       - name: Download the isolated subscription fixture APK
-        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression'
+        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression'
         uses: actions/download-artifact@v4
         with:
           name: NoraProxy-Refresh-Instrumentation
@@ -807,6 +843,8 @@ jobs:
             python3 scripts/nora_ui_smoke.py debug/*_x86_64.apk
           elif [[ "${{ matrix.check }}" == "release-mirror-regression" ]]; then
             python3 -u scripts/nora_release_mirror_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
+          elif [[ "${{ matrix.check }}" == "active-exit-regression" ]]; then
+            python3 -u scripts/nora_active_exit_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           elif [[ "${{ matrix.check }}" == "subscription-refresh-regression" ]]; then
             python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           else
@@ -818,6 +856,14 @@ jobs:
         with:
           name: NoraProxy-Android-Theme-Proof
           path: android-theme-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Keep isolated active-exit UI proof
+        if: always() && matrix.check == 'active-exit-regression'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoraProxy-Active-Exit-UI-Proof
+          path: android-previews/active-exit-*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep review images from the empty offline emulator

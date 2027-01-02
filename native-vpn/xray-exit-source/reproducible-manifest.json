@@ -1,0 +1,21 @@
+{
+  "archive_entries": {
+    "AndroidManifest.xml": "66e381342f6e5f146701f7ab1ec44de4bf0d9b01f9d024adb879e5f571a99d7a",
+    "R.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "assets/geoip-only-cn-private.dat": "556603e1daa00d5977cc2f8723efd22e7286b1e2a30bc3b0c08b35cc6bdbec8c",
+    "assets/geoip.dat": "ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc",
+    "assets/geosite.dat": "e54bde4aa4815a0c31c1ce3d56b2c7a4d92bc91fe11156c61d99b644db9f6322",
+    "classes.jar": "46966c78df4231c11adc9b7d825b5d1c6ea9d8b43fbb452ff3de8803f0a04bdc",
+    "jni/arm64-v8a/libgojni.so": "f2d2695c7c942806bc99159c0140ab5b683a817b84f82105cc6eb2f62762663e",
+    "jni/armeabi-v7a/libgojni.so": "050093ef0e57f04f70faf1ec9af4dbb25b548aef701e1840d631e1b6b0ea097f",
+    "jni/x86/libgojni.so": "aac7fe9b95960d42439219777940d81f32fb43ee595c70accb3ef11d935c9308",
+    "jni/x86_64/libgojni.so": "abe68fa9e47cdb469deaa5cb4c5011497f20f7257987285a6a77aa8cd2fd6bed",
+    "proguard.txt": "b401f02866543dbcdb5ea1133172293135ca0f6483ac43c2c073e27680f67458"
+  },
+  "candidate_sha256": "638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400",
+  "controller_patch_sha256": "d572881b6baee862cc16fe8cd31ceb068d47ccbd57c0aa8c756effc6c1d9cf9f",
+  "native_sha256": "e31477cebc03d9f3fcb56941006fc0b9d829f12009248ac92f5dbcff7eb087c8",
+  "official_aar_sha256": "bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e",
+  "source": "3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75",
+  "toolchain": "Go 1.27.5; mobile v0.0.0-20261210021432-8278c22f72ca; NDK 29.0.14206865; Android API 24"
+}

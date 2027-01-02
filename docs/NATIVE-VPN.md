@@ -53,7 +53,7 @@ Do not log credentials; minimize HTTP redirects and secret propagation. Remote s
 - Official v2rayNG and its git submodules checked out to upstream/
 - Android SDK 37 + NDK 30.0.16248370
 - JDK 21 and the upstream Gradle wrapper
-- Upstream-matched libv2ray.aar from AndroidLibXrayLite tag
+- Modified, reproducible AndroidLibXrayLite v26.12.31 four-ABI AAR, built from pinned source and verified manifest. See [corresponding source and build instructions](../native-vpn/xray-exit-source/README.md).
 
 Run scripts/prepare_native_vpn.py, then the upstream Gradle playstore debug build. CI executes these tasks and uploads the native APK after success.
 

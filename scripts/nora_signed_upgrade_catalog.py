@@ -33,6 +33,36 @@ class Lane:
 
 
 def predecessor_lanes(version: str) -> tuple[Lane, ...]:
+    if version == "0.4.3-beta.1":
+        return (
+            Lane("0.4.2", 4000268, "bef6ba9df5c10503c711155e45df12866ff3686c0a8d0df1eb6bf3133e3b4d94", True),
+            Lane("0.4.2", 4000268, "8a099b6e4425dd87ad63e04f4ceb9c4f319ab0825b0420ccf5677480ee3f50b4", False),
+            *predecessor_lanes("0.4.2")[2:],
+        )
+    if version == "0.4.2":
+        return (
+            *predecessor_lanes("0.4.2-beta.1")[:2],
+            Lane("0.4.2-beta.1", 4000267, "fa03b9c0ac820fcc1bd0067d7e3115078cfea6e6c927ea0fd6ea2432471e4da6", True),
+            Lane("0.4.2-beta.1", 4000267, "ed89e66c6020c96a648bfcfb555d1367ed0e4c884e0aeff74dfe04498238b76c", False),
+        )
+    if version == "0.4.2-beta.1":
+        return (
+            Lane("0.4.1", 4000266, "e716932a0db198dc9a2f280360bcc926fafc7ecfbb8b165a9c6d1b46e8dc4439", True),
+            Lane("0.4.1", 4000266, "068a926a55d63f499e07c73900e3935c91d9a77682302154e766c938ea2c1ed4", False),
+            *predecessor_lanes("0.4.1")[2:],
+        )
+    if version == "0.4.1":
+        return (
+            *predecessor_lanes("0.4.1-beta.3")[:2],
+            Lane("0.4.1-beta.3", 4000265, "05f97da92e52a3e62cd90735427adb41587b396565a731be51707e4b62ba96a8", True),
+            Lane("0.4.1-beta.3", 4000265, "ee266b3fe3b3c76546a6f425dc1ad86c3c5ba161529e59791595cd41b882795b", False),
+        )
+    if version == "0.4.1-beta.3":
+        return (
+            *predecessor_lanes("0.4.1-beta.2")[:2],
+            Lane("0.4.1-beta.2", 4000264, "2fccd55c02ac0007fdf9a6d00812b38ee2217e7c276265d814e0523c981786af", True),
+            Lane("0.4.1-beta.2", 4000264, "0ac43e3153342ae2f579143e453f25f74f334c4cde3c6f21ad10601e7b9eb6db", False),
+        )
     if version == "0.4.1-beta.2":
         return (
             *predecessor_lanes("0.4.1-beta.1")[:2],

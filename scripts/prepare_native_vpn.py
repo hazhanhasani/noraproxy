@@ -9,6 +9,7 @@ import subprocess
 if __package__:
     from .nora_subscription_privacy import protect_subscription_refresh_logs
     from .nora_visit_overlay import apply_visit_overlay
+    from .nora_auto_exit_overlay import apply_auto_exit_overlay
     from .nora_protocols import stage_protocols
     from .nora_geo_asset_tests import prepare_geo_asset_tests
     from .nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -16,9 +17,11 @@ if __package__:
     from .nora_advanced_overlay import apply_advanced_overlay
     from .nora_mux_review_overlay import apply_mux_review_overlay
     from .nora_mux_migration_overlay import apply_mux_migration_overlay
+    from .nora_legacy_custom_overlay import apply_legacy_custom_overlay
 else:
     from nora_subscription_privacy import protect_subscription_refresh_logs
     from nora_visit_overlay import apply_visit_overlay
+    from nora_auto_exit_overlay import apply_auto_exit_overlay
     from nora_protocols import stage_protocols
     from nora_geo_asset_tests import prepare_geo_asset_tests
     from nora_theme_geo_overlay import prepare_nora_theme_geography
@@ -26,6 +29,7 @@ else:
     from nora_advanced_overlay import apply_advanced_overlay
     from nora_mux_review_overlay import apply_mux_review_overlay
     from nora_mux_migration_overlay import apply_mux_migration_overlay
+    from nora_legacy_custom_overlay import apply_legacy_custom_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream"
@@ -44,6 +48,19 @@ def replace(path, old, new):
     if old not in value:
         raise SystemExit("Missing known pinned upstream anchor in " + str(path) + ": " + old[:90])
     path.write_text(value.replace(old, new, 1), encoding="utf-8")
+
+def configure_nora_debug_build(gradle):
+    # Disposable debug and instrumentation builds must never initialize the real
+    # ad network or embed the production placement IDs. Release inherits defaults.
+    replace(gradle, '    buildTypes {\n        release {',
+            '    buildTypes {\n        debug {\n'
+            '            versionNameSuffix = "-dev"\n'
+            '            manifestPlaceholders["TapsellMediationAppKey"] = "00000000-0000-0000-0000-000000000000"\n'
+            '            buildConfigField("boolean", "NORA_TAPSELL_ENABLED", "false")\n'
+            '            buildConfigField("String", "NORA_TAPSELL_INTERSTITIAL_ZONE_ID", ' +
+            json.dumps('""') + ')\n'
+            '        }\n        release {')
+
 
 def configure_kotlin_android_plugin(settings):
     # Resolve Kotlin plugins from their published modules without depending on
@@ -428,6 +445,8 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraSelectionPolicy.kt"),
         ("native-vpn/NoraPowerController.kt",
          "java/com/v2ray/ang/ui/main/NoraPowerController.kt"),
+        ("native-vpn/NoraAutoExit.kt", "java/com/v2ray/ang/ui/main/NoraAutoExit.kt"),
+        ("native-vpn/NoraExitRouteGuard.kt", "java/com/v2ray/ang/ui/main/NoraExitRouteGuard.kt"),
         ("native-vpn/NoraActiveProbe.kt",
          "java/com/v2ray/ang/ui/main/NoraActiveProbe.kt"),
         ("native-vpn/NoraConnectionPhase.kt",
@@ -436,6 +455,7 @@ def prepare():
          "java/com/v2ray/ang/ui/main/NoraConnectionDiagnostics.kt"),
         ("native-vpn/NoraMuxMigrationPolicy.kt", "java/com/v2ray/ang/ui/main/NoraMuxMigrationPolicy.kt"),
         ("native-vpn/NoraMuxReviewPolicy.kt", "java/com/v2ray/ang/ui/main/NoraMuxReviewPolicy.kt"),
+        ("native-vpn/NoraLegacyCustomConfig.kt", "java/com/v2ray/ang/ui/main/NoraLegacyCustomConfig.kt"),
         ("native-vpn/NoraMuxProfileMigration.kt", "java/com/v2ray/ang/ui/main/NoraMuxProfileMigration.kt"),
         ("native-vpn/NoraMuxMigrationStore.kt", "java/com/v2ray/ang/ui/main/NoraMuxMigrationStore.kt"),
         ("native-vpn/NoraMuxSnapshotCodec.kt", "java/com/v2ray/ang/ui/main/NoraMuxSnapshotCodec.kt"),
@@ -473,6 +493,12 @@ def prepare():
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / from_name, to)
 
+    # Fixture implementation is compiled only into its matching build type.
+    for variant, name in (("debug", "NoraAdFixtureDebug.kt"), ("release", "NoraAdFixtureRelease.kt")):
+        target = APP / "src" / variant / "java/com/v2ray/ang/ui/main/NoraAdFixture.kt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "native-vpn" / name, target)
+
     apply_settings_overlay(SRC / "java/com/v2ray/ang/ui/mobile/SettingsActivity.kt")
 
     # Keep real advanced profile UI on the current group, not page zero.
@@ -482,7 +508,7 @@ def prepare():
     replace(SRC / "java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt",
             "    MainDestination.Promotion,\n", "")
 
-    for test_name in ("NoraMuxReviewPolicyTest.kt", "NoraMuxMigrationPolicyTest.kt", "NoraMuxProfileMigrationTest.kt", "NoraMuxMigrationStoreTest.kt", "NoraMuxSnapshotCodecTest.kt", "NoraMuxRefreshPolicyTest.kt", "EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraReleaseFeedTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt"):
+    for test_name in ("NoraLegacyCustomConfigTest.kt", "NoraMuxReviewPolicyTest.kt", "NoraMuxMigrationPolicyTest.kt", "NoraMuxProfileMigrationTest.kt", "NoraMuxMigrationStoreTest.kt", "NoraMuxSnapshotCodecTest.kt", "NoraMuxRefreshPolicyTest.kt", "EmbeddedOpenTunPlanTest.kt", "NativeTunnelTest.kt", "NoraReleasePolicyTest.kt", "NoraReleaseFeedTest.kt", "NoraInstallFlowTest.kt", "NoraProfileFormatsTest.kt", "NoraConnectionToolsTest.kt", "NoraSubscriptionUsageTest.kt", "NoraSubscriptionIdentityTest.kt", "NoraSubscriptionAlertsTest.kt", "NoraImportRouterTest.kt", "NoraForegroundRefreshTest.kt", "NoraGeoIpTest.kt", "NoraHttpTest.kt", "NoraRouteSelectorTest.kt", "NoraRouteHealthTest.kt", "NoraSmartEngineTest.kt", "NoraSelectionPolicyTest.kt", "NoraConnectionPhaseTest.kt", "NoraPowerControllerTest.kt", "NoraSettingsSearchTest.kt", "NoraActiveProbeTest.kt", "NoraConnectionDiagnosticsTest.kt", "NoraNetworkDiagnosticsTest.kt", "NoraBugReportPolicyTest.kt", "NoraSessionClockTest.kt", "NoraConnectionHistoryTest.kt", "NoraSelectionGoalTest.kt", "NoraDynamicThemeResolverTest.kt", "NoraThemeManifestAcceptanceTest.kt", "NoraThemeAstronomyTest.kt", "NoraThemeGeographyTest.kt", "NoraAutoExitTest.kt", "NoraExitRouteGuardTest.kt"):
         test_source = ROOT / "native-vpn/tests" / test_name
         test_target = APP / "src/test/java/com/v2ray/ang/ui/main" / test_name
         test_target.parent.mkdir(parents=True, exist_ok=True)
@@ -543,8 +569,8 @@ dependencies {
 }
 """)
     print("Tapsell integration: " + ("enabled" if enabled else "disabled (no real IDs)"))
-    replace(gradle, 'versionCode = 770', 'versionCode = 263')
-    replace(gradle, 'versionName = "2.4.10"', 'versionName = "0.4.1-beta.2"')
+    replace(gradle, 'versionCode = 770', 'versionCode = 268')
+    replace(gradle, 'versionName = "2.4.10"', 'versionName = "0.4.3-beta.1"')
     bundle_release_notes(ROOT / "release-notes", SRC / "assets/nora_changes.json",
                          re.search(r'^\s*versionName = "([0-9.]+(?:-beta\.[1-9][0-9]{0,8})?)"', gradle.read_text(), re.M)[1])
     # Keep debug installs below release installs on both upstream Gradle DSLs.
@@ -564,10 +590,7 @@ dependencies {
                 '                if (isFdroid) 5_000_000 + 100 * baseVersionCode + abiVersionCode + releaseVersionOffset\n'
                 '                else 4_000_000 + baseVersionCode + releaseVersionOffset\n'
                 '            )')
-    replace(gradle, '    buildTypes {\n        release {',
-            '    buildTypes {\n        debug {\n'
-            '            versionNameSuffix = "-dev"\n'
-            '        }\n        release {')
+    configure_nora_debug_build(gradle)
     # Both F-Droid and Play Store output names must use NoraProxy.
     output_names = gradle.read_text(encoding="utf-8")
     if "v2rayNG_" not in output_names:
@@ -1043,6 +1066,7 @@ tasks.withType<Test>().configureEach {
 }
 """)
     apply_visit_overlay(SRC, replace)
+    apply_auto_exit_overlay(SRC, replace)
     stage_protocols(ROOT, SRC, gradle, replace)
     # Unlike a missing field, zero explicitly disables TCP multiplexing in
     # the pinned core. Keep the separately enforced XDrive fallback unchanged.
@@ -1066,7 +1090,8 @@ tasks.withType<Test>().configureEach {
     fun vlessVisionFlowOnlyConfiguresXudpPool()""")
     apply_mux_review_overlay(APP, replace)
     apply_mux_migration_overlay(APP, replace)
-    print("Prepared NoraProxy v0.4.1-beta.2 over v2rayNG 2.4.10 (upstream e20a08a), package app.noraproxy")
+    apply_legacy_custom_overlay(APP, replace)
+    print("Prepared NoraProxy v0.4.3-beta.1 over v2rayNG 2.4.10 (upstream e20a08a), package app.noraproxy")
 
 if __name__ == "__main__":
     prepare()

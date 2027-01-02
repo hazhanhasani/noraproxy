@@ -15,8 +15,14 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('ref: ' + PIN, workflow)
         self.assertIn('noraproxy-hevtun-2.4.10-e20a08a-ndk30-v1', workflow)
         self.assertNotIn('noraproxy-hevtun-2.4.7', workflow)
-        self.assertIn('tag=v26.12.31', workflow)
-        self.assertIn('bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e', workflow)
+        self.assertIn('releases/download/v26.12.31/libv2ray.aar', workflow)
+        self.assertIn('ref: 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75', workflow)
+        asset_stage = (ROOT / 'native-vpn/xray-exit-source/stage_assets.py').read_text()
+        self.assertIn('bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e', asset_stage)
+        self.assertIn('638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400', workflow)
+        self.assertIn('needs: [openvpn-core, xray-exit-core]', workflow)
+        self.assertIn('cp xray-exit-verified/libv2ray.aar upstream/V2rayNG/app/libs/libv2ray.aar', workflow)
+        self.assertNotIn('Restore pinned libv2ray AAR cache', workflow)
 
     @unittest.skipUnless(os.environ.get('NORA_PREPARED_UPSTREAM'), 'requires staged upstream checkout')
     def test_latest_prepared_core_preserves_new_per_profile_mux_timeout_and_safe_file_picker(self):
@@ -152,13 +158,21 @@ class Upstream247Test(unittest.TestCase):
                 resolved.resolvedEntries.any { it.profile.noraMuxReason() != null }
         }) { "Nora Mux review required for a route dependency" }
 """, 1)
+                import difflib, json
+                delta = list(difflib.unified_diff(
+                    original.decode().splitlines(keepends=True),
+                    actual.decode().splitlines(keepends=True),
+                    fromfile='pinned-with-mux-guards', tofile='prepared-with-custom-compatibility'))
+                self.assertEqual(delta, json.loads((ROOT / 'tests/fixtures/core_custom_compatibility.expected.json').read_text()))
+                continue
             if path == 'core/CoreConfigContextBuilder.kt':
                 anchor = b'        val config = MmkvManager.decodeServerConfig(guid) ?: return null\n'
                 self.assertEqual(original.count(anchor), 1)
                 original = original.replace(anchor, anchor + b'        require(config.noraMuxReason() == null) { "Nora Mux review required" }\n', 1)
             if path == 'core/CoreServiceManager.kt':
-                # Only allow cancellation of the matching foreground probe in the daemon.
-                # Compare the rest of the service byte-for-byte, including VPN start/stop.
+                # Only allow the previously reviewed manual cancellation edits and the
+                # independently reviewed, exact auto-exit lifecycle delta. All other
+                # service bytes (including unchanged core startup/stop) are still checked.
                 original = original.replace(b'    private val connectionTestScope =',
                     b'    private var activeProbeId: String? = null\n    private val connectionTestScope =', 1)
                 original = original.replace(b'        connectionTestScope.launch {',
@@ -173,7 +187,14 @@ class Upstream247Test(unittest.TestCase):
                 }
 
                 AppConfig.MSG_MEASURE_DELAY -> {''', 1)
-            self.assertEqual(actual, original, path)
+                import difflib, json
+                delta = list(difflib.unified_diff(
+                    original.decode().splitlines(keepends=True),
+                    actual.decode().splitlines(keepends=True),
+                    fromfile='pinned-with-manual-probe', tofile='prepared-with-auto-exit'))
+                self.assertEqual(delta, json.loads((ROOT / 'tests/fixtures/core_service_auto_exit.expected.json').read_text()))
+            else:
+                self.assertEqual(actual, original, path)
         core = (base / 'core/CoreConfigManager.kt').read_text()
         self.assertIn('resolveUids(packages).ifEmpty { return null }', core)
         self.assertIn('key.appliesToAllApps', core)
@@ -220,7 +241,10 @@ class Upstream247Test(unittest.TestCase):
         self.assertIn('NoraHttp.exitBody(call)', (base / 'handler/SpeedtestManager.kt').read_text())
         core = (base / 'core/CoreServiceManager.kt').read_text()
         self.assertIn('activeProbeId == intent.getStringExtra("content")', core)
-        self.assertIn('if (time > 0 && isRunning())', core)
+        self.assertIn('coreController.fetchNoraExitOnce(nativeGeneration, url)', core)
+        self.assertIn('startNoraExit(service, exitTicket, coreController.noraExitGeneration())', core)
+        self.assertNotIn('SpeedtestManager.getRemoteIPInfo()', core)
+        self.assertNotIn('NoraExitRouteGuard', core)
         worker = (base / 'service/RealPingWorkerService.kt').read_text()
         self.assertIn('val endpoint = survey.measure(profile)', worker)
         self.assertIn('RealPingEvent.Result(guid, result, endpoint)', worker)
@@ -228,4 +252,4 @@ class Upstream247Test(unittest.TestCase):
         vm = (base / 'vm/MainViewModel.kt').read_text()
         self.assertIn('sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)', vm)
         self.assertIn('if (!cancelled) com.v2ray.ang.ui.main.NoraMeasurements.commit', vm)
-        self.assertIn('noraProbe.acceptExit(event.requestId, route', vm)
+        self.assertNotIn('noraProbe.acceptExit(event.requestId, route', vm)

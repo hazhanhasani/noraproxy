@@ -1,0 +1,5 @@
+# سنجش خودکار خروجی کانفیگ فعال
+
+One best-effort HTTPS country lookup when the daemon starts a genuinely new tunnel generation. No timer, periodic latency scan, subscription refresh, app-resume work or direct fallback. A network-driven actual core restart is a new generation; ordinary UI registration is not. Keep the existing manual ping independent. Do not retain or log the returned IP. Unknown country, unsupported routing, disabled listener, timeout or disconnected route stays unverified.
+
+Use the existing explicit local proxy and configured HTTPS endpoint only if the generated core configuration proves the request cannot be routed directly. Do not change routing, add listeners, or force bypass of customer policy. Conservative unsupported cases can be measured manually; improve coverage via verified runtime tests rather than guesses. The daemon owns the result and replays its current snapshot on registration. Its generation token invalidates late replies after stop/switch. UI must match actual connected GUID and reject stale broadcasts. No new provider or cost; limits and TLS enforced, no redirects.

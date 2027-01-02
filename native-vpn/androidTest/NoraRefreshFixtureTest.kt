@@ -112,6 +112,85 @@ class NoraRefreshFixtureTest {
         assertTrue(MmkvManager.decodeAllServerList().isEmpty())
     }
 
+    @Test fun legacyCustomConfigsUseNativeFlatRuntimeWithoutChangingRawStorage() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val prefs = MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE)
+        val oldMode = prefs.decodeString(AppConfig.PREF_MODE)
+        val rawOutbound = """{"tag":"legacy-proxy","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":43021,"users":[{"user":"fixture","pass":"test-only"}]}]}}"""
+        val full = """{"remarks":"Legacy fixture","inbounds":[],"outbounds":[$rawOutbound],"routing":{"rules":[]}}"""
+        val ids = mutableListOf<String>()
+        try {
+            // No TUN, no external traffic: exercise the exact compiled Xray core
+            // with a disposable loopback-only configuration.
+            assertTrue(prefs.encode(AppConfig.PREF_MODE, "PROXY"))
+            assertEquals(1, AngConfigManager.importBatchConfig(full, "", true).first)
+            val guid = MmkvManager.decodeAllServerList().single()
+            ids.add(guid)
+            assertEquals(full, MmkvManager.decodeServerRaw(guid))
+            val fullBuild = CoreConfigManager.getV2rayConfig(app, guid)
+            val pingBuild = CoreConfigManager.getV2rayConfig4Speedtest(app, guid)
+            assertTrue(fullBuild.errorMessage, fullBuild.status)
+            assertTrue(pingBuild.errorMessage, pingBuild.status)
+            for (build in listOf(fullBuild, pingBuild)) {
+                val proxy = JsonParser.parseString(build.content).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
+                val flat = proxy.getAsJsonObject("settings")
+                assertEquals("127.0.0.1", flat.get("address").asString)
+                assertEquals("fixture", flat.get("user").asString)
+                assertEquals("test-only", flat.get("pass").asString)
+                assertFalse(flat.has("servers"))
+            }
+            com.v2ray.ang.core.CoreNativeManager.initCoreEnv(app)
+            val core = libv2ray.Libv2ray.newCoreController(null)
+            try {
+                core.startLoop(fullBuild.content, 0)
+                assertTrue(core.isRunning)
+            } finally { core.stopLoop() }
+            assertFalse(core.isRunning)
+            assertEquals(full, MmkvManager.decodeServerRaw(guid))
+
+            // Legacy Mux cannot silently be ignored by the upgraded Go core.
+            val disputed = full.replace("\"protocol\":\"socks\"", "\"protocol\":\"socks\",\"mux\":{\"enabled\":true}")
+            MmkvManager.encodeServerRaw(guid, disputed)
+            for (build in listOf(CoreConfigManager.getV2rayConfig(app, guid), CoreConfigManager.getV2rayConfig4Speedtest(app, guid))) {
+                assertFalse(build.status)
+                assertTrue(build.content.isEmpty())
+                assertEquals(NoraLegacyCustomConfig.Reason.MUX.message, build.errorMessage)
+            }
+            assertEquals(disputed, MmkvManager.decodeServerRaw(guid))
+            MmkvManager.removeServer(guid)
+
+            // Standalone custom outbounds must not lose nested settings during
+            // import, or silently shorten the selected generated route.
+            assertEquals(1, AngConfigManager.importBatchConfig(rawOutbound, "", true).first)
+            val standalone = MmkvManager.decodeAllServerList().single()
+            ids.add(standalone)
+            assertEquals(rawOutbound, MmkvManager.decodeServerRaw(standalone))
+            assertEquals("127.0.0.1", MmkvManager.decodeServerConfig(standalone)?.server)
+            val output = CoreConfigManager.getV2rayConfig(app, standalone)
+            assertTrue(output.errorMessage, output.status)
+            val proxy = JsonParser.parseString(output.content).asJsonObject.getAsJsonArray("outbounds")
+                .map { it.asJsonObject }.single { it.get("tag").asString == "proxy" }
+            assertEquals("fixture", proxy.getAsJsonObject("settings").get("user").asString)
+            val ambiguous = rawOutbound.replace("\"port\":43021", "\"port\":43021,\"unknown\":true")
+            MmkvManager.encodeServerRaw(standalone, ambiguous)
+            for (blocked in listOf(CoreConfigManager.getV2rayConfig(app, standalone), CoreConfigManager.getV2rayConfig4Speedtest(app, standalone))) {
+                assertFalse(blocked.status)
+                assertTrue(blocked.content.isEmpty())
+                assertEquals(NoraLegacyCustomConfig.Reason.ENDPOINT.message, blocked.errorMessage)
+            }
+            assertEquals(ambiguous, MmkvManager.decodeServerRaw(standalone))
+        } finally {
+            ids.forEach { MmkvManager.removeServer(it) }
+            if (oldMode == null) prefs.remove(AppConfig.PREF_MODE) else prefs.encode(AppConfig.PREF_MODE, oldMode)
+            prefs.sync()
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
     @Test fun reviewedMuxProfilesRemainVisibleAndEditorDraftsPreserveInputs() {
         val app = instrumentation.targetContext
         assertEquals("app.noraproxy", app.packageName)

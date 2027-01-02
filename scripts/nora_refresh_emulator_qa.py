@@ -35,6 +35,7 @@ def seed(test_apk, device_port):
     require(len(runners) == 1, "Expected one isolated instrumentation runner")
     run_instrumentation(runners[0], "migrateLegacyMuxAndRestoreOldBackup", device_port)
     run_instrumentation(runners[0], "reviewedMuxProfilesRemainVisibleAndEditorDraftsPreserveInputs", device_port)
+    run_instrumentation(runners[0], "legacyCustomConfigsUseNativeFlatRuntimeWithoutChangingRawStorage", device_port)
     run_instrumentation(runners[0], "seedDisposableLoopbackSubscription", device_port)
     print("Seeded 156 synthetic loopback profiles in real MMKV using the separate test APK.", flush=True)
     return runners[0]
