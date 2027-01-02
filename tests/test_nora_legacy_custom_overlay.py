@@ -34,3 +34,15 @@ class LegacyCustomOverlayTest(unittest.TestCase):
         fmt = (base / "fmt/CustomOutboundFmt.kt").read_text()
         self.assertIn("return Pair(config, str)", fmt)
         self.assertNotIn("toJsonPretty", fmt)
+
+    @unittest.skipUnless(os.environ.get("NORA_PREPARED_UPSTREAM"), "requires exact staged upstream")
+    def test_upstream_import_tests_assert_preserved_raw_and_reject_empty_protocol(self):
+        base = Path(os.environ["NORA_PREPARED_UPSTREAM"]) / "V2rayNG/app/src/test/java/com/v2ray/ang"
+        tests = (base / "fmt/CustomOutboundFmtTest.kt").read_text()
+        self.assertIn("fun parseCustomOutboundJsonPreservesExactOriginal()", tests)
+        self.assertIn("fun parseEmptyOutboundJsonRejectsMissingProtocol()", tests)
+        self.assertIn("fun parseLegacyOutboundPreservesRawAndExtractsEndpoint()", tests)
+        self.assertIn("fun parseReviewRequiredOutboundPreservesRaw()", tests)
+        self.assertIn("assertEquals(json, rawOutbound)", tests)
+        self.assertIn("assertThrows(IllegalArgumentException::class.java)", tests)
+        self.assertNotIn("AppConfig.TAG_PROXY", tests)

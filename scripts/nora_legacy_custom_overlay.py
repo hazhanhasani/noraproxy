@@ -89,3 +89,85 @@ def apply_legacy_custom_overlay(app: Path, replace):
         config.serverPort = outbound?.getServerPort()?.toString()
         return Pair(config, str)
 """)
+
+    # Upstream's tests assumed import rewrote the tag and accepted an empty
+    # object. Those assertions contradict the runtime-only compatibility
+    # contract. Keep coverage of profile metadata and explicitly verify exact
+    # raw preservation, invalid input rejection and review-required imports.
+    test = app / "src/test/java/com/v2ray/ang/fmt/CustomOutboundFmtTest.kt"
+    apply_raw_import_test_contract(test, replace)
+
+
+def apply_raw_import_test_contract(test: Path, replace):
+    replace(test, "import com.v2ray.ang.AppConfig\n",
+            "import com.v2ray.ang.ui.main.NoraLegacyCustomConfig\n")
+    replace(test, "import org.junit.jupiter.api.Assertions.assertTrue\n",
+            "import org.junit.jupiter.api.Assertions.assertTrue\n"
+            "import org.junit.jupiter.api.Assertions.assertThrows\n"
+            "import org.junit.jupiter.api.Assertions.assertNull\n")
+    replace(test, "fun parseCustomOutboundJson()", "fun parseCustomOutboundJsonPreservesExactOriginal()")
+    replace(test, '        assertTrue(rawOutbound.contains(""""tag": "${AppConfig.TAG_PROXY}""""))',
+            '        assertEquals(json, rawOutbound)')
+    replace(test, '''    @Test
+    fun parseEmptyOutboundJson() {
+        val json = "{}"
+        val result = CustomOutboundFmt.parse(json)
+        val profile = result.first
+        val rawOutbound = result.second
+
+        assertNotNull(profile)
+        assertEquals(EConfigType.CUSTOM_OUTBOUND, profile.configType)
+        assertNotNull(profile.remarks)
+        assertTrue(rawOutbound.contains(""""tag": "${AppConfig.TAG_PROXY}""""))
+    }''', '''    @Test
+    fun parseEmptyOutboundJsonRejectsMissingProtocol() {
+        for (json in listOf("{}", """{"tag":"empty"}""", """{"protocol":" "}""")) {
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                CustomOutboundFmt.parse(json)
+            }
+            assertEquals(NoraLegacyCustomConfig.Reason.INVALID.message, failure.message)
+        }
+    }
+
+    @Test
+    fun parseUntaggedOutboundRetainsRawAndCreatesRemark() {
+        val json = """{"protocol":"freedom","settings":{}}"""
+        val (profile, rawOutbound) = CustomOutboundFmt.parse(json)
+        assertEquals(EConfigType.CUSTOM_OUTBOUND, profile.configType)
+        assertTrue(profile.remarks.isNotBlank())
+        assertEquals(json, rawOutbound)
+    }
+
+    @Test
+    fun parseLegacyOutboundPreservesRawAndExtractsEndpoint() {
+        val json = """
+            {
+                "tag": "original-route",
+                "protocol": "socks",
+                "settings": {"servers":[{"address":"127.0.0.1","port":1080,
+                    "users":[{"user":"fixture","pass":"fixture-only"}]}]}
+            }
+        """.trimIndent()
+        val (profile, rawOutbound) = CustomOutboundFmt.parse(json)
+        assertEquals(EConfigType.CUSTOM_OUTBOUND, profile.configType)
+        assertEquals("original-route", profile.remarks)
+        assertEquals("127.0.0.1", profile.server)
+        assertEquals("1080", profile.serverPort)
+        assertEquals(json, rawOutbound)
+        val prepared = NoraLegacyCustomConfig.prepareOutbound(rawOutbound) as NoraLegacyCustomConfig.Ready
+        assertEquals("fixture", prepared.value.getAsJsonObject("settings").get("user").asString)
+        assertEquals("fixture-only", prepared.value.getAsJsonObject("settings").get("pass").asString)
+    }
+
+    @Test
+    fun parseReviewRequiredOutboundPreservesRaw() {
+        val json = """{"tag":"needs-review","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1080},{"address":"127.0.0.1","port":1081}]}}"""
+        val (profile, rawOutbound) = CustomOutboundFmt.parse(json)
+        assertEquals(EConfigType.CUSTOM_OUTBOUND, profile.configType)
+        assertEquals("needs-review", profile.remarks)
+        assertNull(profile.server)
+        assertNull(profile.serverPort)
+        assertEquals(json, rawOutbound)
+        assertEquals(NoraLegacyCustomConfig.Review(NoraLegacyCustomConfig.Reason.ENDPOINT),
+            NoraLegacyCustomConfig.prepareOutbound(rawOutbound))
+    }''')
