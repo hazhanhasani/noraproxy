@@ -63,6 +63,37 @@ class NoraMuxReviewPolicyTest {
         assertNull(raw.copy(tcp = "", udp = "").settings().tcp)
     }
 
+    @Test fun activeEditorReportsRepresentableButInvalidNumbersBeforeSave() {
+        val raw = NoraMuxReviewPolicy.Raw(true, "128", "8", "reject", "1024", "2048")
+        val pool = NoraMuxReviewPolicy.Issue.POOL_RANGE
+        val reuse = NoraMuxReviewPolicy.Issue.REUSE_RANGE
+        for (invalid in listOf("-1", "32768", "999999", Int.MAX_VALUE.toString())) {
+            assertEquals(pool, raw.copy(tcp = invalid).inputIssue(), "TCP $invalid")
+            assertEquals(pool, raw.copy(udp = invalid).inputIssue(), "UDP $invalid")
+        }
+        assertEquals(reuse, raw.copy(tcpReuse = "-1").inputIssue())
+        assertEquals(reuse, raw.copy(udpReuse = "-1").inputIssue())
+        assertNull(raw.copy(tcp = "0", udp = "32767", tcpReuse = "0",
+            udpReuse = Int.MAX_VALUE.toString()).inputIssue())
+        // Stored inactive values are preserved rather than silently rewritten.
+        assertNull(raw.copy(enabled = false, tcp = "999999").inputIssue())
+    }
+
+    @Test fun pendingReviewDoesNotAllowInvalidActiveSettingsToBeSaved() {
+        val reason = "UDP_BYPASS"
+        val invalid = NoraMuxReviewPolicy.Resolution.Invalid(NoraMuxReviewPolicy.Issue.POOL_RANGE)
+        for (acknowledged in listOf(false, true)) {
+            assertEquals(invalid, NoraMuxReviewPolicy.resolve(reason, acknowledged, "VLESS",
+                "tcp", false, valid.copy(tcp = 999999)))
+            assertEquals(invalid, NoraMuxReviewPolicy.resolve(reason, acknowledged, "VLESS",
+                "xdrive", false, valid.copy(tcp = 0)))
+        }
+        assertEquals(NoraMuxReviewPolicy.Resolution.Keep,
+            NoraMuxReviewPolicy.resolve(reason, false, "VLESS", "tcp", false, valid))
+        assertEquals(NoraMuxReviewPolicy.Resolution.Clear,
+            NoraMuxReviewPolicy.resolve(reason, true, "VLESS", "tcp", false, valid))
+    }
+
     private fun assertIsInvalid(resolution: NoraMuxReviewPolicy.Resolution) {
         assertTrue(resolution is NoraMuxReviewPolicy.Resolution.Invalid)
     }

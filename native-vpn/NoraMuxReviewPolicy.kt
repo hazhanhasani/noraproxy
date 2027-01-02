@@ -9,6 +9,10 @@ internal object NoraMuxReviewPolicy {
         fun inputIssue(): Issue? = when {
             listOf(tcp, udp).any { it.isNotBlank() && it.trim().toIntOrNull() == null } -> Issue.POOL_RANGE
             listOf(tcpReuse, udpReuse).any { it.isNotBlank() && it.trim().toIntOrNull() == null } -> Issue.REUSE_RANGE
+            enabled && listOfNotNull(tcp.trim().toIntOrNull(), udp.trim().toIntOrNull())
+                .any { it !in 0..Short.MAX_VALUE.toInt() } -> Issue.POOL_RANGE
+            enabled && listOfNotNull(tcpReuse.trim().toIntOrNull(), udpReuse.trim().toIntOrNull())
+                .any { it < 0 } -> Issue.REUSE_RANGE
             else -> null
         }
         fun settings() = Settings(enabled, tcp.trim().toIntOrNull(), udp.trim().toIntOrNull(),
@@ -44,15 +48,16 @@ internal object NoraMuxReviewPolicy {
     /** Unacknowledged edits retain the marker; only validated explicit choices clear it. */
     fun resolve(reason: String?, acknowledged: Boolean, protocol: String, network: String,
                 vision: Boolean, settings: Settings): Resolution {
-        if (reason != null && !acknowledged) return Resolution.Keep
-        if (reason != null) {
+        // An unresolved marker prevents use, not validation of edited active values.
+        // Valid edits can retain the marker; invalid values must not be persisted.
+        if (reason != null && acknowledged) {
             if (network == "xdrive" && !settings.enabled ||
                 settings.enabled && !supportsMux(protocol, network)) return Resolution.Invalid(Issue.TRANSPORT)
             if (settings.enabled && (settings.tcp == null || settings.udp == null ||
                     settings.udp443.isNullOrEmpty())) return Resolution.Invalid(Issue.EXPLICIT_VALUES_REQUIRED)
         }
         issue(protocol, network, vision, settings)?.let { return Resolution.Invalid(it) }
-        return if (reason == null) Resolution.Keep else Resolution.Clear
+        return if (reason == null || !acknowledged) Resolution.Keep else Resolution.Clear
     }
 
     fun reasonText(reason: String): String = when (reason) {
