@@ -23,6 +23,20 @@ class FixtureSemantics(unittest.TestCase):
                 call("بستن", tap=True),
             ])
 
+    def test_persian_locale_requires_exact_framework_locale(self):
+        with patch.object(mux, "ui") as ui:
+            adb = ui.return_value.adb
+            adb.return_value = "Locales for app.noraproxy for user 0 are [fa]"
+            mux.set_fixture_locale()
+            self.assertEqual(adb.call_args_list, [
+                call("shell", "cmd", "locale", "set-app-locales", mux.APP, "--user", "0", "--locales", "fa"),
+                call("shell", "cmd", "locale", "get-app-locales", mux.APP, "--user", "0"),
+            ])
+            for other in ("[en-US]", "[fa,en-US]", "[]"):
+                adb.return_value = "Locales for app.noraproxy for user 0 are " + other
+                with self.assertRaisesRegex(AssertionError, "Persian"):
+                    mux.require_fixture_locale()
+
     def test_numeric_value_not_substring_or_another_field(self):
         tree = ET.fromstring('''<hierarchy><node package="app.noraproxy">
             <node package="app.noraproxy" class="android.widget.EditText" text="137" bounds="[10,100][300,180]" />

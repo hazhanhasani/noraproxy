@@ -80,6 +80,32 @@ def ui():
     return nora_ui_smoke
 
 
+def require_fixture_locale():
+    result = ui().adb("shell", "cmd", "locale", "get-app-locales", APP, "--user", "0")
+    require(result == "Locales for " + APP + " for user 0 are [fa]",
+            "Android did not retain the exact Persian fixture locale")
+
+
+def set_fixture_locale():
+    # The custom Home and engine navigation are hardcoded Persian even when
+    # Android is in English. Old Mux controls are localized resources. Set
+    # the supported per-app locale on this fresh emulator through Android's
+    # documented shell interface, NOT via direct preference/storage writes.
+    ui().adb("shell", "cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", "fa")
+    require_fixture_locale()
+
+
+def diagnostic_controls(tree):
+    # Log only known static labels for the disposable test, never arbitrary
+    # widget text, source links, profile data or full hierarchy.
+    known = ("اشتراک اتصال", "تنظیمات موتور نورا", "فعال کردن Mux",
+             "Enable Mux", OLD_TCP, OLD_UDP, "TCP connections (range -1 to 1024)",
+             "XUDP connections (range -1 to 1024)", FIXTURE_NAME,
+             NEW_TCP, NEW_UDP, NEW_TCP_REUSE, NEW_UDP_REUSE, REVIEW, REVIEW_REASON)
+    nodes = [n for n in tree.iter("node") if n.get("package") == APP and bounds(n)]
+    return [title for title in known if any(title in v for n in nodes for v in labels(n))]
+
+
 def scroll_until(title, click=False, exact=False):
     for attempt in range(12):
         tree = ui().screen_tree()
@@ -103,6 +129,7 @@ def scroll_until(title, click=False, exact=False):
         ui().adb("shell", "input", "swipe", x, str(top + (bottom-top)*7//10),
                  x, str(top + (bottom-top)//5), "400")
         time.sleep(.65)
+    print("Visible known controls:", diagnostic_controls(tree), flush=True)
     raise AssertionError("Missing real UI control: " + title)
 
 
@@ -127,6 +154,8 @@ def legacy_mux_screen():
     ui().find("مرکز اتصال نورا")
     ui().reveal_setting("اشتراک اتصال")
     ui().find("تنظیمات موتور نورا")
+    require_fixture_locale()
+    print("Old engine screen visible known controls:", diagnostic_controls(ui().screen_tree()), flush=True)
 
 
 def dialog_field():
@@ -216,7 +245,10 @@ def lane(signed_dir, proof_path, scenario, apksigner):
         old_version, old_code, old_first = package_state()
         require((old_version, old_code) == (release.version, release.version_code), "Wrong predecessor")
         adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+        set_fixture_locale()
         launch()
+        require_fixture_locale()
+        print("Exact Persian app locale confirmed on old signed package.", flush=True)
         settings_ready("افزودن اشتراک")
         # A literal test-only UUID/loopback route, never a customer's server.
         share("vless://2e1a790b-5db9-4051-9018-10b02ab9b545@127.0.0.1:43031?encryption=none&type=tcp#" + FIXTURE_NAME)
@@ -244,6 +276,7 @@ def lane(signed_dir, proof_path, scenario, apksigner):
         require(new_version == version and new_code == 4000269 and new_code > old_code and
                 new_first == old_first, "Upgrade changed package install identity")
         launch()
+        require_fixture_locale()
         settings_ready("اشتراک")
         open_candidate_profile()
         if full:
@@ -265,6 +298,7 @@ def lane(signed_dir, proof_path, scenario, apksigner):
         # Restart and reopen the same genuine profile, checking migration is
         # durable and the review reason/positive values have survived.
         launch()
+        require_fixture_locale()
         settings_ready("اشتراک")
         open_candidate_profile()
         if full:
