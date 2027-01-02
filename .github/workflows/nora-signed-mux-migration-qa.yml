@@ -1,0 +1,104 @@
+name: Android signed legacy Mux migration QA
+
+on:
+  push:
+    branches: [test/android-043-signed-mux-migration]
+    paths:
+      - '.github/workflows/nora-signed-mux-migration-qa.yml'
+      - 'scripts/nora_signed_mux_ui.py'
+      - 'tests/test_nora_signed_mux_ui.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nora-signed-mux-043-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signed-mux-upgrade:
+    if: github.repository == 'hazhanhasani/noraproxy' && github.ref == 'refs/heads/test/android-043-signed-mux-migration'
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [review-full, mapped-lite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_SERIAL: emulator-5554
+      SOURCE_RUN: '53275074068'
+      SOURCE_SHA: '913b2e3267ff11352f7ca53f55c95934572ccf3b'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate fixture selectors and exact source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_nora_signed_mux_ui.py -v
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e \
+            --arg sha "$SOURCE_SHA" --argjson run "$SOURCE_RUN" \
+            '.id == $run and .head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success" and .path == ".github/workflows/native-vpn.yml"'
+
+      - name: Download exact signed main candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Signed-Release-0.4.3-beta.1
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 53275074068
+
+      - name: Download exact main signed acceptance proof
+        uses: actions/download-artifact@v4
+        with:
+          name: NoraProxy-Android-Pause-Proof
+          path: acceptance
+          github-token: ${{ github.token }}
+          run-id: 53275074068
+
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          cmdline-tools-version: '14742923'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools build-tools;37.0.0'
+
+      - name: Exercise actual signed old Mux settings and in-place migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export ANDROID_USER_HOME="$RUNNER_TEMP/nora-mux-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd --name nora-mux --package "$image" --force --path "$ANDROID_AVD_HOME/nora-mux.avd"
+          test -s "$ANDROID_AVD_HOME/nora-mux.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/nora-mux.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/nora-mux.ini"
+          emulator -list-avds | grep -Fx nora-mux
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0
+          emulator -version
+          adb start-server
+          emulator -avd nora-mux -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swangle -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -100 "$RUNNER_TEMP/emulator.log" || true; fi; kill "$pid" || true; exit "$rc"' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if timeout 4s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1 &&
+               timeout 4s adb shell service check phone 2>/dev/null | tr -d '\r' | grep -qx 'Service phone: found'; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+          adb shell service check phone | tr -d '\r' | grep -qx 'Service phone: found'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          python3 -u scripts/nora_signed_mux_ui.py candidate acceptance/paused-android-proof.json ${{ matrix.scenario }} "$ANDROID_HOME/build-tools/37.0.0/apksigner"
