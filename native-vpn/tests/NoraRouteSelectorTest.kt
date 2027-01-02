@@ -4,6 +4,25 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class NoraRouteSelectorTest {
+    @Test fun pendingReviewRemainsVisibleButCannotBeRankedForConnectionOrQuality() {
+        val ready = NoraNode("ok", "IR", "ایران", "🇮🇷", 99L, "آماده", "VLESS")
+        val pending = ready.copy(guid = "review", displayName = "نیازمند بازبینی",
+            latencyMs = 1L, launchable = false, muxReview = "UDP_BYPASS")
+        val invalid = ready.copy(guid = "invalid", launchable = false)
+        val rows = listOf(pending, ready, invalid)
+        assertEquals(setOf("ok", "review"), NoraRouteSelector.locationsInOrder(rows).map { it.guid }.toSet())
+        for (sort in NoraListOrder.entries) {
+            assertEquals(setOf("ok", "review"), sort.arrange(rows).map { it.guid }.toSet())
+        }
+        assertEquals(listOf(pending), NoraRouteSelector.searchLocations(rows, "بازبینی", emptySet()))
+        assertEquals(listOf(pending), NoraRouteSelector.searchLocations(listOf(pending, ready), "", setOf("review"), favoritesOnly = true))
+        assertEquals(listOf(ready), NoraRouteSelector.searchLocations(listOf(pending, ready), "", emptySet(), quality = NoraQualityFilter.Fast))
+        assertEquals(1, NoraRouteCounts.from(rows).total)
+        assertEquals(ready, NoraRouteSelector.forConnection(rows, null, null))
+        assertNull(NoraRouteSelector.forConnection(rows, null, "review"))
+        assertNull(NoraRouteSelector.bestInOrder(listOf(pending), null))
+    }
+
     @Test fun tunneledIngressNeverMasqueradesAsTheConnectedExit() {
         val iranIngress = NoraNode("tunnel", "IR", "ایران", "🇮🇷", 38L)
         val route = NoraProbeRoute("tunnel", "subscription")

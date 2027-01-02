@@ -36,6 +36,29 @@ class NoticesTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "License review required"):
                 module.notices(graph, out)
 
+    def test_nested_third_party_notices_preserved_without_replacing_root(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "module"
+            source.mkdir()
+            (source / "LICENSE").write_text("root license")
+            for name in ("third/one", "third/two"):
+                d = source / name
+                d.mkdir(parents=True)
+                (d / "LICENSE").write_text(name)
+            graph = folder / "graph.json"
+            graph.write_text(json.dumps({"Path": "example/module", "Version": "v1.0.0", "Dir": str(source)}))
+            out = folder / "out"
+            module.notices(graph, out)
+            catalog = json.loads((out / "module-licenses.json").read_text())
+            self.assertCountEqual([(out / name).read_text() for name in catalog[0]["license_files"]],
+                                  ["root license", "third/one", "third/two"])
+            self.assertEqual(len(set(catalog[0]["license_files"])), 3)
+            self.assertNotIn(work, json.dumps(catalog))
+            (source / "LICENSE").unlink()
+            with self.assertRaisesRegex(ValueError, "License review required"):
+                module.notices(graph, out)
+
     def test_graph_is_json_only_and_lock_failure_remains_visible(self):
         script = Path(__file__).resolve().parents[1] / "scripts/build_nora_xray_exit.sh"
         # Run the real shell graph collection block, substituting only its external tools.

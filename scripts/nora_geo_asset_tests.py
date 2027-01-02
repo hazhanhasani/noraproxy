@@ -18,7 +18,7 @@ def prepare_geo_asset_tests(app: Path) -> None:
     application: Application,
     initialGeoFilesSource: String,
     private val savedAssets: () -> List<AssetUrlCache>? = { MmkvManager.decodeAssetUrls() },
-    private val downloadAsset: (UrlContentRequest, File) -> Boolean = { request, file ->
+    private val downloadAsset: (UrlContentRequest, File) -> DownloadResult = { request, file ->
         HttpUtil.downloadToFile(request, file)
     }
 ) : BaseViewModel(application) {
@@ -36,7 +36,7 @@ def prepare_geo_asset_tests(app: Path) -> None:
 """, "")
     _replace(view_model, "buildAssetList(MmkvManager.decodeAssetUrls(), geoFilesSource)",
              "buildAssetList(savedAssets(), geoFilesSource)")
-    _replace(view_model, "                HttpUtil.downloadToFile(\n", "                downloadAsset(\n")
+    _replace(view_model, "when (HttpUtil.downloadToFile(request, temp))", "when (downloadAsset(request, temp))")
     _replace(test, "    private val viewModel = UserAssetViewModel(mock(Application::class.java))",
              """    private val viewModel = UserAssetViewModel(
         application = mock(Application::class.java),
@@ -44,7 +44,7 @@ def prepare_geo_asset_tests(app: Path) -> None:
         savedAssets = { emptyList() },
         downloadAsset = { _, file ->
             file.writeText("test asset")
-            true
+            com.v2ray.ang.util.HttpUtil.DownloadResult.Success
         }
     )""")
     _replace(test, """            runBlocking {

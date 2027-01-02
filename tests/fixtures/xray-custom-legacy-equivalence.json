@@ -1,0 +1,167 @@
+[
+  {
+    "name": "vless",
+    "config": {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "users": [
+              {
+                "id": "550e8400-e29b-41d4-a716-446655440000",
+                "encryption": "none",
+                "flow": "",
+                "level": 7,
+                "email": "test@example.invalid"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "vmess",
+    "config": {
+      "tag": "proxy",
+      "protocol": "vmess",
+      "settings": {
+        "vnext": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "users": [
+              {
+                "id": "550e8400-e29b-41d4-a716-446655440000",
+                "security": "auto",
+                "alterId": 0,
+                "experiments": "test"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "socks",
+    "config": {
+      "tag": "proxy",
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "users": [
+              {
+                "user": "fixture",
+                "pass": "test-only",
+                "level": 4
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "socks-noauth",
+    "config": {
+      "tag": "proxy",
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "http",
+    "config": {
+      "tag": "proxy",
+      "protocol": "http",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "users": [
+              {
+                "user": "fixture",
+                "pass": "test-only",
+                "level": 4
+              }
+            ]
+          }
+        ],
+        "headers": {
+          "X-Test": "fixture"
+        }
+      }
+    }
+  },
+  {
+    "name": "http-noauth",
+    "config": {
+      "tag": "proxy",
+      "protocol": "http",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443
+          }
+        ],
+        "headers": {
+          "X-Test": "fixture"
+        }
+      }
+    }
+  },
+  {
+    "name": "shadowsocks",
+    "config": {
+      "tag": "proxy",
+      "protocol": "shadowsocks",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "method": "aes-128-gcm",
+            "password": "test-only",
+            "level": 3,
+            "email": "test@example.invalid"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "trojan",
+    "config": {
+      "tag": "proxy",
+      "protocol": "trojan",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 443,
+            "password": "test-only",
+            "flow": "",
+            "level": 2,
+            "email": "test@example.invalid"
+          }
+        ]
+      }
+    }
+  }
+]

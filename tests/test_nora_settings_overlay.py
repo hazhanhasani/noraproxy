@@ -3,7 +3,7 @@ import unittest
 from scripts.nora_settings_overlay import redesign_engine_settings
 
 SECTIONS = (
-    "ui", "vpn", "core", "mux", "fragment", "observatory", "advanced", "mode",
+    "ui", "vpn", "core", "fragment", "observatory", "advanced", "mode",
 )
 TITLES = {key: key for key in SECTIONS}
 TITLES["advanced"] = "advanced"

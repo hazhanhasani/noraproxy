@@ -13,9 +13,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.v2ray.ang.ui.mobile.main.MainActivity
+import com.v2ray.ang.ui.mobile.server.ServerUiState
+import com.v2ray.ang.ui.tv.server.TvOutboundDraft
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.v2ray.ang.vm.MainViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import com.google.gson.JsonParser
+import com.tencent.mmkv.MMKV
+import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
@@ -31,6 +37,249 @@ import java.net.URL
 /** Separate test APK only. Never staged into main or release sources. */
 @RunWith(AndroidJUnit4::class)
 class NoraRefreshFixtureTest {
+    @Test fun migrateLegacyMuxAndRestoreOldBackup() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val profiles = MMKV.mmkvWithID("PROFILE_FULL_CONFIG", MMKV.MULTI_PROCESS_MODE)
+        val settings = MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE)
+        val raws = MMKV.mmkvWithID("SERVER_RAW", MMKV.MULTI_PROCESS_MODE)
+        assertEquals(0L, profiles.count())
+        val marker = "nora_legacy_mux_migration_v1"
+        val keys = listOf("pref_mux_enabled", "pref_mux_concurrency", "pref_mux_xudp_concurrency", "pref_mux_xudp_quic")
+        assertTrue(keys.none { settings.containsKey(it) })
+        val folder = java.io.File(app.cacheDir, "nora-qa-old-backup-" + UUID.randomUUID())
+        assertTrue(folder.mkdir())
+        var ids: List<String> = emptyList()
+        try {
+            val uuid = UUID.nameUUIDFromBytes("nora-qa-mux".toByteArray(Charsets.UTF_8))
+            val payload = "vless://$uuid@127.0.0.1:43020?encryption=none&type=tcp#Legacy-Mux"
+            assertEquals(1, AngConfigManager.importBatchConfig(payload, "", true).first)
+            ids = MmkvManager.decodeAllServerList()
+            val id = ids.single()
+            val beforeSelection = MmkvManager.getSelectServer()
+            val beforeIndex = ids.toList()
+            val raw = JsonParser.parseString(profiles.decodeString(id)).asJsonObject.apply {
+                listOf("muxEnabled", "muxMaxInnerConns", "muxXudpMaxInnerConns", "muxXudpProxyUDP443",
+                    "muxMaxReuseTimes", "muxXudpMaxReuseTimes", "noraLegacyMuxReview").forEach { remove(it) }
+                addProperty("noraQaUnknownField", "preserve-original")
+            }.toString()
+            assertTrue(profiles.encode(id, raw))
+            assertTrue(settings.encode(keys[0], true))
+            assertTrue(settings.encode(keys[1], "8"))
+            assertTrue(settings.encode(keys[2], "8"))
+            assertTrue(settings.encode(keys[3], "reject"))
+            settings.remove(marker)
+            settings.sync()
+            profiles.sync()
+            assertTrue(MmkvManager.backupNoraToDirectory(folder.absolutePath) > 0)
+            fun assertMigrated() {
+                val migrated = checkNotNull(MmkvManager.decodeServerConfig(id))
+                assertEquals(true, migrated.muxEnabled)
+                assertEquals(128, migrated.muxMaxInnerConns)
+                assertEquals(8, migrated.muxXudpMaxInnerConns)
+                assertEquals("reject", migrated.muxXudpProxyUDP443)
+                assertEquals(1024, migrated.muxMaxReuseTimes)
+                assertEquals(1024, migrated.muxXudpMaxReuseTimes)
+                assertEquals("preserve-original", JsonParser.parseString(profiles.decodeString(id)).asJsonObject.get("noraQaUnknownField").asString)
+                assertEquals(beforeIndex, MmkvManager.decodeAllServerList())
+                assertEquals(beforeSelection, MmkvManager.getSelectServer())
+                assertEquals("complete", settings.decodeString(marker))
+            }
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            assertMigrated()
+            val migratedBytes = profiles.decodeString(id)
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            assertEquals(migratedBytes, profiles.decodeString(id))
+            // A corrupted private journal must not silently proceed with new defaults.
+            assertTrue(settings.encode(marker, "{bad"))
+            assertFalse(MmkvManager.ensureNoraMuxMigration())
+            assertFalse(CoreConfigManager.getV2rayConfig(app, id).status)
+            assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, id).status)
+            assertEquals(migratedBytes, profiles.decodeString(id))
+            // A restored old archive must migrate again before restarting the service.
+            assertTrue(MmkvManager.restoreNoraBackup(folder.absolutePath))
+            assertMigrated()
+        } finally {
+            ids.forEach { id -> MmkvManager.removeServer(id); raws.remove(id) }
+            keys.forEach { settings.remove(it) }
+            settings.remove(marker)
+            assertTrue(MmkvManager.ensureNoraMuxMigration())
+            folder.deleteRecursively()
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
+    @Test fun legacyCustomConfigsUseNativeFlatRuntimeWithoutChangingRawStorage() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val prefs = MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE)
+        val oldMode = prefs.decodeString(AppConfig.PREF_MODE)
+        val rawOutbound = """{"tag":"legacy-proxy","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":43021,"users":[{"user":"fixture","pass":"test-only"}]}]}}"""
+        val full = """{"remarks":"Legacy fixture","inbounds":[],"outbounds":[$rawOutbound],"routing":{"rules":[]}}"""
+        val ids = mutableListOf<String>()
+        try {
+            // No TUN, no external traffic: exercise the exact compiled Xray core
+            // with a disposable loopback-only configuration.
+            assertTrue(prefs.encode(AppConfig.PREF_MODE, "PROXY"))
+            assertEquals(1, AngConfigManager.importBatchConfig(full, "", true).first)
+            val guid = MmkvManager.decodeAllServerList().single()
+            ids.add(guid)
+            assertEquals(full, MmkvManager.decodeServerRaw(guid))
+            val fullBuild = CoreConfigManager.getV2rayConfig(app, guid)
+            val pingBuild = CoreConfigManager.getV2rayConfig4Speedtest(app, guid)
+            assertTrue(fullBuild.errorMessage, fullBuild.status)
+            assertTrue(pingBuild.errorMessage, pingBuild.status)
+            for (build in listOf(fullBuild, pingBuild)) {
+                val proxy = JsonParser.parseString(build.content).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
+                val flat = proxy.getAsJsonObject("settings")
+                assertEquals("127.0.0.1", flat.get("address").asString)
+                assertEquals("fixture", flat.get("user").asString)
+                assertEquals("test-only", flat.get("pass").asString)
+                assertFalse(flat.has("servers"))
+            }
+            com.v2ray.ang.core.CoreNativeManager.initCoreEnv(app)
+            val core = libv2ray.Libv2ray.newCoreController(null)
+            try {
+                core.startLoop(fullBuild.content, 0)
+                assertTrue(core.isRunning)
+            } finally { core.stopLoop() }
+            assertFalse(core.isRunning)
+            assertEquals(full, MmkvManager.decodeServerRaw(guid))
+
+            // Legacy Mux cannot silently be ignored by the upgraded Go core.
+            val disputed = full.replace("\"protocol\":\"socks\"", "\"protocol\":\"socks\",\"mux\":{\"enabled\":true}")
+            MmkvManager.encodeServerRaw(guid, disputed)
+            for (build in listOf(CoreConfigManager.getV2rayConfig(app, guid), CoreConfigManager.getV2rayConfig4Speedtest(app, guid))) {
+                assertFalse(build.status)
+                assertTrue(build.content.isEmpty())
+                assertEquals(NoraLegacyCustomConfig.Reason.MUX.message, build.errorMessage)
+            }
+            assertEquals(disputed, MmkvManager.decodeServerRaw(guid))
+            MmkvManager.removeServer(guid)
+
+            // Standalone custom outbounds must not lose nested settings during
+            // import, or silently shorten the selected generated route.
+            assertEquals(1, AngConfigManager.importBatchConfig(rawOutbound, "", true).first)
+            val standalone = MmkvManager.decodeAllServerList().single()
+            ids.add(standalone)
+            assertEquals(rawOutbound, MmkvManager.decodeServerRaw(standalone))
+            assertEquals("127.0.0.1", MmkvManager.decodeServerConfig(standalone)?.server)
+            val output = CoreConfigManager.getV2rayConfig(app, standalone)
+            assertTrue(output.errorMessage, output.status)
+            val proxy = JsonParser.parseString(output.content).asJsonObject.getAsJsonArray("outbounds")
+                .map { it.asJsonObject }.single { it.get("tag").asString == "proxy" }
+            assertEquals("fixture", proxy.getAsJsonObject("settings").get("user").asString)
+            val ambiguous = rawOutbound.replace("\"port\":43021", "\"port\":43021,\"unknown\":true")
+            MmkvManager.encodeServerRaw(standalone, ambiguous)
+            for (blocked in listOf(CoreConfigManager.getV2rayConfig(app, standalone), CoreConfigManager.getV2rayConfig4Speedtest(app, standalone))) {
+                assertFalse(blocked.status)
+                assertTrue(blocked.content.isEmpty())
+                assertEquals(NoraLegacyCustomConfig.Reason.ENDPOINT.message, blocked.errorMessage)
+            }
+            assertEquals(ambiguous, MmkvManager.decodeServerRaw(standalone))
+        } finally {
+            val rawStorage = MMKV.mmkvWithID("SERVER_RAW", MMKV.MULTI_PROCESS_MODE)
+            ids.forEach { MmkvManager.removeServer(it); rawStorage.remove(it) }
+            rawStorage.sync()
+            if (oldMode == null) prefs.remove(AppConfig.PREF_MODE) else prefs.encode(AppConfig.PREF_MODE, oldMode)
+            prefs.sync()
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
+    @Test fun reviewedMuxProfilesRemainVisibleAndEditorDraftsPreserveInputs() {
+        val app = instrumentation.targetContext
+        assertEquals("app.noraproxy", app.packageName)
+        assertTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+        val uuid = UUID.nameUUIDFromBytes("nora-qa-review".toByteArray(Charsets.UTF_8))
+        val payload = "vless://$uuid@127.0.0.1:43021?encryption=none&type=tcp#Review-Mux"
+        assertEquals(1, AngConfigManager.importBatchConfig(payload, "", true).first)
+        val guid = MmkvManager.decodeAllServerList().single()
+        try {
+            val profile = checkNotNull(MmkvManager.decodeServerConfig(guid)).apply {
+                noraLegacyMuxReview = "UDP_BYPASS"
+                muxEnabled = true
+                muxMaxInnerConns = 128
+                muxXudpMaxInnerConns = 8
+                muxXudpProxyUDP443 = "reject"
+                muxMaxReuseTimes = 1024
+                muxXudpMaxReuseTimes = 2048
+            }
+            MmkvManager.encodeServerConfig(guid, profile)
+            val actual = NoraRouteSelector.load("").single()
+            assertEquals("UDP_BYPASS", actual.muxReview)
+            assertFalse(actual.launchable)
+            assertEquals(listOf(guid), NoraRouteSelector.locationsInOrder(listOf(actual)).map { it.guid })
+            assertTrue(NoraRouteSelector.load("", launchableOnly = true).isEmpty())
+            assertNull(NoraRouteSelector.forConnection(listOf(actual), null, guid))
+            assertEquals(0, NoraRouteCounts.from(listOf(actual)).total)
+            assertFalse(CoreConfigManager.getV2rayConfig(app, guid).status)
+            assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, guid).status)
+            // A reviewed dependency must fail the entire selected route. A
+            // skipped conversion would otherwise shorten the chain silently.
+            val group = UUID.randomUUID().toString()
+            val subscription = SubscriptionItem(remarks = "Review chain fixture", enabled = true)
+            MmkvManager.encodeSubscription(group, subscription)
+            try {
+                assertEquals(1, AngConfigManager.importBatchConfig(
+                    "vless://$uuid@127.0.0.1:43022?encryption=none&type=tcp#Allowed-Mux",
+                    group, true).first)
+                val permitted = MmkvManager.decodeServerList(group).single()
+                assertTrue(CoreConfigManager.getV2rayConfig(app, permitted).status)
+                assertTrue(CoreConfigManager.getV2rayConfig4Speedtest(app, permitted).status)
+                subscription.prevProfile = profile.remarks
+                MmkvManager.encodeSubscription(group, subscription)
+                assertFalse(CoreConfigManager.getV2rayConfig(app, permitted).status)
+                assertFalse(CoreConfigManager.getV2rayConfig4Speedtest(app, permitted).status)
+                subscription.prevProfile = null
+                MmkvManager.encodeSubscription(group, subscription)
+                assertTrue(CoreConfigManager.getV2rayConfig(app, permitted).status)
+            } finally {
+                MmkvManager.removeSubscription(group)
+            }
+            instrumentation.runOnMainSync {
+                val phone = ServerUiState.fromProfileItem(profile)
+                phone.remarks = "Ordinary mobile edit"
+                val unapproved = phone.toProfileItem(profile)
+                assertEquals("UDP_BYPASS", unapproved.noraLegacyMuxReview)
+                assertEquals(NoraMuxReviewPolicy.Resolution.Keep, unapproved.noraMuxResolution(false))
+                phone.noraMuxTcpInput = "999999999999"
+                assertNotNull(phone.noraMuxInput().inputIssue())
+                phone.noraMuxTcpInput = "128"
+                phone.noraMuxAcknowledged = true
+                val choice = phone.toProfileItem(profile)
+                assertEquals(NoraMuxReviewPolicy.Resolution.Clear, choice.noraMuxResolution(true))
+                assertEquals("UDP_BYPASS", choice.noraLegacyMuxReview) // not cleared until actual save action
+                phone.noraMuxUdpInput = "9"
+                assertFalse(phone.noraMuxAcknowledged)
+                val tv = TvOutboundDraft(profile)
+                val ordinary = tv.toProfileItem(profile)
+                assertEquals(listOf(128, 8, 1024, 2048), listOf(ordinary.muxMaxInnerConns,
+                    ordinary.muxXudpMaxInnerConns, ordinary.muxMaxReuseTimes, ordinary.muxXudpMaxReuseTimes))
+                assertEquals("UDP_BYPASS", ordinary.noraLegacyMuxReview)
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("invalid")
+                assertNotNull(tv.noraMuxInput().inputIssue())
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("8")
+                assertEquals(NoraMuxReviewPolicy.Resolution.Keep, tv.toProfileItem(profile).noraMuxResolution(false))
+                assertEquals(NoraMuxReviewPolicy.Resolution.Clear, tv.toProfileItem(profile).noraMuxResolution(true))
+                tv.noraMuxAcknowledged = true
+                tv.noraMuxUdpInput.setTextAndPlaceCursorAtEnd("9")
+                assertFalse(tv.noraMuxAcknowledged)
+            }
+        } finally {
+            MmkvManager.removeServer(guid)
+        }
+        assertTrue(MmkvManager.decodeAllServerList().isEmpty())
+    }
+
     @Test fun seedDisposableLoopbackSubscription() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
@@ -63,6 +312,35 @@ class NoraRefreshFixtureTest {
         assertEquals(156, imported.first)
         assertEquals(0, imported.second)
         assertEquals(156, MmkvManager.decodeServerList(group).size)
+        // A successful batch replacement (not a mock or failed socket) must
+        // preserve the local Mux decision across regenerated profile GUIDs.
+        val oldGuid = MmkvManager.decodeServerList(group).single {
+            MmkvManager.decodeServerConfig(it)?.remarks == "Local-155"
+        }
+        val original = checkNotNull(MmkvManager.decodeServerConfig(oldGuid)).apply {
+            muxEnabled = true
+            muxMaxInnerConns = 128
+            muxXudpMaxInnerConns = 8
+            muxXudpProxyUDP443 = "reject"
+            muxMaxReuseTimes = 1024
+            muxXudpMaxReuseTimes = 1024
+        }
+        MmkvManager.encodeServerConfig(oldGuid, original)
+        val replaced = AngConfigManager.importBatchConfig(profiles, group, false)
+        assertEquals(156, replaced.first)
+        assertEquals(0, replaced.second)
+        assertEquals(156, MmkvManager.decodeServerList(group).size)
+        val refreshedGuid = MmkvManager.decodeServerList(group).single {
+            MmkvManager.decodeServerConfig(it)?.remarks == "Local-155"
+        }
+        assertNotEquals(oldGuid, refreshedGuid)
+        val refreshed = checkNotNull(MmkvManager.decodeServerConfig(refreshedGuid))
+        assertEquals(true, refreshed.muxEnabled)
+        assertEquals(128, refreshed.muxMaxInnerConns)
+        assertEquals(8, refreshed.muxXudpMaxInnerConns)
+        assertEquals("reject", refreshed.muxXudpProxyUDP443)
+        assertEquals(1024, refreshed.muxMaxReuseTimes)
+        assertEquals(1024, refreshed.muxXudpMaxReuseTimes)
         MmkvManager.encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, group)
         assertEquals(group, MmkvManager.decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, ""))
     }
@@ -284,24 +562,36 @@ class NoraRefreshFixtureTest {
         assertEquals("http://127.0.0.1:$port/subscription", MmkvManager.decodeSubscription(group)?.url)
         assertEquals(0 to 0, socketState(port))
         // A genuine cold Activity launch starts the first refresh.
+        val started = SystemClock.elapsedRealtime()
         launchMain()
         clickVisible("لوکیشن‌ها")
+        val entered = SystemClock.elapsedRealtime() - started
         // Track the exact labels seen in a single accessibility snapshot.
+        // On failure retain only synthetic timing/semantics and current model
+        // state: distinguish an actual timeout from a stale/slow UI snapshot.
         var evidence = ""
+        var attempts = 0
         try {
             await("156 cached routes and active cancellation during first request", 12_000) {
+                val beforeSnapshot = SystemClock.elapsedRealtime()
                 val rows = visibleNodes()
+                val snapshotMs = SystemClock.elapsedRealtime() - beforeSnapshot
                 val action = control(rows, cancel)
                 val saved = hasCachedLocations(rows)
                 val socket = socketState(port)
-                evidence = "cached=$saved cancel=${action != null} ping=${control(rows, ping) != null} socket=$socket"
+                attempts++
+                evidence = "cached=$saved cancel=${action != null} ping=${control(rows, ping) != null} socket=$socket " +
+                    "enteredMs=$entered snapshotMs=$snapshotMs elapsedMs=${SystemClock.elapsedRealtime() - started} " +
+                    "attempts=$attempts cancelNodes=${rows.filter { cancel in it.label }.map { "enabled=${it.enabled}:actions=${it.actions}" }} " +
+                    "pingNodes=${rows.filter { it.label == ping }.map { "enabled=${it.enabled}:actions=${it.actions}" }}"
                 if (!saved || action == null || socket != (1 to 0)) return@await false
                 assertNull("Ping must be disabled while refresh is running", control(rows, ping))
                 closeLiveRequest(port, 1, action)
                 true
             }
         } catch (failure: AssertionError) {
-            throw AssertionError("Cold refresh UI evidence: $evidence", failure)
+            val model = runCatching { modelEvidence(currentModel()) }.getOrElse { "unavailable" }
+            throw AssertionError("Cold refresh UI evidence: $evidence model=[$model]", failure)
         }
         await("cached locations and available ping after cancellation") {
             val rows = visibleNodes()

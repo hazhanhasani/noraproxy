@@ -24,14 +24,25 @@ def notices(modules, output):
         # The module source itself is pinned by go.sum, no private paths in catalog.
         slug = re.sub(r"[^a-zA-Z0-9._-]", "_", name) + "-" + hashlib.sha256(name.encode()).hexdigest()[:12]
         files = []
-        for file in sorted(directory.iterdir()):
-            if (file.is_file() and not file.is_symlink() and file.stat().st_size <= 1024 * 1024
+        root_license = False
+        for file in sorted(directory.rglob("*")):
+            if (file.is_file() and not file.is_symlink()
+                    and file.resolve().is_relative_to(directory.resolve())
+                    and file.stat().st_size <= 1024 * 1024
                     and re.match(r"^(LICEN[CS]E|COPYING|NOTICE|PATENTS|AUTHORS)(?:[._-].*)?$", file.name, re.I)):
-                dest = f"{slug}-{file.name}"
+                relative = file.relative_to(directory).as_posix()
+                if file.parent == directory:
+                    dest = f"{slug}-{file.name}"
+                    root_license |= bool(re.match(r"^(LICEN[CS]E|COPYING)(?:[._-].*)?$", file.name, re.I))
+                else:
+                    # Preserve nested third-party licenses by exact relative identity.
+                    # Do not expose private paths or overwrite identical basenames.
+                    digest = hashlib.sha256(relative.encode()).hexdigest()[:16]
+                    dest = f"{slug}-nested-{digest}-{file.name}"
                 shutil.copyfile(file, output / dest)
                 files.append(dest)
-        # A missing notice is a review blocker, not silently omitted.
-        if not any(re.search(r"LICEN[CS]E|COPYING", f, re.I) for f in files):
+        # A missing root license is a review blocker, not silently omitted.
+        if not root_license:
             raise ValueError(f"License review required for {name}@{version}")
         catalog.append({"module": name, "version": version, "license_files": files})
     (output / "module-licenses.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")

@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
-OFFICIAL_SHA = '228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20'
+OFFICIAL_SHA = 'bb419960ebfc29fb876b533d8e2f232cb5b85c087bfe52fd22a4a5f57d45f99e'
 
 def stage(aar: Path, checkout: Path) -> None:
     with aar.open('rb') as stream:

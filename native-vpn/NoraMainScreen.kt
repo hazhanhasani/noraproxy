@@ -528,6 +528,7 @@ fun MainScreen(
         connectionHistoryRevision++
     }
     val launchableRoutes = remember(ranked) { ranked.filter { it.launchable } }
+    val displayableRoutes = remember(ranked) { NoraRouteSelector.locationsInOrder(ranked) }
     val routeCounts = remember(launchableRoutes) { NoraRouteCounts.from(launchableRoutes) }
     val favoritePrefs = remember(context) {
         context.getSharedPreferences("nora_location_favorites", android.content.Context.MODE_PRIVATE)
@@ -566,8 +567,8 @@ fun MainScreen(
     var evidenceFilter by rememberSaveable { mutableStateOf(NoraEvidenceFilter.All) }
     var protocolFilter by rememberSaveable(appState.selectedGroupId) { mutableStateOf("") }
     var listOrder by rememberSaveable { mutableStateOf(NoraListOrder.Smart) }
-    val protocolOptions = remember(launchableRoutes) {
-        listOf("") + launchableRoutes.map { it.protocol }.filter { it.isNotBlank() }.distinct().sorted()
+    val protocolOptions = remember(displayableRoutes) {
+        listOf("") + displayableRoutes.map { it.protocol }.filter { it.isNotBlank() }.distinct().sorted()
     }
     LaunchedEffect(protocolOptions, routesLoading) {
         if (!routesLoading && protocolFilter !in protocolOptions) protocolFilter = ""
@@ -582,14 +583,14 @@ fun MainScreen(
             favoriteGuids = next
         }
     }
-    val routeTitles = remember(launchableRoutes) { NoraRouteSelector.locationTitles(launchableRoutes) }
+    val routeTitles = remember(displayableRoutes) { NoraRouteSelector.locationTitles(displayableRoutes) }
     // Search and filters run on every exact profile. Sorting does not collapse ingress countries.
     val visibleLocations = remember(
-        launchableRoutes, locationQuery, favoriteGuids, locationTab, qualityFilter, recentRouteGuids,
+        displayableRoutes, locationQuery, favoriteGuids, locationTab, qualityFilter, recentRouteGuids,
         listOrder, protocolFilter, evidenceFilter
     ) {
         val matches = NoraRouteSelector.searchLocations(
-            launchableRoutes, locationQuery, favoriteGuids,
+            displayableRoutes, locationQuery, favoriteGuids,
             locationTab == NoraLocationTab.Favorites, preserveOrder = true, quality = qualityFilter, includeProtocol = true
         ).filter {
             evidenceFilter.matches(it) && (protocolFilter.isBlank() || it.protocol == protocolFilter) &&
@@ -1451,7 +1452,7 @@ fun MainScreen(
                                             if (canImport) "گروه فعلی سرور ندارد" else "در حال آماده‌سازی",
                                             { if (canImport) subscriptionImportVisible = true },
                                             cyan, Modifier.clip(corner).background(surface))
-                                    } else if (launchableRoutes.isEmpty()) {
+                                    } else if (displayableRoutes.isEmpty()) {
                                         NoraActionRow(R.drawable.nora_tab_subscription, "بررسی اشتراک‌ها",
                                             "در این گروه سرور قابل استفاده‌ای وجود ندارد", {
                                                 showSubscriptionConfigs = false
@@ -1473,11 +1474,13 @@ fun MainScreen(
                                 contentType = { "location" }) { route ->
                                 val label = routeTitles[route.guid] ?: route.displayName.ifBlank { "سرور بدون نام" }
                                 val effectiveTransport = if (networkAwareOptimization) networkTransport else "all"
-                                val quality = routeHealthHistory.quality(
+                                val quality = if (route.muxReview != null) null else routeHealthHistory.quality(
                                     appState.selectedGroupId, effectiveTransport, route.guid,
                                     System.currentTimeMillis()
                                 )
-                                val measuredLabel = if (quality?.isReliable == true) {
+                                val measuredLabel = if (route.muxReview != null) {
+                                    "نیازمند بازبینی تنظیمات چندگانه · برای ویرایش لمس کنید"
+                                } else if (quality?.isReliable == true) {
                                     "کیفیت ${persianNumber(quality.score.toString())}/۱۰۰ · میانه " +
                                         (quality.medianLatencyMs?.let { persianNumber(it.toString()) + "ms" } ?: "—") +
                                         " · بی‌پاسخ ${persianNumber(quality.packetLossPercent.toString())}٪ · نوسان " +
@@ -1493,15 +1496,17 @@ fun MainScreen(
                                 Column(Modifier.animateItem()) {
                                     NoraLocationCard(route.flag, label,
                                         listOf(route.protocol, NoraRouteSelector.ingressLabel(route)).filter { it.isNotBlank() }.joinToString(" · "),
-                                        route.latencyMs, nativeRow == null &&
+                                        route.latencyMs.takeUnless { route.muxReview != null }, route.launchable && nativeRow == null &&
                                             (selectedCountry != null || pinnedRouteGuid != null) &&
                                             (pinnedRouteGuid ?: preferredRoute?.guid) == route.guid,
-                                        enabled = canChooseRoute, compact = true,
+                                        enabled = if (route.muxReview != null) !syncingGroups && !appState.isTesting else canChooseRoute,
+                                        compact = true, review = route.muxReview != null,
                                         evidence = route.geoLabel(), estimatedIngress = route.endpoint?.country != null,
                                         detail = measuredLabel,
                                         onFavorite = { toggleFavorite(route.guid) }, favoriteEnabled = !syncingGroups,
                                         favorite = route.guid in favoriteGuids) {
-                                        chooseRoute(route, route.countryCode, manualServer = true)
+                                        if (route.muxReview != null) configDetails = route
+                                        else chooseRoute(route, route.countryCode, manualServer = true)
                                     }
                                 }
                             }
@@ -3043,7 +3048,8 @@ private fun NoraSubscriptionConfigRow(node: NoraNode, active: Boolean, onDetails
                 .filter { it.isNotBlank() }.joinToString(" · "), color = if (active) cyan else muted,
                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(noraConfigDelay(node.latencyMs), color = when {
+        Text(if (node.muxReview != null) "نیازمند بازبینی" else noraConfigDelay(node.latencyMs), color = when {
+            node.muxReview != null -> amber
             node.latencyMs > 0 -> green
             node.latencyMs < 0 -> amber
             else -> muted
@@ -3081,8 +3087,12 @@ private fun NoraSubscriptionConfigDialog(
                 node.endpoint?.dnsMs?.let { Text("پاسخ DNS  " + noraConfigDelay(it), color = muted) }
                 node.endpoint?.tcpMs?.let { Text("اتصال TCP  " + noraConfigDelay(it), color = muted) }
                 if (node.protocol.isNotBlank()) Text("پروتکل: " + node.protocol, color = muted)
-                Text("پینگ مسیر  " + noraConfigDelay(node.latencyMs), color = muted)
-                if (quality != null) {
+                if (node.muxReview != null) {
+                    Text("نیازمند بازبینی تنظیمات چندگانه", color = amber, fontWeight = FontWeight.Bold)
+                    Text(NoraMuxReviewPolicy.reasonText(node.muxReview), color = light, fontSize = 12.sp)
+                    Text("تا زمان ذخیرهٔ انتخاب سازگار، اتصال و پینگ این کانفیگ غیرفعال است.", color = muted, fontSize = 12.sp)
+                } else Text("پینگ مسیر  " + noraConfigDelay(node.latencyMs), color = muted)
+                if (quality != null && node.muxReview == null) {
                     Text("پاسخ موفق در ۲۴ ساعت اخیر " + persianNumber("${quality.successCount} از ${quality.sampleCount}"),
                         color = light, fontSize = 12.sp)
                     quality.medianLatencyMs?.let { Text("میانهٔ پینگ " + noraConfigDelay(it), color = muted, fontSize = 12.sp) }
@@ -3267,6 +3277,7 @@ private fun NoraLocationCard(
     evidence: String? = null,
     estimatedIngress: Boolean = false,
     detail: String? = null,
+    review: Boolean = false,
     onClick: () -> Unit
 ) {
     val shape = corner
@@ -3283,7 +3294,8 @@ private fun NoraLocationCard(
             .background(cardTint)
             .border(1.dp, if (selected) cyan.copy(alpha = .60f)
                 else edge.copy(alpha = .36f), shape)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .then(if (review) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick))
             .padding(horizontal = 11.dp, vertical = if (compact) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -3306,7 +3318,7 @@ private fun NoraLocationCard(
                 Text(it, color = if (estimatedIngress) cyan else amber, fontSize = 11.sp,
                     fontWeight = FontWeight.Medium, lineHeight = 17.sp)
             }
-            detail?.let { Text(it, color = muted, fontSize = 11.sp, lineHeight = 17.sp) }
+            detail?.let { Text(it, color = if (review) amber else muted, fontSize = 11.sp, lineHeight = 17.sp) }
             if (stack && delay != null) NoraLatency(delay)
         }
         if (onFavorite != null) {

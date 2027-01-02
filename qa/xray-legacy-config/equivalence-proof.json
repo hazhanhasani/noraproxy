@@ -1,0 +1,39 @@
+{
+  "old": "676eaf66f8f0",
+  "new": "b1ed35bdafa1",
+  "fixtures": "329a12a256badfe9a78dd3ed06a6e62703351f4694c00717122f8c965125ff4a",
+  "compiled_proxy_configs": {
+    "vless": {
+      "type": "xray.proxy.vless.outbound.Config",
+      "sha256": "a3d052c921b484c295e0b07c8d651f5af4aa4057cb7a38fc24a42203cc9cbce9"
+    },
+    "vmess": {
+      "type": "xray.proxy.vmess.outbound.Config",
+      "sha256": "0f635fd915aacc14178469da8b6d07911b5d37e2a80008f9e35163a9dde58258"
+    },
+    "socks": {
+      "type": "xray.proxy.socks.ClientConfig",
+      "sha256": "70e29445651493379f8804c186e6d56513d7df3b90175675808c00fe4273b9d4"
+    },
+    "socks-noauth": {
+      "type": "xray.proxy.socks.ClientConfig",
+      "sha256": "92de7bf08f43fdaadceb12a6316f2247a650ce64c74569326c1aed66369f1363"
+    },
+    "http": {
+      "type": "xray.proxy.http.ClientConfig",
+      "sha256": "e59b7ea1fb62e22d0a6ef2cce9b6129adc7afb9ed12787106e4deb78ab8ac353"
+    },
+    "http-noauth": {
+      "type": "xray.proxy.http.ClientConfig",
+      "sha256": "320446fcef24a126e86b7c7d72060934e5b989103ce3068d3d51c0b9465beff6"
+    },
+    "shadowsocks": {
+      "type": "xray.proxy.shadowsocks.ClientConfig",
+      "sha256": "a31b033976d68033863045055a95bc88098361845d266a048f61614eec014471"
+    },
+    "trojan": {
+      "type": "xray.proxy.trojan.ClientConfig",
+      "sha256": "9e734ab693a508591a3b594053e15159ae475c4fbf5b3b4e529e9b75f9607675"
+    }
+  }
+}

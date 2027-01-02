@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.dto.entities.SubscriptionCache
@@ -16,6 +17,15 @@ import kotlinx.coroutines.withContext
 
 /** All text/QR/gallery/clipboard/file imports share the same automatic routing. */
 internal object NoraImportCoordinator {
+    /** The inherited picker is also routed through the bounded Nora import path. */
+    fun acceptFile(activity: MainActivity, viewModel: MainViewModel, uri: Uri) {
+        activity.lifecycleScope.launch {
+            val text = SharedTunnel.read(activity, uri)
+            if (text != null) accept(activity, viewModel, text)
+            else Toast.makeText(activity, "فایل متنی خالی، ناخوانا یا بیش از حد بزرگ است", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun accept(activity: MainActivity, viewModel: MainViewModel, payload: String) {
         fun message(text: String) {
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show()

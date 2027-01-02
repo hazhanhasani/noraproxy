@@ -191,7 +191,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: 2dust/AndroidLibXrayLite
-          ref: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+          ref: 3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75
           path: xray-upstream
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -216,11 +216,11 @@ jobs:
           sdkmanager --install 'ndk;29.0.14206865'
           ORIGINAL="$RUNNER_TEMP/official-xray/libv2ray.aar"
           mkdir -p "$(dirname "$ORIGINAL")" "$RUNNER_TEMP/nora-repro"
-          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.11/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.11 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
+          curl -fLSs --connect-timeout 20 --max-time 180 --retry 2 https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.31/libv2ray.aar -o "$ORIGINAL" || gh release download v26.12.31 -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D "$(dirname "$ORIGINAL")" --clobber
           python3 -m unittest discover -s native-vpn/xray-exit-source -p test_abi_manifest.py -v
           python3 -m unittest discover -s tests -p 'test_nora_xray_*.py' -v
           bash scripts/build_nora_xray_exit.sh xray-upstream "$ORIGINAL" "$RUNNER_TEMP/nora-repro/libv2ray.aar" "$RUNNER_TEMP/nora-repro/xray-native"
-          python3 scripts/verify_xray_artifact.py "$RUNNER_TEMP/nora-repro/libv2ray.aar" 704564f96d393c88ae39825310b076824b229078d94d2f377ceb9abadd873f4c
+          python3 scripts/verify_xray_artifact.py "$RUNNER_TEMP/nora-repro/libv2ray.aar" 638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400
       - uses: actions/upload-artifact@v4
         with:
           name: nora-xray-exit-verified
@@ -265,7 +265,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 2dust/v2rayNG
-          ref: c149b06cdcc7b548e83e2146be3cf268db8442b0
+          ref: e20a08af60cdf2fe6675421ddc7991f94b23e8e6
           path: upstream
           submodules: recursive
           persist-credentials: false
@@ -297,7 +297,7 @@ jobs:
         id: hev
         with:
           path: upstream/libs
-          key: noraproxy-hevtun-2.4.7-c149b06-ndk30-v1
+          key: noraproxy-hevtun-2.4.10-e20a08a-ndk30-v1
 
       - name: Build native hev tunnel
         if: steps.hev.outputs.cache-hit != 'true'
@@ -320,7 +320,7 @@ jobs:
         run: |
           set -euo pipefail
           cmp native-vpn/xray-exit-source/reproducible-manifest.json xray-exit-verified/xray-native/reproducible-manifest.json
-          python3 scripts/verify_xray_artifact.py xray-exit-verified/libv2ray.aar 704564f96d393c88ae39825310b076824b229078d94d2f377ceb9abadd873f4c
+          python3 scripts/verify_xray_artifact.py xray-exit-verified/libv2ray.aar 638adcb458bdee798eb7983523a9fdbbd05469adcfd01b686604822340c19400
           cp xray-exit-verified/libv2ray.aar upstream/V2rayNG/app/libs/libv2ray.aar
           mkdir -p upstream/V2rayNG/app/src/main/assets/licenses
           cp -r xray-exit-verified/xray-native upstream/V2rayNG/app/src/main/assets/licenses/
@@ -592,7 +592,9 @@ jobs:
           set -euo pipefail
           target=upstream/V2rayNG/app/src/androidTest/java/com/v2ray/ang/ui/main
           mkdir -p "$target"
-          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt "$target/"
+          cp native-vpn/androidTest/NoraRefreshFixtureTest.kt native-vpn/androidTest/NoraReleaseMirrorFixtureTest.kt native-vpn/androidTest/NoraActiveExitFixtureTest.kt native-vpn/androidTest/NoraMuxEditorUiTest.kt "$target/"
+          sed -i '/androidTestImplementation(libs.androidx.espresso.core)/a\    androidTestImplementation("androidx.compose.ui:ui-test-junit4")' upstream/V2rayNG/app/build.gradle.kts
+          grep -Fx '    androidTestImplementation("androidx.compose.ui:ui-test-junit4")' upstream/V2rayNG/app/build.gradle.kts
           (cd upstream/V2rayNG && ./gradlew --no-daemon :app:assemblePlaystoreDebugAndroidTest)
       - name: Upload test-only subscription instrumentation APK
         if: github.event_name == 'pull_request'
@@ -762,7 +764,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
+        check: ${{ fromJSON(github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'fix/android-ota-mirror-client' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","release-mirror-regression"]' || github.event.pull_request.head.ref == 'feat/android-v2rayng-2410-xray-261231' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression","mux-editor-regression"]' || github.event.pull_request.head.ref == 'feat/android-automatic-active-exit' && '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression","active-exit-regression"]' || '["offline-upgrade","local-vpn-sessions","subscription-refresh-regression"]') || '["offline-upgrade","local-vpn-sessions"]') }}
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/nora-cross-platform-integration')
     needs: build-native-vpn
     runs-on: ubuntu-24.04
@@ -781,7 +783,7 @@ jobs:
           path: debug
           merge-multiple: true
       - name: Download the isolated subscription fixture APK
-        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression'
+        if: matrix.check == 'subscription-refresh-regression' || matrix.check == 'release-mirror-regression' || matrix.check == 'active-exit-regression' || matrix.check == 'mux-editor-regression'
         uses: actions/download-artifact@v4
         with:
           name: NoraProxy-Refresh-Instrumentation
@@ -845,6 +847,8 @@ jobs:
             python3 -u scripts/nora_release_mirror_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           elif [[ "${{ matrix.check }}" == "active-exit-regression" ]]; then
             python3 -u scripts/nora_active_exit_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
+          elif [[ "${{ matrix.check }}" == "mux-editor-regression" ]]; then
+            python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk --editor
           elif [[ "${{ matrix.check }}" == "subscription-refresh-regression" ]]; then
             python3 -u scripts/nora_refresh_emulator_qa.py debug/*_x86_64.apk refresh-fixture/*.apk
           else
